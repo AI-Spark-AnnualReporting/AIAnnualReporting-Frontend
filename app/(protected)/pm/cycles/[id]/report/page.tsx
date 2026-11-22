@@ -145,7 +145,13 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
   /** Opens the Arabic page in a new tab, which starts the translation itself.
    *  The tab must open on the click: browsers block tabs opened later. */
   const createArabicInNewTab = () => {
-    window.open(`${arabicPage}?create=1`, "_blank", "noopener")
+    // window.open does not add the base path (the on-prem build serves the
+    // studio under /studio), so without it the new tab was the main app's 404.
+    window.open(
+      `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${arabicPage}?create=1`,
+      "_blank",
+      "noopener",
+    )
   }
 
   // Match the builder shell's chrome-collapse for full document width.

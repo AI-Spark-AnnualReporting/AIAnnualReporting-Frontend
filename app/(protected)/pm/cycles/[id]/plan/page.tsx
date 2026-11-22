@@ -124,10 +124,14 @@ function PlanShell({ cycleId }: { cycleId: string }) {
   )
   const setStep = (next: Step) => {
     setStepState(next)
+    // usePathname() has the base path stripped (the on-prem build serves the
+    // studio under /studio) and a raw replaceState does not put it back, so
+    // without this a refresh landed in the main app instead of the studio.
+    const base = process.env.NEXT_PUBLIC_BASE_PATH ?? ""
     window.history.replaceState(
       null,
       "",
-      next === 2 ? `${pathname}?step=2` : pathname,
+      base + (next === 2 ? `${pathname}?step=2` : pathname),
     )
   }
   // Source edits live here, not on the server, until Start Building writes
