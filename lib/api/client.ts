@@ -9,9 +9,13 @@ import { getActingCompany } from "@/lib/actingCompany"
 import { checkAiCreditsHeader } from "@/lib/aiCreditsToast"
 import { isStillStoredToken, tokenFromAuthHeader } from "@/lib/storedToken"
 
+// An on-premises build never falls back to Spark's cloud server (the condition is fixed at build time,
+// so the address is not left in the on-premises bundle).
 const BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
-  "https://anualreport-hmc4gyfnc9e9emdf.canadacentral-01.azurewebsites.net/api/v1"
+  (process.env.NEXT_PUBLIC_DEPLOYMENT === "on_prem"
+    ? ""
+    : "https://anualreport-hmc4gyfnc9e9emdf.canadacentral-01.azurewebsites.net/api/v1")
 
 /**
  * The ceiling for a call that has not thought about its own.

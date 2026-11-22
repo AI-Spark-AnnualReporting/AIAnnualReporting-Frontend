@@ -1,6 +1,12 @@
 /** Centriyon base URL with any trailing slashes stripped. Empty string if unset. */
 export function centriyonBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_CENTRITON_URL ?? "").replace(/\/+$/, "")
+  const configured = process.env.NEXT_PUBLIC_CENTRITON_URL ?? ""
+  // On-premises the main app lives on the same address as this one, which is not known when the
+  // image is built, so use the address the page was opened from.
+  if (!configured && process.env.NEXT_PUBLIC_DEPLOYMENT === "on_prem" && typeof window !== "undefined") {
+    return window.location.origin
+  }
+  return configured.replace(/\/+$/, "")
 }
 
 /**

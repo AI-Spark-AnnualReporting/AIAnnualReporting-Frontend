@@ -19,7 +19,9 @@ import type { ConceptMessage, GenerateBriefAnswer, SurveyQuestion } from "@/lib/
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
-  "https://anualreport-hmc4gyfnc9e9emdf.canadacentral-01.azurewebsites.net/api/v1"
+  (process.env.NEXT_PUBLIC_DEPLOYMENT === "on_prem"
+    ? ""
+    : "https://anualreport-hmc4gyfnc9e9emdf.canadacentral-01.azurewebsites.net/api/v1")
 
 /** Deliberately bare: no auth header, no company header, no redirect-on-401. */
 export const publicClient = axios.create({
