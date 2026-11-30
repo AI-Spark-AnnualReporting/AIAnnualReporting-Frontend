@@ -2,7 +2,8 @@
 
 import { use, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { MAX_CLIENT_FILE_MB, fileTooBigMessage, uploadErrorMessage } from "@/lib/clientUpload"
+import { fileTooBigMessage, uploadErrorMessage } from "@/lib/clientUpload"
+import { useUploadLimit } from "@/hooks/useUploadLimit"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { PageLoader } from "@/components/ui/spinner"
@@ -264,6 +265,9 @@ export default function ClientSharePage({
   const [docState, setDocState] = useState<"idle" | "uploading" | "error">("idle")
   const [docError, setDocError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // The server's per-file limit (MAX_FILE_SIZE_MB); undefined until loaded.
+  const maxFileMb = useUploadLimit()
+  const sizeLimitText = maxFileMb === undefined ? "" : ` up to ${maxFileMb} MB`
 
   const pickDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -271,7 +275,7 @@ export default function ClientSharePage({
     if (fileRef.current) fileRef.current.value = ""
     if (!file) return
     // Too big: say so at once, without sending it.
-    const tooBig = fileTooBigMessage(file)
+    const tooBig = fileTooBigMessage(file, maxFileMb)
     if (tooBig) {
       setDocError(tooBig)
       setDocState("error")
@@ -284,7 +288,7 @@ export default function ClientSharePage({
       setDocName(res.filename)
       setDocState("idle")
     } catch (err) {
-      setDocError(uploadErrorMessage(err, file.name))
+      setDocError(uploadErrorMessage(err, file.name, maxFileMb))
       setDocState("error")
     }
   }
@@ -314,7 +318,7 @@ export default function ClientSharePage({
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
       // Too big: skip it with a clear message; the others still upload.
-      const tooBig = fileTooBigMessage(file)
+      const tooBig = fileTooBigMessage(file, maxFileMb)
       if (tooBig) {
         setClientDocsError(tooBig)
         continue
@@ -324,7 +328,7 @@ export default function ClientSharePage({
         const added = await clientShareApi.addSupportingDocument(token, file)
         setClientDocs((prev) => [...prev, added])
       } catch (err) {
-        setClientDocsError(uploadErrorMessage(err, file.name))
+        setClientDocsError(uploadErrorMessage(err, file.name, maxFileMb))
       }
     }
     setUploadingLabel(null)
@@ -888,7 +892,7 @@ export default function ClientSharePage({
                             ? docError
                             : docName
                               ? "Attached — this will guide the draft."
-                              : `Already have one? Upload it — PDF, DOCX, DOC or TXT, one file up to ${MAX_CLIENT_FILE_MB} MB.`}
+                              : `Already have one? Upload it — PDF, DOCX, DOC or TXT, one file${sizeLimitText}.`}
                       </p>
                     </div>
                   </div>
@@ -936,7 +940,7 @@ export default function ClientSharePage({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       Rather not answer everything? Attach documents that hold the
-                      answers. PDF, DOCX, DOC or TXT, up to {MAX_CLIENT_FILE_MB} MB each.
+                      answers. PDF, DOCX, DOC or TXT{sizeLimitText ? `,${sizeLimitText} each` : ""}.
                     </p>
                   </div>
                   {editable && (
