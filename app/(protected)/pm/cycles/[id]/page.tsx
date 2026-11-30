@@ -54,6 +54,8 @@ import { formatDate, deptLeadLabel } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { pickReportBuilderDestination } from "@/lib/reportBuilderDestination"
 import { toast } from "sonner"
+import { useAuth } from "@/contexts/AuthContext"
+import { useCycleShares } from "@/hooks/useShare"
 
 // Shape of the PM cycle dashboard API response
 interface PMCycleDashboardData {
@@ -85,6 +87,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const { id } = use(params)
   const router = useRouter()
   const { data: pmData, isLoading, refetch: refetchPM, isFetching } = usePMCycleDashboard(id)
+  // Needed to resume the kickoff at the right step (see resumeKickoffHref).
+  const { user } = useAuth()
+  const { data: shares } = useCycleShares(id)
   const sendReminder = useSendReminder()
   const generateReport = useGenerateReport()
   const submitKickoff = useSubmitKickoff()
@@ -239,6 +244,13 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const hasKickoff         = !!(pmDash?.cycle?.kickoff_brief)
   const questionsGenerated = departments.some((d) => d.status !== "assigned")
   const kickoffIncomplete  = hasKickoff && departments.length > 0 && !questionsGenerated
+  // Spark's kickoff has a separate Areas of focus step, reachable once the
+  // client's brief is approved — resume there. Everyone else (or a brief not
+  // yet approved) resumes on the brief step.
+  const briefApproved = user?.role === "spark_internal" && shares?.brief?.status === "approved"
+  const resumeKickoffHref = briefApproved
+    ? `/pm/cycles/${id}/kickoff/concept`
+    : `/pm/cycles/${id}/kickoff/review`
   const needsReview   = departments.filter((d) => d.status === "submitted")
   const reopened      = departments.filter((d) => d.status === "reopened")
   const approved      = departments.filter((d) => d.status === "approved")
@@ -806,7 +818,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 onClick={() =>
                   router.push(
                     kickoffIncomplete
-                      ? `/pm/cycles/${id}/kickoff/review`
+                      ? resumeKickoffHref
                       : `/pm/cycles/${id}/kickoff`,
                   )
                 }
@@ -1094,7 +1106,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               This usually means the kickoff was interrupted — resume it to generate them.
             </p>
           </div>
-          <Link href={`/pm/cycles/${id}/kickoff/review`} className="shrink-0">
+          <Link href={resumeKickoffHref} className="shrink-0">
             <Button size="sm" className="bg-amber-600 text-white hover:bg-amber-700">
               Resume Kickoff
               <ArrowRight className="ml-1.5 h-3.5 w-3.5" />

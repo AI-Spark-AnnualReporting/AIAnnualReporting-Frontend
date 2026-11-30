@@ -123,7 +123,6 @@ export function PMTopNav() {
 
       <EscalationBannerStrip
         escalations={bannerEscalations}
-        onView={handleView}
         onDismiss={handleDismiss}
       />
     </div>

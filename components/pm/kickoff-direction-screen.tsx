@@ -411,6 +411,10 @@ export function KickoffDirectionScreen({
 
   const areasVisible = !sparkFlow || briefLocked
 
+  // One step back, shared by the header arrow and the footer Back button.
+  const backHref =
+    step === 3 ? `/pm/cycles/${id}/kickoff/review` : `/pm/cycles/${id}/kickoff`
+
   // Step 3 has nothing to show until approving the brief has written it.
   // Bounced rather than rendered empty — the message says what to do, where a
   // blank screen would only say that something is wrong.
@@ -1181,7 +1185,7 @@ export function KickoffDirectionScreen({
         {/* ── Header ── */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <Link href={`/pm/cycles/${id}/kickoff`}>
+            <Link href={backHref}>
               <Button variant="outline" size="icon" className="mt-0.5 h-9 w-9 shrink-0">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
@@ -1776,13 +1780,7 @@ export function KickoffDirectionScreen({
       {/* ── Sticky footer bar ── */}
       <div className="sticky bottom-0 z-10 -mx-8 -mb-8 mt-8 shrink-0 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="flex items-center justify-between gap-4 px-8 py-3">
-          <Link
-            href={
-              step === 3
-                ? `/pm/cycles/${id}/kickoff/review`
-                : `/pm/cycles/${id}/kickoff`
-            }
-          >
+          <Link href={backHref}>
             <Button variant="outline">
               <ArrowLeft className="h-4 w-4" /> Back
             </Button>
