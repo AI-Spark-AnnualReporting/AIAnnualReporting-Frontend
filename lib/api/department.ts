@@ -242,7 +242,8 @@ export const departmentApi = {
     return data
   },
 
-  uploadDocument: async (sessionId: string, file: File) => {
+  // Returns the stored document's id, so extraction can read just this file.
+  uploadDocument: async (sessionId: string, file: File): Promise<{ document_id: string }> => {
     const formData = new FormData()
     formData.append("file", file)
     // Must delete the instance-level "Content-Type: application/json" default so axios can
@@ -271,10 +272,12 @@ export const departmentApi = {
   // Run AI answer-extraction over the session's uploaded documents — drafts an
   // answer for every question. Slow: the backend reads each document and writes
   // a per-question answer, so allow a generous timeout.
-  extractAnswers: async (sessionId: string): Promise<ExtractAnswersResponse> => {
+  // documentIds: read only these files (e.g. the ones just uploaded). Omit to
+  // read every supporting document of the department.
+  extractAnswers: async (sessionId: string, documentIds?: string[]): Promise<ExtractAnswersResponse> => {
     const { data } = await apiClient.post(
       `/department/sessions/${sessionId}/extract-answers`,
-      undefined,
+      documentIds ? { document_ids: documentIds } : undefined,
       { timeout: 300000 } // 5 min — AI drafts an answer for each question
     )
     return data

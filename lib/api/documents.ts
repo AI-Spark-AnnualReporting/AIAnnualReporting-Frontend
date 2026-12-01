@@ -15,7 +15,18 @@ export interface DocumentDownloadResponse {
   expires_in: number
 }
 
+export interface UploadLimits {
+  max_file_size_mb: number
+}
+
 export const documentsApi = {
+  /** GET /documents/upload-limits: the server's per-file size limit. No login
+   *  needed, so the client share page can use it too. */
+  getUploadLimits: async (): Promise<UploadLimits> => {
+    const { data } = await apiClient.get<UploadLimits>("/documents/upload-limits")
+    return data
+  },
+
   /**
    * GET /documents/{id}/download — a short-lived signed URL. Fetch it fresh on
    * each download; do not cache it, it expires.

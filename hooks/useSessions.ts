@@ -138,8 +138,9 @@ export function useUploadSessionDocument() {
 export function useExtractAnswers() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (sessionId: string) => departmentApi.extractAnswers(sessionId),
-    onSettled: (_data, _err, sessionId) => invalidateAfterDocumentWork(qc, sessionId),
+    mutationFn: ({ sessionId, documentIds }: { sessionId: string; documentIds?: string[] }) =>
+      departmentApi.extractAnswers(sessionId, documentIds),
+    onSettled: (_data, _err, vars) => invalidateAfterDocumentWork(qc, vars.sessionId),
   })
 }
 
