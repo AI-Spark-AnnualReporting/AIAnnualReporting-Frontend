@@ -2,6 +2,14 @@
 
 import { use, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
+import { fileTooBigMessage, uploadErrorMessage } from "@/lib/clientUpload"
+import { useUploadLimit } from "@/hooks/useUploadLimit"
+import {
+  docLanguageKind,
+  documentOtherLanguageNote,
+  fileRowLanguageText,
+} from "@/lib/docLanguageStatus"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { PageLoader } from "@/components/ui/spinner"
@@ -263,12 +271,22 @@ export default function ClientSharePage({
   const [docState, setDocState] = useState<"idle" | "uploading" | "error">("idle")
   const [docError, setDocError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // The server's per-file limit (MAX_FILE_SIZE_MB); undefined until loaded.
+  const maxFileMb = useUploadLimit()
+  const sizeLimitText = maxFileMb === undefined ? "" : ` up to ${maxFileMb} MB`
 
   const pickDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     // Cleared so the same filename can be re-picked after a failure.
     if (fileRef.current) fileRef.current.value = ""
     if (!file) return
+    // Too big: say so at once, without sending it.
+    const tooBig = fileTooBigMessage(file, maxFileMb)
+    if (tooBig) {
+      setDocError(tooBig)
+      setDocState("error")
+      return
+    }
     setDocState("uploading")
     setDocError(null)
     try {
@@ -276,10 +294,7 @@ export default function ClientSharePage({
       setDocName(res.filename)
       setDocState("idle")
     } catch (err) {
-      setDocError(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          "Couldn't upload that file. PDF, DOCX, DOC or TXT, up to 20 MB.",
-      )
+      setDocError(uploadErrorMessage(err, file.name, maxFileMb))
       setDocState("error")
     }
   }
@@ -295,6 +310,16 @@ export default function ClientSharePage({
   const [clientDocsError, setClientDocsError] = useState<string | null>(null)
   const clientDocsRef = useRef<HTMLInputElement>(null)
 
+  // Files in the other language are accepted; they get an amber line and a
+  // yellow note. Only known right after upload (the language isn't stored),
+  // so after a reload the files show without the note.
+  const clientDocLanguageKind = (doc: ClientSupportingDocument) =>
+    doc.cycle_language ? docLanguageKind(doc.detected_language, doc.cycle_language) : "same"
+  const clientDocsCycleLanguage = clientDocs.find((d) => d.cycle_language)?.cycle_language ?? null
+  const clientDocsLanguageNote = clientDocsCycleLanguage
+    ? documentOtherLanguageNote(clientDocsCycleLanguage, clientDocs.map(clientDocLanguageKind))
+    : null
+
   /** Upload the picked files one at a time, up to the limit. */
   const addClientDocuments = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? [])
@@ -308,15 +333,18 @@ export default function ClientSharePage({
     )
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
+      // Too big: skip it with a clear message; the others still upload.
+      const tooBig = fileTooBigMessage(file, maxFileMb)
+      if (tooBig) {
+        setClientDocsError(tooBig)
+        continue
+      }
       setUploadingLabel(files.length > 1 ? `${file.name} (${i + 1} of ${files.length})` : file.name)
       try {
         const added = await clientShareApi.addSupportingDocument(token, file)
         setClientDocs((prev) => [...prev, added])
       } catch (err) {
-        setClientDocsError(
-          (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-            `Couldn't upload ${file.name}. PDF, DOCX, DOC or TXT, up to 20 MB.`,
-        )
+        setClientDocsError(uploadErrorMessage(err, file.name, maxFileMb))
       }
     }
     setUploadingLabel(null)
@@ -880,7 +908,7 @@ export default function ClientSharePage({
                             ? docError
                             : docName
                               ? "Attached — this will guide the draft."
-                              : "Already have one? Upload it — PDF, DOCX, DOC or TXT."}
+                              : `Already have one? Upload it — PDF, DOCX, DOC or TXT, one file${sizeLimitText}.`}
                       </p>
                     </div>
                   </div>
@@ -928,7 +956,7 @@ export default function ClientSharePage({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       Rather not answer everything? Attach documents that hold the
-                      answers. PDF, DOCX, DOC or TXT.
+                      answers. PDF, DOCX, DOC or TXT{sizeLimitText ? `,${sizeLimitText} each` : ""}.
                     </p>
                   </div>
                   {editable && (
@@ -947,16 +975,40 @@ export default function ClientSharePage({
                     </Button>
                   )}
                 </div>
+                <LanguageInfoNote message={clientDocsLanguageNote} className="mt-3" />
                 {(clientDocs.length > 0 || uploadingLabel) && (
                   <ul className="mt-3 space-y-2">
-                    {clientDocs.map((doc) => (
+                    {clientDocs.map((doc) => {
+                      const kind = clientDocLanguageKind(doc)
+                      const languageText =
+                        kind !== "same" && doc.cycle_language
+                          ? fileRowLanguageText(kind, doc.cycle_language)
+                          : null
+                      return (
                       <li
                         key={doc.id}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                          languageText
+                            ? "border-amber-200 bg-amber-50"
+                            : "border-border bg-background",
+                        )}
                       >
                         <span className="flex min-w-0 items-center gap-2 text-sm">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
-                          <span className="truncate">{doc.filename}</span>
+                          {languageText ? (
+                            <Info className="h-4 w-4 shrink-0 text-amber-600" />
+                          ) : (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+                          )}
+                          <span className="min-w-0">
+                            {/* dir="auto" so an Arabic file name reads right-to-left. */}
+                            <span dir="auto" className="block truncate">{doc.filename}</span>
+                            {languageText && (
+                              <span className="block text-xs text-amber-700">
+                                {languageText}
+                              </span>
+                            )}
+                          </span>
                         </span>
                         {editable && (
                           <button
@@ -969,7 +1021,8 @@ export default function ClientSharePage({
                           </button>
                         )}
                       </li>
-                    ))}
+                      )
+                    })}
                     {uploadingLabel && (
                       <li className="flex items-center gap-2 rounded-lg border border-dashed border-indigo-200 bg-background px-3 py-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-600" />

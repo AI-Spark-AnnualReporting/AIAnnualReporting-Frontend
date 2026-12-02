@@ -88,11 +88,14 @@ function extractionSummary(result: ExtractionResult): { title: string; sub: stri
 export function ExtractionLoader({
   result,
   hasNewFiles = true,
+  fromClient = false,
 }: {
   result: ExtractionResult | null
   /** False when nothing is uploaded first (e.g. only the client's files are
    *  read), so the "Uploading your documents" step is left out. */
   hasNewFiles?: boolean
+  /** True for the automatic first run over the client's files. */
+  fromClient?: boolean
 }) {
   // From the NEWLY extracted count, not raw found_count, which also includes
   // answers kept from a previous run.
@@ -102,8 +105,12 @@ export function ExtractionLoader({
   const tips = hasNewFiles ? TIPS : TIPS.slice(1)
   return (
     <AiLoadingOverlay
-      title="Extracting your answers"
-      subtitle="Reading your documents to answer each of your questions."
+      title={fromClient ? "Extracting answers from the client's supporting documents" : "Extracting your answers"}
+      subtitle={
+        fromClient
+          ? "Reading the client's files to answer each of your questions."
+          : "Reading your documents to answer each of your questions."
+      }
       milestones={stages}
       tips={tips}
       estimatedMs={ESTIMATED_MS}

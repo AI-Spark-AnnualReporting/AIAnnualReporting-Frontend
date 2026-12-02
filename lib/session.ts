@@ -91,3 +91,41 @@ export function isOutlineStale(session: StaleFields | undefined): boolean {
 export function isDraftStale(session: StaleFields | undefined): boolean {
   return answersNewerThan(session, session?.draft_generated_at)
 }
+
+// ── Failed answer extraction ────────────────────────────────────────────────
+// Which files an extraction reads, and how the failure banner names them.
+export type ExtractionTarget = { documentIds: string[]; fromClient: boolean; fileNames: string[] }
+
+export const EXTRACTION_SYSTEM_ISSUE_MESSAGE =
+  "We couldn't extract answers from your documents due to a system issue."
+
+const failedExtractionKey = (sessionId: string) => `failed-extraction:${sessionId}`
+
+/** Remember a failed extraction for this tab, so the Try again banner survives
+ *  leaving the dashboard for the questions page, and a reload. */
+export function rememberFailedExtraction(sessionId: string, target: ExtractionTarget): void {
+  try {
+    sessionStorage.setItem(failedExtractionKey(sessionId), JSON.stringify(target))
+  } catch {
+    /* storage blocked: the banner just doesn't survive a page change */
+  }
+}
+
+/** The remembered failed extraction for this session, or null. */
+export function readFailedExtraction(sessionId: string): ExtractionTarget | null {
+  try {
+    const raw = sessionStorage.getItem(failedExtractionKey(sessionId))
+    return raw ? (JSON.parse(raw) as ExtractionTarget) : null
+  } catch {
+    return null
+  }
+}
+
+/** Forget it once an extraction succeeds. */
+export function forgetFailedExtraction(sessionId: string): void {
+  try {
+    sessionStorage.removeItem(failedExtractionKey(sessionId))
+  } catch {
+    /* ignore */
+  }
+}
