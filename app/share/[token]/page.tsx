@@ -3,6 +3,12 @@
 import { use, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { MAX_CLIENT_FILE_MB, fileTooBigMessage, uploadErrorMessage } from "@/lib/clientUpload"
+import {
+  docLanguageKind,
+  documentOtherLanguageNote,
+  fileRowLanguageText,
+} from "@/lib/docLanguageStatus"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { PageLoader } from "@/components/ui/spinner"
@@ -299,6 +305,16 @@ export default function ClientSharePage({
   const clientDocsBusy = uploadingLabel !== null
   const [clientDocsError, setClientDocsError] = useState<string | null>(null)
   const clientDocsRef = useRef<HTMLInputElement>(null)
+
+  // Files in the other language are accepted; they get an amber line and a
+  // yellow note. Only known right after upload (the language isn't stored),
+  // so after a reload the files show without the note.
+  const clientDocLanguageKind = (doc: ClientSupportingDocument) =>
+    doc.cycle_language ? docLanguageKind(doc.detected_language, doc.cycle_language) : "same"
+  const clientDocsCycleLanguage = clientDocs.find((d) => d.cycle_language)?.cycle_language ?? null
+  const clientDocsLanguageNote = clientDocsCycleLanguage
+    ? documentOtherLanguageNote(clientDocsCycleLanguage, clientDocs.map(clientDocLanguageKind))
+    : null
 
   /** Upload the picked files one at a time, up to the limit. */
   const addClientDocuments = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -955,16 +971,40 @@ export default function ClientSharePage({
                     </Button>
                   )}
                 </div>
+                <LanguageInfoNote message={clientDocsLanguageNote} className="mt-3" />
                 {(clientDocs.length > 0 || uploadingLabel) && (
                   <ul className="mt-3 space-y-2">
-                    {clientDocs.map((doc) => (
+                    {clientDocs.map((doc) => {
+                      const kind = clientDocLanguageKind(doc)
+                      const languageText =
+                        kind !== "same" && doc.cycle_language
+                          ? fileRowLanguageText(kind, doc.cycle_language)
+                          : null
+                      return (
                       <li
                         key={doc.id}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                          languageText
+                            ? "border-amber-200 bg-amber-50"
+                            : "border-border bg-background",
+                        )}
                       >
                         <span className="flex min-w-0 items-center gap-2 text-sm">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
-                          <span className="truncate">{doc.filename}</span>
+                          {languageText ? (
+                            <Info className="h-4 w-4 shrink-0 text-amber-600" />
+                          ) : (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+                          )}
+                          <span className="min-w-0">
+                            {/* dir="auto" so an Arabic file name reads right-to-left. */}
+                            <span dir="auto" className="block truncate">{doc.filename}</span>
+                            {languageText && (
+                              <span className="block text-xs text-amber-700">
+                                {languageText}
+                              </span>
+                            )}
+                          </span>
                         </span>
                         {editable && (
                           <button
@@ -977,7 +1017,8 @@ export default function ClientSharePage({
                           </button>
                         )}
                       </li>
-                    ))}
+                      )
+                    })}
                     {uploadingLabel && (
                       <li className="flex items-center gap-2 rounded-lg border border-dashed border-indigo-200 bg-background px-3 py-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-600" />
