@@ -19,7 +19,7 @@ import {
 import { canEditSession, isSessionSubmitted } from "@/lib/session"
 import { useDocLanguageCheck } from "@/hooks/useDocLanguageCheck"
 import { DocFileRow } from "@/components/ui/doc-file-row"
-import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import { PageLoader } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -397,8 +397,9 @@ export default function SessionWorkspacePage({
     }
     if (invalid.length) toast.error(`Only PDF, Word, and TXT files are supported: ${invalid.join(", ")}`)
     e.target.value = ""
-    // Each file is language-checked independently; a wrong-language file stays
-    // red and keeps the button disabled until removed.
+    // Each file is language-checked independently. A file in the other
+    // language is accepted and gets an amber row and a yellow note (answers
+    // are still written in the cycle language).
     docCheck.addFiles(valid)
   }
 
@@ -430,16 +431,20 @@ export default function SessionWorkspacePage({
     // If the upload fails the documents never reached the server — drop the
     // loader and reopen the dialog with the files still selected so the user can
     // adjust and retry.
+    // Count the files that made it, so a retry only re-sends the rest
+    // (re-sending all of them saved duplicate copies of the earlier files).
+    let uploadedCount = 0
     try {
       for (const file of files) {
         await uploadDocument.mutateAsync({ sessionId: id, file })
+        uploadedCount += 1
       }
     } catch (err: unknown) {
       setUploading(false)
       setExtractionResult(null)
-      // Restore the files (re-verifying language) and reopen the dialog so the
-      // user can adjust and retry; a wrong-language file re-flags itself red.
-      docCheck.setAll(files)
+      // Restore the files not yet uploaded (re-checking their language) and
+      // reopen the dialog so the user can adjust and retry.
+      docCheck.setAll(files.slice(uploadedCount))
       setUploadOpen(true)
       toast.error(
         (err as { message?: string })?.message ||
@@ -1294,7 +1299,7 @@ export default function SessionWorkspacePage({
                 </p>
               </div>
             )}
-            <LanguageMismatchAlert message={docCheck.warning} />
+            <LanguageInfoNote message={docCheck.note} />
             <input
               ref={fileInputRef}
               type="file"
@@ -1325,6 +1330,7 @@ export default function SessionWorkspacePage({
                       name={d.file.name}
                       sizeKB={d.file.size / 1024}
                       lang={d.lang}
+                      languageText={d.languageText}
                       onRemove={() => docCheck.removeAt(i)}
                     />
                   ))}

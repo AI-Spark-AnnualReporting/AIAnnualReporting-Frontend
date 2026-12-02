@@ -28,7 +28,7 @@ import type { SortField } from "@/lib/sort"
 import type { DepartmentDashboard as DepartmentDashboardData } from "@/types"
 import { useDocLanguageCheck } from "@/hooks/useDocLanguageCheck"
 import { DocFileRow } from "@/components/ui/doc-file-row"
-import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import {
   ClipboardList, ArrowRight, Bell, Calendar, RotateCcw, Clock, Eye, FileUp,
 } from "lucide-react"
@@ -145,14 +145,18 @@ export default function DepartmentDashboard() {
     // timeout…) the documents never reached the server. Drop the loader, return
     // to the dashboard and reopen the upload dialog with the files still
     // selected so the user can adjust them and retry.
+    // Count the files that made it, so a retry only re-sends the rest
+    // (re-sending all of them saved duplicate copies of the earlier files).
+    let uploadedCount = 0
     try {
       for (const file of files) {
         await uploadDocument.mutateAsync({ sessionId, file })
+        uploadedCount += 1
       }
     } catch (err: unknown) {
       setStarting(false)
       setExtractionResult(null)
-      docCheck.setAll(files)      // keep + re-verify the selection so the user can retry
+      docCheck.setAll(files.slice(uploadedCount))  // keep + re-check the files not yet uploaded
       setStartTarget(sessionId)   // reopen the upload popup on the dashboard
       toast.error(
         (err as { message?: string })?.message ||
@@ -433,7 +437,7 @@ export default function DepartmentDashboard() {
           </DialogHeader>
 
           <div className="space-y-3">
-            <LanguageMismatchAlert message={docCheck.warning} />
+            <LanguageInfoNote message={docCheck.note} />
             <input
               ref={fileInputRef}
               type="file"
@@ -463,6 +467,7 @@ export default function DepartmentDashboard() {
                     name={d.file.name}
                     sizeKB={d.file.size / 1024}
                     lang={d.lang}
+                    languageText={d.languageText}
                     onRemove={() => docCheck.removeAt(i)}
                   />
                 ))}
