@@ -35,7 +35,11 @@ import {
 import Link from "next/link"
 import { formatDate, cn, deptLeadLabel } from "@/lib/utils"
 import { toast } from "sonner"
+import { fileTooBigMessage } from "@/lib/clientUpload"
+import { useUploadLimit } from "@/hooks/useUploadLimit"
 import { ExtractionLoader, type ExtractionResult } from "@/components/department/extraction-loader"
+import { departmentApi } from "@/lib/api/department"
+import { EXTRACTION_SYSTEM_ISSUE_MESSAGE, rememberFailedExtraction } from "@/lib/session"
 
 type StatusFilter = "all" | SessionStatus
 
@@ -100,18 +104,49 @@ export default function DepartmentDashboard() {
   // per-file wrong-language check below.
   const startAssignment = data?.assignments?.find((a) => a.session_id === startTarget)
   const docCheck = useDocLanguageCheck(startAssignment?.content_language ?? "english")
+  // The server's per-file limit (MAX_FILE_SIZE_MB); undefined until loaded.
+  const maxFileMb = useUploadLimit()
 
   const handlePickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files || [])
     const valid: File[] = []
     const invalid: string[] = []
     for (const f of picked) {
-      if (/\.(pdf|docx?|txt)$/i.test(f.name)) valid.push(f)
-      else invalid.push(f.name)
+      if (!/\.(pdf|docx?|txt)$/i.test(f.name)) {
+        invalid.push(f.name)
+        continue
+      }
+      // Bigger than the server allows: say so now instead of after the upload.
+      const tooBig = fileTooBigMessage(f, maxFileMb)
+      if (tooBig) {
+        toast.error(tooBig)
+        continue
+      }
+      valid.push(f)
     }
     if (invalid.length) toast.error(`Only PDF, Word, and TXT files are supported: ${invalid.join(", ")}`)
     e.target.value = ""
     docCheck.addFiles(valid)
+  }
+
+  // When the client sent supporting files, skip the upload pop-up: the
+  // questions page reads those files automatically on first open. Otherwise
+  // open the optional upload pop-up as before. If the check fails, show the
+  // pop-up (the questions page still reads the client's files).
+  const handleStartClick = async (sessionId: string) => {
+    let clientFileCount = 0
+    try {
+      const clientFiles = await departmentApi.getClientDocuments(sessionId)
+      clientFileCount = clientFiles.length
+    } catch {
+      clientFileCount = 0
+    }
+    if (clientFileCount > 0) {
+      router.push(`/department/sessions/${sessionId}`)
+      return
+    }
+    docCheck.reset()
+    setStartTarget(sessionId)
   }
 
   const closeStartDialog = () => {
@@ -145,18 +180,18 @@ export default function DepartmentDashboard() {
     // timeout…) the documents never reached the server. Drop the loader, return
     // to the dashboard and reopen the upload dialog with the files still
     // selected so the user can adjust them and retry.
-    // Count the files that made it, so a retry only re-sends the rest
-    // (re-sending all of them saved duplicate copies of the earlier files).
-    let uploadedCount = 0
+    // The ids feed "extract from just these files"; their count also means
+    // a retry only re-sends the files that did not upload (no duplicates).
+    const uploadedIds: string[] = []
     try {
       for (const file of files) {
-        await uploadDocument.mutateAsync({ sessionId, file })
-        uploadedCount += 1
+        const uploaded = await uploadDocument.mutateAsync({ sessionId, file })
+        uploadedIds.push(uploaded.document_id)
       }
     } catch (err: unknown) {
       setStarting(false)
       setExtractionResult(null)
-      docCheck.setAll(files.slice(uploadedCount))  // keep + re-check the files not yet uploaded
+      docCheck.setAll(files.slice(uploadedIds.length))  // keep + re-check the files not yet uploaded
       setStartTarget(sessionId)   // reopen the upload popup on the dashboard
       toast.error(
         (err as { message?: string })?.message ||
@@ -169,7 +204,7 @@ export default function DepartmentDashboard() {
     // Documents are uploaded. If extraction fails the user can still answer
     // manually, so continue into the workspace as before.
     try {
-      const result = await extractAnswers.mutateAsync(sessionId)
+      const result = await extractAnswers.mutateAsync({ sessionId, documentIds: uploadedIds })
       setExtractionResult({
         total_questions: result.total_questions,
         found_count: result.found_count,
@@ -182,11 +217,14 @@ export default function DepartmentDashboard() {
       // the session with its new answers meanwhile so they're there on arrival.
       await Promise.all([loadFreshSession(qc, sessionId), wait(2200)])
       router.push(`/department/sessions/${sessionId}`)
-    } catch (err: unknown) {
-      toast.error(
-        (err as { message?: string })?.message ||
-          "We couldn't extract answers from your documents — you can still answer each question manually."
-      )
+    } catch {
+      toast.error(EXTRACTION_SYSTEM_ISSUE_MESSAGE)
+      // The questions page shows the Try again banner for these files.
+      rememberFailedExtraction(sessionId, {
+        documentIds: uploadedIds,
+        fromClient: false,
+        fileNames: files.map((file) => file.name),
+      })
       await Promise.all([loadFreshSession(qc, sessionId), wait(1400)])
       router.push(`/department/sessions/${sessionId}`)
     } finally {
@@ -382,10 +420,7 @@ export default function DepartmentDashboard() {
                     ) : session.status === "not_started" ? (
                       <Button
                         className="w-full bg-indigo-600 text-white hover:bg-indigo-700"
-                        onClick={() => {
-                          docCheck.reset()
-                          setStartTarget(session.session_id)
-                        }}
+                        onClick={() => handleStartClick(session.session_id)}
                       >
                         <ArrowRight className="mr-2 h-4 w-4" />
                         Start Session
@@ -457,7 +492,7 @@ export default function DepartmentDashboard() {
                   <FileUp className="h-5 w-5 text-slate-400" />
                 </div>
                 <p className="text-sm font-semibold text-slate-900">Click to attach documents</p>
-                <p className="mt-1 text-xs text-slate-500">PDF, DOCX, DOC, TXT — optional</p>
+                <p className="mt-1 text-xs text-slate-500">PDF, DOCX, DOC, TXT{maxFileMb === undefined ? "" : ` — up to ${maxFileMb} MB each`} — optional</p>
               </button>
             ) : (
               <div className="space-y-2">

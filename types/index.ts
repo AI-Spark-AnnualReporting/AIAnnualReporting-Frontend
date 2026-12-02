@@ -424,6 +424,9 @@ export interface Session {
   content_language?: ContentLanguage
   user_id?: string
   status: SessionStatus
+  // Furthest workflow step reached; only moves forward (questions_viewed,
+  // documents_uploaded, answers_extracted, answers_in_progress, ...).
+  current_step?: string | null
   progress_percentage: number
   questions: Question[]
   answers: Answer[]
