@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { copyTextToClipboard } from "@/lib/copyText"
 import {
   useApproveShare,
   useCreateShare,
@@ -128,10 +129,15 @@ export function ShareWithClientButton({
   share,
   current,
   suggestedEmail,
+  blockedReason,
 }: {
   cycleId: string
   stage: ShareStage
   share?: ShareRequest | null
+  /** When set, the button is greyed out with this as its tooltip — e.g. the
+   *  page has unsaved question changes, and the client's link is built from
+   *  the saved questions only. */
+  blockedReason?: string
   /** The address an earlier gate on this cycle was sent to. Filled into the
    *  box so Spark does not retype an address they already sent to — it is the
    *  same client, and it stays editable for the case where it isn't. */
@@ -180,14 +186,14 @@ export function ShareWithClientButton({
 
   const copyLink = async () => {
     if (!share) return
-    try {
-      await navigator.clipboard.writeText(share.url)
+    const ok = await copyTextToClipboard(share.url)
+    if (ok) {
       toast.success("Link copied.")
-    } catch {
-      // Clipboard access needs a secure context; without it the link is still
-      // readable on screen, so don't pretend the copy worked.
-      toast.error("Couldn't copy — select the link and copy it manually.")
+      return
     }
+    // Both copy methods failed; the link is still readable on screen, so
+    // don't pretend the copy worked.
+    toast.error("Couldn't copy — select the link and copy it manually.")
   }
 
   const send = () =>
@@ -207,6 +213,8 @@ export function ShareWithClientButton({
         type="button"
         variant={isSpark && (!share || share.status === "responded") ? "default" : "outline"}
         onClick={() => setOpen(true)}
+        disabled={!!blockedReason}
+        title={blockedReason}
         className={cn("shrink-0", t.className)}
       >
         <TriggerIcon className="h-4 w-4" />

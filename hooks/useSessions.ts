@@ -22,6 +22,16 @@ export function useSession(sessionId: string) {
   })
 }
 
+/** The client's supporting documents for a department session (may be empty). */
+export function useClientDocuments(sessionId: string) {
+  return useQuery({
+    queryKey: ["session", sessionId, "client-documents"],
+    queryFn: () => departmentApi.getClientDocuments(sessionId),
+    enabled: !!sessionId,
+    retry: false,
+  })
+}
+
 /**
  * Load a session from the server into the cache, replacing any older copy.
  *
@@ -128,8 +138,9 @@ export function useUploadSessionDocument() {
 export function useExtractAnswers() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (sessionId: string) => departmentApi.extractAnswers(sessionId),
-    onSettled: (_data, _err, sessionId) => invalidateAfterDocumentWork(qc, sessionId),
+    mutationFn: ({ sessionId, documentIds }: { sessionId: string; documentIds?: string[] }) =>
+      departmentApi.extractAnswers(sessionId, documentIds),
+    onSettled: (_data, _err, vars) => invalidateAfterDocumentWork(qc, vars.sessionId),
   })
 }
 
@@ -518,6 +529,28 @@ export function useSubmitKickoff() {
     onError: (err) => {
       const detail = err?.response?.data?.detail
       toast.error(detail || err?.message || "Failed to submit kickoff brief")
+    },
+  })
+}
+
+// Generate questions for one department added after kickoff. Refreshes the
+// cycle (status moves to hod_curation) and that department's question list.
+export function useGenerateDepartmentQuestions(cycleId: string) {
+  const qc = useQueryClient()
+  return useMutation<
+    { session_id: string; questions_generated: number },
+    { message?: string; response?: { data?: { detail?: string } } },
+    string
+  >({
+    mutationFn: (sessionId: string) => pmApi.generateDepartmentQuestions(cycleId, sessionId),
+    onSuccess: (data, sessionId) => {
+      qc.invalidateQueries({ queryKey: ["pm", "cycle", cycleId] })
+      qc.invalidateQueries({ queryKey: ["pm", "session", sessionId] })
+      toast.success(`${data.questions_generated} questions generated. The department lead has been told.`)
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail
+      toast.error(detail || err?.message || "Couldn't generate the questions. Try again.")
     },
   })
 }

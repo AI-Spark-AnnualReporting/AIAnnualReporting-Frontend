@@ -10,16 +10,27 @@ import {
   useAdditionalInsights,
   useUploadSessionDocument,
   useExtractAnswers,
+  useClientDocuments,
 } from "@/hooks/useSessions"
+import { ClientDocumentsList } from "@/components/share/ClientDocumentsList"
 import { departmentApi } from "@/lib/api/department"
 import {
   languageMismatchWarning,
   isLanguageAcceptable,
 } from "@/lib/lang"
-import { canEditSession, isSessionSubmitted } from "@/lib/session"
+import {
+  canEditSession,
+  isSessionSubmitted,
+  readFailedExtraction,
+  rememberFailedExtraction,
+  forgetFailedExtraction,
+  EXTRACTION_SYSTEM_ISSUE_MESSAGE,
+  type ExtractionTarget,
+} from "@/lib/session"
+import { copyTextToClipboard } from "@/lib/copyText"
 import { useDocLanguageCheck } from "@/hooks/useDocLanguageCheck"
 import { DocFileRow } from "@/components/ui/doc-file-row"
-import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import { PageLoader } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -38,7 +49,7 @@ import {
   FileText, Loader2, LayoutGrid, Send, ArrowUpRight, Copy, Wand2,
   RotateCcw, PanelLeftOpen,
   PanelLeftClose, List, Ban, Info, Save, Download, FileUp, ListTree,
-  Search, X,
+  Search, X, AlertTriangle,
 } from "lucide-react"
 import { ExtractionLoader, type ExtractionResult } from "@/components/department/extraction-loader"
 import { ProsePreview } from "@/components/ui/prose-preview"
@@ -49,6 +60,8 @@ import { dirOf } from "@/lib/lang"
 import Link from "next/link"
 import { cn, deptLeadLabel } from "@/lib/utils"
 import { toast } from "sonner"
+import { fileTooBigMessage } from "@/lib/clientUpload"
+import { useUploadLimit } from "@/hooks/useUploadLimit"
 import { useRouter } from "next/navigation"
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -63,6 +76,9 @@ const isNAAnswer = (text: string | undefined) => !!text && text.startsWith("N/A"
 const NOT_FOUND_PREFIX = "information not found in uploaded documents"
 const isNotFoundAnswer = (text: string | undefined) =>
   !!text && text.trim().toLowerCase().startsWith(NOT_FOUND_PREFIX)
+
+// Session steps before any answer extraction has run (empty = never opened).
+const STEPS_BEFORE_EXTRACTION = ["", "questions_viewed", "documents_uploaded"]
 
 // Centriyon status pill — coloured dot + label, keyed by session status.
 const SESSION_PILL: Record<string, { label: string; dot: string; text: string; bg: string }> = {
@@ -104,6 +120,16 @@ function extractAiText(res: unknown): string | null {
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
+/** Copy an answer and say whether it worked. "Copied" only shows when it really copied. */
+async function copyAnswerText(text: string): Promise<void> {
+  const ok = await copyTextToClipboard(text)
+  if (ok) {
+    toast.success("Copied")
+    return
+  }
+  toast.error("Couldn't copy. Select the text and copy it by hand.")
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -133,6 +159,9 @@ export default function SessionWorkspacePage({
   const readCredits = useAiStep("annual.documents")
   const extractCredits = useAiStep("annual.extract_answers")
   const extractBlocked = readCredits.reason ?? extractCredits.reason
+  // Files the client attached when they answered these questions. They are
+  // already stored under this department, so extraction reads them as is.
+  const { data: clientDocuments = [] } = useClientDocuments(id)
 
   // Layout
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -175,6 +204,18 @@ export default function SessionWorkspacePage({
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [extractionResult, setExtractionResult] = useState<ExtractionResult | null>(null)
+  // False when Extract Answers runs on the client's files alone (no upload).
+  const [hasNewFiles, setHasNewFiles] = useState(true)
+  // True while the loader is reading the client's files (its wording changes).
+  const [extractingClientFiles, setExtractingClientFiles] = useState(false)
+  // The last extraction that failed with a system issue; drives the amber
+  // banner and its Try again. Cleared when an extraction succeeds.
+  // Kept for this tab (see rememberFailedExtraction), so it also covers a
+  // failure from the dashboard's Start Session flow and survives a reload.
+  const [failedExtraction, setFailedExtraction] = useState<ExtractionTarget | null>(() =>
+    typeof window === "undefined" ? null : readFailedExtraction(id)
+  )
+  const autoExtractStarted = useRef(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const session = data?.session
@@ -193,6 +234,8 @@ export default function SessionWorkspacePage({
   const cycleLang = session?.content_language ?? "english"
   // Per-file language status for the supporting-docs upload dialog.
   const docCheck = useDocLanguageCheck(cycleLang)
+  // The server's per-file limit (MAX_FILE_SIZE_MB); undefined until loaded.
+  const maxFileMb = useUploadLimit()
   const currentAnswerText = currentQ ? answers[currentQ.question_id] || "" : ""
   const currentAnswerLangWarning = languageMismatchWarning(currentAnswerText, cycleLang)
   const currentAnswerLangOk = isLanguageAcceptable(currentAnswerText, cycleLang)
@@ -393,13 +436,23 @@ export default function SessionWorkspacePage({
     const valid: File[] = []
     const invalid: string[] = []
     for (const f of picked) {
-      if (/\.(pdf|docx?|txt)$/i.test(f.name)) valid.push(f)
-      else invalid.push(f.name)
+      if (!/\.(pdf|docx?|txt)$/i.test(f.name)) {
+        invalid.push(f.name)
+        continue
+      }
+      // Bigger than the server allows: say so now instead of after the upload.
+      const tooBig = fileTooBigMessage(f, maxFileMb)
+      if (tooBig) {
+        toast.error(tooBig)
+        continue
+      }
+      valid.push(f)
     }
     if (invalid.length) toast.error(`Only PDF, Word, and TXT files are supported: ${invalid.join(", ")}`)
     e.target.value = ""
-    // Each file is language-checked independently; a wrong-language file stays
-    // red and keeps the button disabled until removed.
+    // Each file is language-checked independently. A file in the other
+    // language is accepted and gets an amber row and a yellow note (answers
+    // are still written in the cycle language).
     docCheck.addFiles(valid)
   }
 
@@ -410,9 +463,12 @@ export default function SessionWorkspacePage({
 
   // Upload every file then run AI answer-extraction — identical to the dashboard
   // Start Session flow, but stays on this page and refreshes the answers in place.
+  // Only the files uploaded here are read; the client's files were read when the
+  // questions were first opened.
   const handleUploadDocuments = async () => {
     const files = [...docCheck.files]
     if (files.length === 0) return
+    setHasNewFiles(true)
 
     // Swap the dialog for the full-screen extraction loader.
     setUploadOpen(false)
@@ -423,16 +479,20 @@ export default function SessionWorkspacePage({
     // If the upload fails the documents never reached the server — drop the
     // loader and reopen the dialog with the files still selected so the user can
     // adjust and retry.
+    // The ids feed "extract from just these files"; their count also means
+    // a retry only re-sends the files that did not upload (no duplicates).
+    const uploadedIds: string[] = []
     try {
       for (const file of files) {
-        await uploadDocument.mutateAsync({ sessionId: id, file })
+        const uploaded = await uploadDocument.mutateAsync({ sessionId: id, file })
+        uploadedIds.push(uploaded.document_id)
       }
     } catch (err: unknown) {
       setUploading(false)
       setExtractionResult(null)
-      // Restore the files (re-verifying language) and reopen the dialog so the
-      // user can adjust and retry; a wrong-language file re-flags itself red.
-      docCheck.setAll(files)
+      // Restore the files not yet uploaded (re-checking their language) and
+      // reopen the dialog so the user can adjust and retry.
+      docCheck.setAll(files.slice(uploadedIds.length))
       setUploadOpen(true)
       toast.error(
         (err as { message?: string })?.message ||
@@ -442,10 +502,28 @@ export default function SessionWorkspacePage({
     }
 
     // ── Phase 2: extract answers ───────────────────────────────────────────────
-    // Documents are uploaded. Refetch on success or failure so any drafted
-    // answers (and progress) are reflected in the workspace.
     try {
-      const result = await extractAnswers.mutateAsync(id)
+      await runExtraction({
+        documentIds: uploadedIds,
+        fromClient: false,
+        fileNames: files.map((file) => file.name),
+      })
+    } finally {
+      docCheck.reset()
+    }
+  }
+
+  // Run AI answer-extraction over the given documents only, behind the
+  // full-screen loader. Only empty answers are filled. Refetch on success or
+  // failure so any drafted answers (and progress) are reflected in the workspace.
+  const runExtraction = async (target: ExtractionTarget) => {
+    setExtractionResult(null)
+    setExtractingClientFiles(target.fromClient)
+    setUploading(true)
+    try {
+      const result = await extractAnswers.mutateAsync({ sessionId: id, documentIds: target.documentIds })
+      setFailedExtraction(null)
+      forgetFailedExtraction(id)
       setExtractionResult({
         total_questions: result.total_questions,
         found_count: result.found_count,
@@ -458,17 +536,44 @@ export default function SessionWorkspacePage({
       // loader closes on the drafted answers, not on the old empty ones.
       await Promise.all([refetch(), wait(2200)])
       setUploading(false)
-    } catch (err: unknown) {
-      toast.error(
-        (err as { message?: string })?.message ||
-          "We couldn't extract answers from your documents — you can still answer each question manually."
-      )
+    } catch {
+      toast.error(EXTRACTION_SYSTEM_ISSUE_MESSAGE)
+      setFailedExtraction(target)
+      rememberFailedExtraction(id, target)
       await Promise.all([refetch(), wait(1400)])
       setUploading(false)
-    } finally {
-      docCheck.reset()
     }
   }
+
+  // The banner's Try again: the same files as the failed run, nothing new uploaded.
+  const retryFailedExtraction = async () => {
+    if (!failedExtraction) return
+    setHasNewFiles(false)
+    await runExtraction(failedExtraction)
+  }
+
+  // First visit after the client sent files: read them automatically, once.
+  // "Not yet extracted" is the session's step still being before
+  // answers_extracted. A failed run leaves the step there, so it retries on the
+  // next visit. The ref stops a second run while this one is in flight.
+  useEffect(() => {
+    if (!session || autoExtractStarted.current) return
+    if (clientDocuments.length === 0 || questions.length === 0 || !canEdit) return
+    if (!STEPS_BEFORE_EXTRACTION.includes(session.current_step ?? "")) return
+    autoExtractStarted.current = true
+    const runForClientFiles = async () => {
+      setHasNewFiles(false)
+      await runExtraction({
+        documentIds: clientDocuments.map((doc) => doc.id),
+        fromClient: true,
+        fileNames: clientDocuments.map((doc) => doc.filename),
+      })
+    }
+    void runForClientFiles()
+    // runExtraction is a plain function recreated every render; the inputs
+    // that matter are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, clientDocuments.length, questions.length, canEdit])
 
   // Continue to the Outline step. The draft is no longer generated here — the
   // user reviews/renames the outline first, then generates the draft from there.
@@ -488,7 +593,10 @@ export default function SessionWorkspacePage({
 
   // ── Early returns ─────────────────────────────────────────────────────────────
   if (isLoading) return <PageLoader />
-  if (uploading) return <ExtractionLoader result={extractionResult} />
+  if (uploading)
+    return (
+      <ExtractionLoader result={extractionResult} hasNewFiles={hasNewFiles} fromClient={extractingClientFiles} />
+    )
   if (!session)
     return <EmptyState title="Session not found" description="This session doesn't exist or you don't have access." />
 
@@ -736,7 +844,7 @@ export default function SessionWorkspacePage({
         </div>
 
         {/* Row 2 — progress + actions */}
-        <div className="flex items-center gap-3 border-t border-slate-100 px-6 py-2.5">
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-6 py-2.5">
           <div className="flex items-center gap-2">
             <div className="h-1.5 w-40 overflow-hidden rounded-full bg-slate-100">
               <div
@@ -756,7 +864,7 @@ export default function SessionWorkspacePage({
               title="Upload supporting documents and let AI draft answers"
             >
               <FileUp className="mr-2 h-4 w-4" />
-              Upload Documents
+              Supporting Documents
             </Button>
           )}
 
@@ -823,6 +931,55 @@ export default function SessionWorkspacePage({
             Continue
           </Button>
         </div>
+
+        {/* Extraction failed with a system issue: stays until Try again works. */}
+        {failedExtraction && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 border-t border-amber-200 bg-amber-50 px-6 py-3"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-amber-900">
+                {failedExtraction.fromClient
+                  ? "Answers were not extracted from the client's supporting documents"
+                  : `Answers were not extracted from your uploaded documents (${failedExtraction.fileNames.join(", ")})`}
+              </p>
+              <p className="text-sm text-amber-800">
+                This happened because of a system issue. Your documents are safe. Try again, or answer the questions yourself.
+              </p>
+            </div>
+            <Button
+              className="h-10 shrink-0 rounded-lg bg-amber-700 text-white hover:bg-amber-800"
+              onClick={retryFailedExtraction}
+            >
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Try again
+            </Button>
+          </div>
+        )}
+
+        {/* Row 3 — the client sent supporting documents. They are listed and
+            used in the Supporting Documents pop-up, so this only points there. */}
+        {clientDocuments.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-indigo-100 bg-indigo-50/60 px-6 py-2">
+            <Info className="h-4 w-4 shrink-0 text-indigo-600" />
+            <p className="text-sm text-indigo-900">
+              The client sent {clientDocuments.length} supporting document
+              {clientDocuments.length === 1 ? "" : "s"}.
+            </p>
+            <div className="flex-1" />
+            {canEdit && (
+              <Button
+                variant="outline"
+                className="h-8 shrink-0 rounded-lg border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50"
+                onClick={() => { docCheck.reset(); setUploadOpen(true) }}
+              >
+                Open
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── Body ──────────────────────────────────────────────────────────────── */}
@@ -898,6 +1055,12 @@ export default function SessionWorkspacePage({
                     <span className="text-sm font-semibold text-slate-400">
                       Q{currentIndex + 1} of {questions.length}
                     </span>
+                    {/* Added by the Lead after the questions were sent. */}
+                    {currentQ.added_after_assign && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                        New from your Lead
+                      </span>
+                    )}
                     {saved[currentQ.question_id] && (
                       <span className="flex items-center gap-1 text-sm font-medium text-emerald-600">
                         <CheckCircle2 className="h-4 w-4" /> Saved
@@ -972,7 +1135,7 @@ export default function SessionWorkspacePage({
                             <ArrowUpRight className="h-3.5 w-3.5" /> Use as answer
                           </button>
                           <button
-                            onClick={() => { navigator.clipboard.writeText(aiResult); toast.success("Copied") }}
+                            onClick={() => copyAnswerText(aiResult)}
                             className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700"
                           >
                             <Copy className="h-3 w-3" /> Copy
@@ -1022,10 +1185,7 @@ export default function SessionWorkspacePage({
                             <ArrowUpRight className="h-3.5 w-3.5" /> Use as answer
                           </button>
                           <button
-                            onClick={() => {
-                              navigator.clipboard.writeText(storedAnswer ?? "")
-                              toast.success("Copied")
-                            }}
+                            onClick={() => copyAnswerText(storedAnswer ?? "")}
                             className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700"
                           >
                             <Copy className="h-3 w-3" /> Copy
@@ -1238,7 +1398,20 @@ export default function SessionWorkspacePage({
           </DialogHeader>
 
           <div className="flex min-h-0 flex-1 flex-col space-y-3">
-            <LanguageMismatchAlert message={docCheck.warning} />
+            {clientDocuments.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  From the client ({clientDocuments.length})
+                </p>
+                <div className="max-h-48 overflow-y-auto">
+                  <ClientDocumentsList documents={clientDocuments} />
+                </div>
+                <p className="text-xs text-slate-500">
+                  Already read when you opened these questions. Add new files below: only the new files are read.
+                </p>
+              </div>
+            )}
+            <LanguageInfoNote message={docCheck.note} />
             <input
               ref={fileInputRef}
               type="file"
@@ -1258,7 +1431,7 @@ export default function SessionWorkspacePage({
                   <FileUp className="h-5 w-5 text-slate-400" />
                 </div>
                 <p className="text-sm font-semibold text-slate-900">Click to attach documents</p>
-                <p className="mt-1 text-xs text-slate-500">PDF, DOCX, DOC, TXT</p>
+                <p className="mt-1 text-xs text-slate-500">PDF, DOCX, DOC, TXT{maxFileMb === undefined ? "" : ` — up to ${maxFileMb} MB each`}</p>
               </button>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1269,6 +1442,7 @@ export default function SessionWorkspacePage({
                       name={d.file.name}
                       sizeKB={d.file.size / 1024}
                       lang={d.lang}
+                      languageText={d.languageText}
                       onRemove={() => docCheck.removeAt(i)}
                     />
                   ))}

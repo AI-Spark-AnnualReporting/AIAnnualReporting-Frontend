@@ -2,6 +2,14 @@
 
 import { use, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
+import { fileTooBigMessage, uploadErrorMessage } from "@/lib/clientUpload"
+import { useUploadLimit } from "@/hooks/useUploadLimit"
+import {
+  docLanguageKind,
+  documentOtherLanguageNote,
+  fileRowLanguageText,
+} from "@/lib/docLanguageStatus"
+import { LanguageInfoNote } from "@/components/ui/language-info-note"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { PageLoader } from "@/components/ui/spinner"
@@ -28,13 +36,20 @@ import {
   QuestionnaireValue,
   answerAfterOptionsChange,
   buildAnswersPayload,
+  cleanChoices,
   emptyQuestionnaireValue,
   answeredCount,
   requiredCount,
   isComplete,
   valueFromAnswers,
 } from "@/components/pm/QuestionnaireForm"
-import { clientShareApi, ClientShareView, ShareResponsePayload } from "@/lib/api/share"
+import {
+  clientShareApi,
+  ClientShareView,
+  ClientSupportingDocument,
+  MAX_CLIENT_DOCUMENTS,
+  ShareResponsePayload,
+} from "@/lib/api/share"
 import { cn } from "@/lib/utils"
 import {
   roleSelectionComplete,
@@ -56,7 +71,7 @@ import {
 } from "@/lib/conceptMessages"
 import {
   AlertTriangle, CheckCircle2, FileText, Info, Link2Off, Loader2, MessageSquareQuote,
-  Plus, Send, Upload,
+  Plus, Send, Upload, X,
 } from "lucide-react"
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -95,6 +110,25 @@ function valueFromReply(
   return { ...value, rejected }
 }
 
+/** A copy of a position-keyed map with the entry at `removed` dropped and
+ *  every later entry moved down one place. */
+function shiftAfterRemoval<T>(byPosition: Record<number, T>, removed: number): Record<number, T> {
+  const shifted: Record<number, T> = {}
+  Object.entries(byPosition).forEach(([key, value]) => {
+    const position = Number(key)
+    if (position < removed) shifted[position] = value
+    else if (position > removed) shifted[position - 1] = value
+  })
+  return shifted
+}
+
+/** True for a link that shows a list of questions to answer: the kickoff
+ *  questionnaire, or one department's questions sent by its HOD. Both use the
+ *  same form; only the wording around it differs. */
+function isQuestionList(view: ClientShareView): boolean {
+  return view.stage === "questionnaire" || view.stage === "department_questions"
+}
+
 /** Where the client stands on this link, for the banner. */
 function bannerStatus(view: ClientShareView): BannerStatus {
   if (view.status === "approved") return "approved"
@@ -109,6 +143,9 @@ function bannerTitle(view: ClientShareView, status: BannerStatus): string {
     return "Thank you — your response is with the Centriyon team"
   }
   if (status === "sent_back") return "A few changes, please"
+  if (view.stage === "department_questions") {
+    return `${view.department_name || "Department"} questions`
+  }
   if (view.stage === "questionnaire") return "A few questions about the year ahead"
   if (view.stage === "brief") return "Review the strategic brief"
   return "Review the areas of focus"
@@ -127,9 +164,12 @@ function bannerSubtitle(
     return "Nothing more is needed from you right now. Everything below is what you sent."
   }
   if (status === "sent_back") {
-    return view.stage === "questionnaire"
+    return isQuestionList(view)
       ? "Your previous answers are below. Edit what needs changing and send them again."
       : "What you sent is below. Edit what needs changing and send it again."
+  }
+  if (view.stage === "department_questions") {
+    return `Your answers shape the ${view.department_name || "department"} section of this annual report. Answer each in your own words, reject any that don't apply, or reword one that isn't quite right.`
   }
   if (view.stage === "questionnaire") {
     return "Your answers shape the strategic brief for this annual report. Pick the closest option for each, or write your own."
@@ -156,13 +196,14 @@ function bannerFacts(
   areaCount: number,
   firstRound: boolean,
 ): string[] {
-  if (view.stage === "questionnaire") {
+  if (isQuestionList(view)) {
     const facts = [
       `${questionCount} questions`,
       `About ${questionnaireMinutes(questionCount)} minutes`,
     ]
     if (firstRound) facts.push("You can add your own questions")
-    facts.push("You can attach your own brief")
+    if (view.stage === "questionnaire") facts.push("You can attach your own brief")
+    if (view.stage === "department_questions") facts.push("You can attach supporting documents")
     return facts
   }
   if (view.stage === "brief") return ["About 5 minutes", "You can add a note"]
@@ -207,6 +248,10 @@ export default function ClientSharePage({
   // server adopts them onto the cycle then, and renumbers the ids.
   const [extraQuestions, setExtraQuestions] = useState<SurveyQuestion[]>([])
   const [newQuestion, setNewQuestion] = useState("")
+  // Choices for their new question, and the "+ Add choice" box's text. None
+  // means they answer it in their own words. Same as Spark's add box.
+  const [newChoices, setNewChoices] = useState<string[]>([])
+  const [newChoiceDraft, setNewChoiceDraft] = useState("")
   // Their rewording of OUR questions, by question id. Local until they send —
   // the server then writes it onto the cycle. Kept apart from the link's list
   // so "Undo my change" can put the original back.
@@ -226,12 +271,22 @@ export default function ClientSharePage({
   const [docState, setDocState] = useState<"idle" | "uploading" | "error">("idle")
   const [docError, setDocError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // The server's per-file limit (MAX_FILE_SIZE_MB); undefined until loaded.
+  const maxFileMb = useUploadLimit()
+  const sizeLimitText = maxFileMb === undefined ? "" : ` up to ${maxFileMb} MB`
 
   const pickDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     // Cleared so the same filename can be re-picked after a failure.
     if (fileRef.current) fileRef.current.value = ""
     if (!file) return
+    // Too big: say so at once, without sending it.
+    const tooBig = fileTooBigMessage(file, maxFileMb)
+    if (tooBig) {
+      setDocError(tooBig)
+      setDocState("error")
+      return
+    }
     setDocState("uploading")
     setDocError(null)
     try {
@@ -239,11 +294,82 @@ export default function ClientSharePage({
       setDocName(res.filename)
       setDocState("idle")
     } catch (err) {
-      setDocError(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          "Couldn't upload that file. PDF, DOCX, DOC or TXT, up to 20 MB.",
-      )
+      setDocError(uploadErrorMessage(err, file.name, maxFileMb))
       setDocState("error")
+    }
+  }
+
+  // Department links: supporting documents the client attaches instead of (or
+  // as well as) answering. Each uploads on pick and is added to the link's list.
+  const [clientDocs, setClientDocs] = useState<ClientSupportingDocument[]>([])
+  // The upload in progress, e.g. "HR.docx (2 of 3)". Null when idle.
+  const [uploadingLabel, setUploadingLabel] = useState<string | null>(null)
+  // Removes still finishing on the server. The file is already off the list.
+  const [removingCount, setRemovingCount] = useState(0)
+  const clientDocsBusy = uploadingLabel !== null
+  const [clientDocsError, setClientDocsError] = useState<string | null>(null)
+  const clientDocsRef = useRef<HTMLInputElement>(null)
+
+  // Files in the other language are accepted; they get an amber line and a
+  // yellow note. Only known right after upload (the language isn't stored),
+  // so after a reload the files show without the note.
+  const clientDocLanguageKind = (doc: ClientSupportingDocument) =>
+    doc.cycle_language ? docLanguageKind(doc.detected_language, doc.cycle_language) : "same"
+  const clientDocsCycleLanguage = clientDocs.find((d) => d.cycle_language)?.cycle_language ?? null
+  const clientDocsLanguageNote = clientDocsCycleLanguage
+    ? documentOtherLanguageNote(clientDocsCycleLanguage, clientDocs.map(clientDocLanguageKind))
+    : null
+
+  /** Upload the picked files one at a time, up to the limit. */
+  const addClientDocuments = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? [])
+    // Cleared so the same filename can be re-picked after a failure.
+    if (clientDocsRef.current) clientDocsRef.current.value = ""
+    if (picked.length === 0) return
+    const room = MAX_CLIENT_DOCUMENTS - clientDocs.length
+    const files = picked.slice(0, room)
+    setClientDocsError(
+      picked.length > room ? `Only ${MAX_CLIENT_DOCUMENTS} documents can be attached.` : null,
+    )
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      // Too big: skip it with a clear message; the others still upload.
+      const tooBig = fileTooBigMessage(file, maxFileMb)
+      if (tooBig) {
+        setClientDocsError(tooBig)
+        continue
+      }
+      setUploadingLabel(files.length > 1 ? `${file.name} (${i + 1} of ${files.length})` : file.name)
+      try {
+        const added = await clientShareApi.addSupportingDocument(token, file)
+        setClientDocs((prev) => [...prev, added])
+      } catch (err) {
+        setClientDocsError(uploadErrorMessage(err, file.name, maxFileMb))
+      }
+    }
+    setUploadingLabel(null)
+  }
+
+  /** Remove one of their files. It leaves the list at once; the server
+   *  delete finishes in the background. If that fails, the file comes back. */
+  const removeClientDocument = async (documentId: string) => {
+    const index = clientDocs.findIndex((d) => d.id === documentId)
+    const removed = clientDocs[index]
+    if (!removed) return
+    setClientDocsError(null)
+    setClientDocs((prev) => prev.filter((d) => d.id !== documentId))
+    setRemovingCount((n) => n + 1)
+    try {
+      await clientShareApi.removeSupportingDocument(token, documentId)
+    } catch {
+      setClientDocs((prev) => {
+        const next = [...prev]
+        next.splice(Math.min(index, next.length), 0, removed)
+        return next
+      })
+      setClientDocsError(`Couldn't remove ${removed.filename}. Please try again.`)
+    } finally {
+      setRemovingCount((n) => n - 1)
     }
   }
 
@@ -254,7 +380,7 @@ export default function ClientSharePage({
       .then((v) => {
         if (cancelled) return
         setView(v)
-        if (v.stage === "questionnaire") {
+        if (isQuestionList(v)) {
           // Fill from whatever they last sent. Two cases, same behaviour: a
           // submitted link shows back what they sent rather than an empty form
           // implying it never arrived, and work sent back for changes opens
@@ -266,6 +392,7 @@ export default function ClientSharePage({
               : emptyQuestionnaireValue,
           )
           setDocName(v.document_name ?? null)
+          setClientDocs(v.payload.documents ?? [])
         } else {
           const src = v.status === "pending" ? v.payload : { ...v.payload, ...v.response }
           setBrief(src.strategic_brief ?? "")
@@ -302,6 +429,17 @@ export default function ClientSharePage({
     }
     return [...shown, ...extraQuestions]
   }, [view, extraQuestions, questionEdits])
+
+  /** The client's own questions: the ones added in this browser, plus (on a
+   *  department link sent back for changes) the ones they added last round,
+   *  which the server marks added_by "client". */
+  const ownQuestionIds = useMemo(() => {
+    const ids = extraQuestions.map((q) => q.id)
+    for (const q of view?.payload.questions ?? []) {
+      if ((q as SurveyQuestion & { added_by?: string }).added_by === "client") ids.push(q.id)
+    }
+    return ids
+  }, [view, extraQuestions])
 
   /** The question as the link showed it, before any change of theirs. */
   const originalQuestion = (questionId: string): SurveyQuestion | undefined =>
@@ -352,33 +490,43 @@ export default function ClientSharePage({
     })
   }
 
+  /** Turn the "+ Add choice" box's text into a choice, then clear the box. */
+  const addNewChoice = () => {
+    const text = newChoiceDraft.trim()
+    if (!text) return
+    setNewChoices((prev) => [...prev, text])
+    setNewChoiceDraft("")
+  }
+
   const addQuestion = () => {
     const text = newQuestion.trim()
     if (!text) return
+    // A choice still sitting in the box counts, so it isn't lost on Add.
+    const pending = newChoiceDraft.trim()
+    const options = cleanChoices(pending ? [...newChoices, pending] : newChoices)
     // A local id only. The server assigns the real one and moves the answer
     // with it, so nothing here can collide with a question of Spark's.
     setExtraQuestions((prev) => [
       ...prev,
-      { id: `own-${Date.now()}`, text, source: "manual", options: null },
+      { id: `own-${Date.now()}`, text, source: "manual", options },
     ])
     setNewQuestion("")
+    setNewChoices([])
+    setNewChoiceDraft("")
   }
 
   const removeExtraQuestion = (questionId: string) => {
     const index = questions.findIndex((q) => q.id === questionId)
     setExtraQuestions((prev) => prev.filter((q) => q.id !== questionId))
-    // Answers are keyed by POSITION, so dropping a question has to drop its
-    // answer and shuffle everything after it down — otherwise every later
-    // answer lands on the wrong question.
-    setAnswers((prev) => {
-      const nextAnswers: typeof prev.answers = {}
-      Object.entries(prev.answers).forEach(([k, v]) => {
-        const i = Number(k)
-        if (i < index) nextAnswers[i] = v
-        else if (i > index) nextAnswers[i - 1] = v
-      })
-      return { ...prev, answers: nextAnswers, rejected: {} }
-    })
+    // Answers and rejections are keyed by POSITION, so dropping a question
+    // has to drop its entry and shuffle everything after it down — otherwise
+    // every later answer lands on the wrong question. Rejections move the same
+    // way: they used to be wiped here, which silently un-rejected every
+    // question the client had rejected.
+    setAnswers((prev) => ({
+      answers: shiftAfterRemoval(prev.answers, index),
+      rejected: shiftAfterRemoval(prev.rejected, index),
+    }))
   }
   const editable = view?.status === "pending"
   // Adding is a first-round act. A link that came back for changes is a second
@@ -414,8 +562,17 @@ export default function ClientSharePage({
   // New cycles: every area they keep needs its leading message picked.
   const areasMissingLead = grouped ? areasMissingPrimaryMessage(areas, concepts) : []
 
+  // A department link can go with only some answers, or none at all when
+  // supporting documents are attached. The kickoff questionnaire needs all.
+  const departmentReady =
+    required > 0 &&
+    !clientDocsBusy &&
+    removingCount === 0 &&
+    (answered > 0 || clientDocs.length > 0)
   const canSubmit = editable && !submitting && (
-    view?.stage === "questionnaire"
+    view?.stage === "department_questions"
+      ? departmentReady
+      : view && isQuestionList(view)
       ? isComplete(questions, answers)
       : view?.stage === "brief"
         ? brief.trim().length > 0
@@ -454,7 +611,7 @@ export default function ClientSharePage({
       // Each gate sends only its own half. The brief gate has no areas yet —
       // they are written from whatever this call stores, once Spark approves.
       const response: ShareResponsePayload =
-        view.stage === "questionnaire"
+        isQuestionList(view)
           ? {
               answers: buildAnswersPayload(questions, answers),
               added_questions: extraQuestions.map((q) => ({
@@ -481,7 +638,7 @@ export default function ClientSharePage({
               }
       const next = await clientShareApi.submit(token, {
         response,
-        client_note: view.stage !== "questionnaire" ? note.trim() || undefined : undefined,
+        client_note: !isQuestionList(view) ? note.trim() || undefined : undefined,
       })
       // Closed only once it has landed, so the dialog's own spinner covers
       // the request. Closing first left the client watching an unchanged page
@@ -551,14 +708,15 @@ export default function ClientSharePage({
     <>
     <div className="min-h-screen bg-muted/30">
       <ClientShareBanner
-        stage={view.stage}
+        // A department's link is not one of the kickoff steps, so no trail.
+        stage={view.stage === "department_questions" ? undefined : view.stage}
         cycleName={view.cycle_name}
         title={bannerTitle(view, bannerState)}
         subtitle={bannerSubtitle(view, bannerState, grouped)}
         facts={editable ? bannerFacts(view, questions.length, areas.length, firstRound) : []}
         status={bannerState}
         submittedAt={view.submitted_at}
-        progress={view.stage === "questionnaire" && editable ? { answered, required } : null}
+        progress={isQuestionList(view) && editable ? { answered, required } : null}
         contactName={view.contact_name}
         contactEmail={view.contact_email}
       />
@@ -583,9 +741,19 @@ export default function ClientSharePage({
           </div>
         )}
 
-        {/* ── Questionnaire ── */}
-        {view.stage === "questionnaire" && (
+        {/* ── Questionnaire (kickoff, or a department's questions) ── */}
+        {isQuestionList(view) && (
           <>
+            {view.stage === "department_questions" && editable && (
+              <div className="mb-4 flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 shadow-sm">
+                <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
+                <p className="text-sm text-indigo-900">
+                  Answer all the questions, just some of them, or attach supporting
+                  documents at the bottom of the page and we&apos;ll take the answers
+                  from them.
+                </p>
+              </div>
+            )}
             <QuestionnaireForm
               questions={questions}
               value={answers}
@@ -600,6 +768,7 @@ export default function ClientSharePage({
               undoableQuestionIds={Object.keys(questionEdits)}
               onUndoEdit={undoQuestionEdit}
               showEditedBy={false}
+              usedIn={view.stage === "department_questions" ? "the report" : "the brief"}
             />
 
             {/* Anything we didn't think to ask. They write the question and
@@ -612,8 +781,8 @@ export default function ClientSharePage({
                   Something we didn&apos;t ask about?
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Add your own question and answer it — it goes to the Centriyon team with
-                  the rest.
+                  Add your own question — with choices to pick from, or none to answer in
+                  your own words. It goes to the Centriyon team with the rest.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <input
@@ -638,6 +807,41 @@ export default function ClientSharePage({
                     <Plus className="h-4 w-4" /> Add question
                   </Button>
                 </div>
+                {/* Choices — same pills and "+ Add choice" box as Spark's add
+                    box, so both sides add questions the same way. */}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {newChoices.map((choice, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-2 text-sm font-medium text-foreground"
+                    >
+                      {choice}
+                      <button
+                        type="button"
+                        onClick={() => setNewChoices((prev) => prev.filter((_, k) => k !== idx))}
+                        title={`Remove "${choice}"`}
+                        className="text-muted-foreground transition-colors hover:text-destructive"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    value={newChoiceDraft}
+                    onChange={(e) => setNewChoiceDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        addNewChoice()
+                      }
+                    }}
+                    onBlur={addNewChoice}
+                    placeholder="+ Add choice (optional)"
+                    aria-label="Add a choice to the new question"
+                    className="min-w-[12rem] max-w-full rounded-full border border-dashed border-muted-foreground/40 bg-background px-3.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-indigo-400"
+                  />
+                </div>
               </div>
             )}
 
@@ -645,7 +849,7 @@ export default function ClientSharePage({
                 file guides the AI draft, so it has to be on the cycle before
                 the answers are sent. Once sent it stays on the page, read-only,
                 so a returning client can see their file arrived. */}
-            {(editable || docName) && (
+            {view.stage === "questionnaire" && (editable || docName) && (
               <div
                 className={cn(
                   "mt-4 rounded-2xl border border-dashed p-4",
@@ -704,7 +908,7 @@ export default function ClientSharePage({
                             ? docError
                             : docName
                               ? "Attached — this will guide the draft."
-                              : "Already have one? Upload it — PDF, DOCX, DOC or TXT."}
+                              : `Already have one? Upload it — PDF, DOCX, DOC or TXT, one file${sizeLimitText}.`}
                       </p>
                     </div>
                   </div>
@@ -720,6 +924,118 @@ export default function ClientSharePage({
                     </Button>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Supporting documents, department links only. Up to 10 files,
+                each uploaded on pick. Read-only once sent. */}
+            {view.stage === "department_questions" && (editable || clientDocs.length > 0) && (
+              <div
+                className={cn(
+                  "mt-4 rounded-2xl border border-dashed p-4",
+                  clientDocsError
+                    ? "border-destructive/40 bg-destructive/5"
+                    : "border-indigo-200 bg-indigo-50/30",
+                )}
+              >
+                <input
+                  ref={clientDocsRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.doc,.txt"
+                  className="hidden"
+                  onChange={addClientDocuments}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">
+                      Supporting documents{" "}
+                      <span className="font-normal text-muted-foreground">
+                        ({clientDocs.length} of {MAX_CLIENT_DOCUMENTS})
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Rather not answer everything? Attach documents that hold the
+                      answers. PDF, DOCX, DOC or TXT{sizeLimitText ? `,${sizeLimitText} each` : ""}.
+                    </p>
+                  </div>
+                  {editable && (
+                    <Button
+                      type="button"
+                      disabled={clientDocsBusy || clientDocs.length >= MAX_CLIENT_DOCUMENTS}
+                      onClick={() => clientDocsRef.current?.click()}
+                      className="bg-indigo-600 text-white hover:bg-indigo-700"
+                    >
+                      {clientDocsBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4" />
+                      )}
+                      {clientDocsBusy ? "Uploading…" : "Attach files"}
+                    </Button>
+                  )}
+                </div>
+                <LanguageInfoNote message={clientDocsLanguageNote} className="mt-3" />
+                {(clientDocs.length > 0 || uploadingLabel) && (
+                  <ul className="mt-3 space-y-2">
+                    {clientDocs.map((doc) => {
+                      const kind = clientDocLanguageKind(doc)
+                      const languageText =
+                        kind !== "same" && doc.cycle_language
+                          ? fileRowLanguageText(kind, doc.cycle_language)
+                          : null
+                      return (
+                      <li
+                        key={doc.id}
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                          languageText
+                            ? "border-amber-200 bg-amber-50"
+                            : "border-border bg-background",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2 text-sm">
+                          {languageText ? (
+                            <Info className="h-4 w-4 shrink-0 text-amber-600" />
+                          ) : (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+                          )}
+                          <span className="min-w-0">
+                            {/* dir="auto" so an Arabic file name reads right-to-left. */}
+                            <span dir="auto" className="block truncate">{doc.filename}</span>
+                            {languageText && (
+                              <span className="block text-xs text-amber-700">
+                                {languageText}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        {editable && (
+                          <button
+                            type="button"
+                            onClick={() => removeClientDocument(doc.id)}
+                            title={`Remove ${doc.filename}`}
+                            className="text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
+                      </li>
+                      )
+                    })}
+                    {uploadingLabel && (
+                      <li className="flex items-center gap-2 rounded-lg border border-dashed border-indigo-200 bg-background px-3 py-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-600" />
+                        <span className="truncate">Uploading {uploadingLabel}…</span>
+                      </li>
+                    )}
+                  </ul>
+                )}
+                {clientDocsError && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
+                    <AlertTriangle className="h-3.5 w-3.5" /> {clientDocsError}
+                  </p>
+                )}
               </div>
             )}
           </>
@@ -892,7 +1208,7 @@ export default function ClientSharePage({
         {/* Their note on the brief or the areas. Editing the copy says what
             they'd write; this is for "section 2 feels long" without rewriting
             it. The questionnaire has none: its last question is the catch-all. */}
-        {editable && view.stage !== "questionnaire" && (
+        {editable && !isQuestionList(view) && (
           <div className="mt-8 rounded-2xl border border-border bg-card p-5 shadow-sm">
             <label className="text-sm font-semibold text-foreground">
               Anything you&apos;d like to add?{" "}
@@ -910,7 +1226,7 @@ export default function ClientSharePage({
 
         {/* Their note, once sent. The box above only exists while they can
             edit, so without this the note vanished from their own view. */}
-        {!editable && view.stage !== "questionnaire" && view.client_note && (
+        {!editable && !isQuestionList(view) && view.client_note && (
           <div className="mt-8 flex items-start gap-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
             <MessageSquareQuote className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
@@ -938,8 +1254,16 @@ export default function ClientSharePage({
                 onClick={() => setConfirmSend(true)}
                 disabled={!canSubmit}
                 title={
-                  view.stage === "questionnaire" && !isComplete(questions, answers)
-                    ? "Answer every question to send"
+                  view.stage === "department_questions"
+                    ? departmentReady
+                      ? undefined
+                      : required === 0
+                        ? "You've rejected every question — answer at least one to send"
+                        : "Answer at least one question or attach a document to send"
+                    : isQuestionList(view) && !isComplete(questions, answers)
+                    ? required === 0
+                      ? "You've rejected every question — answer at least one to send"
+                      : "Answer every question to send"
                     : undefined
                 }
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
@@ -965,7 +1289,7 @@ export default function ClientSharePage({
     <Dialog open={confirmSend} onOpenChange={(o) => !submitting && setConfirmSend(o)}>
       <DialogContent className="w-[calc(100%-2rem)] sm:max-w-4xl">
         <DialogTitle className="text-lg">
-          {view.stage === "questionnaire"
+          {isQuestionList(view)
             ? "Review your answers"
             : view.stage === "brief"
               ? "Review your strategic brief"
@@ -977,12 +1301,15 @@ export default function ClientSharePage({
             : "This is exactly what the Centriyon team will receive."}
         </DialogDescription>
 
-        {view.stage === "questionnaire" && (
+        {isQuestionList(view) && (
           <QuestionnaireReview
             questions={questions}
             value={answers}
-            ownQuestionIds={extraQuestions.map((q) => q.id)}
-            documentName={docName}
+            ownQuestionIds={ownQuestionIds}
+            documentName={view.stage === "department_questions" ? null : docName}
+            documentNames={
+              view.stage === "department_questions" ? clientDocs.map((d) => d.filename) : []
+            }
           />
         )}
         {view.stage === "brief" && (

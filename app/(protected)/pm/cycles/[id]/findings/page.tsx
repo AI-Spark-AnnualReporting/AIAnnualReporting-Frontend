@@ -24,8 +24,13 @@ import {
   useCheckDrafts,
   useDraftFindings,
   useLockDraftFindings,
+  usePlan,
   FINDING_WRITE_KEY,
 } from "@/hooks/useReportBuilder";
+import {
+  DepartmentAddedBanner,
+  departmentsNotApproved,
+} from "@/components/pm/DepartmentAddedNotice";
 import { QUERY_KEYS } from "@/lib/constants";
 import { usePMCycleDashboard } from "@/hooks/useSessions";
 import { PageHeader } from "@/components/ui/page-header";
@@ -63,8 +68,19 @@ export default function CycleFindingsPage({
   const { data, isLoading } = useDraftFindings(id);
   const { data: readiness } = useBuildReadiness(id);
   const { data: dash } = usePMCycleDashboard(id);
+  const { data: plan } = usePlan(id);
   const check = useCheckDrafts(id);
   const checkCredits = useAiStep("annual.validate");
+
+  // A plan exists only after every department was approved once, so a
+  // department that isn't approved now was added later by an admin. The
+  // dashboard polls, so this turns on while the PM is on the page.
+  const addedLater = plan?.plan_generated_at
+    ? departmentsNotApproved(
+        (dash as { departments?: { department_name: string; status?: string }[] } | undefined)
+          ?.departments,
+      )
+    : [];
   // Departments whose fact list looks short: the check trusts it, so their
   // "unsupported claim" findings may be wrong until the facts are re-read.
   const { data: claimsData } = useDepartmentClaims(id);
@@ -84,6 +100,20 @@ export default function CycleFindingsPage({
     prevWriting.current = writing;
   }, [writing, qc, id]);
 
+  // Adding a department unlocks the findings and changes the approval count
+  // on the server; approving it changes the count again. Neither query polls,
+  // so reload both whenever the number of waiting departments changes, so the
+  // buttons match the notice. Skipped on the first render (just loaded).
+  const addedCount = addedLater.length;
+  const prevAddedCount = useRef<number | null>(null);
+  useEffect(() => {
+    const before = prevAddedCount.current;
+    prevAddedCount.current = addedCount;
+    if (before === null || before === addedCount) return;
+    qc.invalidateQueries({ queryKey: QUERY_KEYS.DRAFT_FINDINGS(id) });
+    qc.invalidateQueries({ queryKey: QUERY_KEYS.BUILD_READINESS(id) });
+  }, [addedCount, qc, id]);
+
   if (isLoading) return <PageLoader />;
 
   const findings = data?.findings ?? [];
@@ -99,6 +129,10 @@ export default function CycleFindingsPage({
   // found its finding gone: "Finding with ID 'f7' not found").
   const saving = writing > 0;
   const mustHandleFirst = !!data?.checked_at && tally.open > 0;
+  // A department added after kickoff can send the PM back here before it is
+  // approved. Analyze checks approved drafts only, so it waits for everyone
+  // (the backend refuses too), like the cycle page's Analyze button.
+  const waitingForApproval = !!readiness && !readiness.all_approved;
   const neverChecked = !data?.checked_at;
   // Past the consent the page is a record, not a workspace.
   const locked = !!data?.locked_at;
@@ -181,6 +215,7 @@ export default function CycleFindingsPage({
                 // made the server refuse that save.
                 openCount={tally.open}
                 saving={saving}
+                neverChecked={neverChecked}
                 locked={locked}
                 findingCount={findings.length}
               />
@@ -188,6 +223,16 @@ export default function CycleFindingsPage({
           }
         />
       </div>
+
+      {addedLater.length > 0 && (
+        <DepartmentAddedBanner
+          cycleId={id}
+          names={addedLater}
+          approved={readiness?.departments_approved}
+          total={readiness?.departments_total}
+          hasFindings={findings.length > 0}
+        />
+      )}
 
       {locked ? (
         <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
@@ -413,6 +458,7 @@ function OpenBuilderButton({
   locked,
   findingCount,
   saving,
+  neverChecked,
   destination,
 }: {
   cycleId: string;
@@ -424,6 +470,8 @@ function OpenBuilderButton({
   findingCount: number;
   /** A finding click is still being saved: opening would lock it out. */
   saving: boolean;
+  /** Analyze has not run (or a department was added since): required first. */
+  neverChecked: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -451,10 +499,12 @@ function OpenBuilderButton({
     );
   }
 
-  if (!canBuild || openCount > 0 || saving) {
+  if (!canBuild || neverChecked || openCount > 0 || saving) {
     const reason = !canBuild
       ? "Available once sections are resolved and every department is approved"
-      : saving
+      : neverChecked
+        ? "Analyze the drafts first"
+        : saving
         ? "Saving your changes…"
         : `Handle all ${openCount} finding${openCount === 1 ? "" : "s"} first`;
     return (

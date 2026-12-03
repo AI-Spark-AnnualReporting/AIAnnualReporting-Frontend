@@ -54,7 +54,7 @@ export interface User {
   department_id?: string | null
   // Which platforms this user can access, e.g. ["spark_studio", "centriton_dashboard"].
   // "spark_studio" (this app) is effectively always present; "centriton_dashboard" is
-  // conditional per user and gates the "Back to Centriton Dashboard" nav button.
+  // conditional per user and gates the "Back to Centriyon Dashboard" nav button.
   apps?: string[]
   phone?: string | null
   created_at?: string
@@ -206,6 +206,8 @@ export interface PlanResponse {
   sections_locked: boolean
   sections_locked_at: string | null
   sections_locked_by: string | null
+  /** Departments added to the cycle after this plan was made. */
+  departments_added_after_plan?: string[]
 }
 
 /**
@@ -400,6 +402,8 @@ export interface Question {
   question_id: string
   question: string
   order: number
+  /** Added by the Lead after Assign & send; shown as "New from your Lead". */
+  added_after_assign?: boolean | null
 }
 
 export interface Answer {
@@ -420,6 +424,9 @@ export interface Session {
   content_language?: ContentLanguage
   user_id?: string
   status: SessionStatus
+  // Furthest workflow step reached; only moves forward (questions_viewed,
+  // documents_uploaded, answers_extracted, answers_in_progress, ...).
+  current_step?: string | null
   progress_percentage: number
   questions: Question[]
   answers: Answer[]

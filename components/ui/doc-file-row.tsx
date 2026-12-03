@@ -1,34 +1,38 @@
-import { AlertTriangle, CheckCircle2, FileText, Loader2, X } from "lucide-react"
+import { CheckCircle2, FileText, Info, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import type { DocLang } from "@/hooks/useDocLanguageCheck"
 
 // One pending document row, coloured by its language-check status:
-//   bad      → red (wrong language)
-//   ok       → green (correct language)
+//   other    → amber (other language or both; accepted, answers still in the
+//              cycle language — `languageText` says so)
+//   ok       → green (cycle language)
 //   checking → neutral while the check is in flight
 export function DocFileRow({
   name,
   sizeKB,
   lang,
+  languageText,
   onRemove,
 }: {
   name: string
   sizeKB: number
   lang: DocLang
+  languageText?: string | null
   onRemove: () => void
 }) {
   const tone = {
     checking: { box: "border bg-card", text: "text-foreground", sub: "text-muted-foreground" },
     ok: { box: "border bg-card", text: "text-foreground", sub: "text-muted-foreground" },
-    bad: {
-      box: "border-destructive/40 bg-destructive/10",
-      text: "text-destructive",
-      sub: "text-destructive/80",
+    other: {
+      box: "border-amber-200 bg-amber-50",
+      text: "text-amber-900",
+      sub: "text-amber-700",
     },
   }[lang]
 
-  const Icon = lang === "ok" ? CheckCircle2 : lang === "bad" ? AlertTriangle : FileText
+  const Icon = lang === "ok" ? CheckCircle2 : lang === "other" ? Info : FileText
+  const size = `${sizeKB.toFixed(1)} KB`
 
   return (
     <div className={cn("flex items-center gap-3 rounded-lg border p-2.5", tone.box)}>
@@ -38,18 +42,23 @@ export function DocFileRow({
         <Icon
           className={cn(
             "h-4 w-4 shrink-0",
-            lang === "ok" ? "text-green-600 dark:text-green-400" : "text-destructive",
+            lang === "ok"
+              ? "text-green-600 dark:text-green-400"
+              : "text-amber-600",
           )}
         />
       )}
       <div className="min-w-0 flex-1">
-        <p className={cn("truncate text-sm font-medium", tone.text)}>{name}</p>
+        {/* dir="auto" so an Arabic file name reads right-to-left. */}
+        <p dir="auto" className={cn("truncate text-sm font-medium", tone.text)}>
+          {name}
+        </p>
         <p className={cn("text-xs", tone.sub)}>
           {lang === "checking"
-            ? "Checking language…"
-            : lang === "bad"
-              ? `${sizeKB.toFixed(1)} KB · wrong language`
-              : `${sizeKB.toFixed(1)} KB`}
+            ? `${size} · Checking language…`
+            : lang === "other" && languageText
+              ? `${size} · ${languageText}`
+              : size}
         </p>
       </div>
       <Button

@@ -1,3 +1,4 @@
+import { CLIENT_UPLOAD_TIMEOUT_MS } from "@/lib/clientUpload"
 import axios from "axios"
 import { checkAiCreditsHeader } from "@/lib/aiCreditsToast"
 import { apiClient } from "@/lib/api/client"
@@ -62,6 +63,8 @@ export interface KickoffHistoryEntry {
     | "refined"
     /** Spark only: the departments were started before the client signed off. */
     | "continued_without_client"
+    /** Department questions: the HOD assigned them; `note` is who to. */
+    | "assigned"
   actor_type: "spark" | "client"
   actor_id?: string | null
   /** A Spark user's name, or the client's email. */
@@ -92,9 +95,26 @@ export interface ShareResponsePayload {
   concept_messages?: ConceptMessage[]
 }
 
+/** One file a client attached on a department link. Download it with
+ *  documentsApi.getDownloadUrl(id) (signed-in users only). */
+export interface ClientSupportingDocument {
+  id: string
+  filename: string
+  /** Only on the upload reply (not after a reload): the file's language —
+   *  arabic / english / ambiguous (both) / unknown — and the cycle's. */
+  detected_language?: string | null
+  cycle_language?: "english" | "arabic" | null
+}
+
+/** The most supporting documents a client can attach on a department link.
+ *  The server checks the same limit. */
+export const MAX_CLIENT_DOCUMENTS = 10
+
 /** What the client is being asked about. Shape follows the stage. */
 export interface SharePayload {
   questions?: SurveyQuestion[]
+  /** Department links only: the supporting documents the client attached. */
+  documents?: ClientSupportingDocument[]
   strategic_brief?: string
   areas_of_focus?: AreaOfFocus[]
   concept_messages?: ConceptMessage[]
@@ -152,9 +172,12 @@ export interface ShareActionResult {
 
 /** The client's view. Carries no cycle id, company or user — only this one share. */
 export interface ClientShareView {
-  stage: ShareStage
+  /** A kickoff gate, or one department's questions sent by its HOD. */
+  stage: ShareStage | "department_questions"
   status: ShareStatus
   cycle_name: string
+  /** Department links only: whose questions these are, e.g. "HR". */
+  department_name?: string | null
   payload: SharePayload
   response: ShareResponsePayload
   submitted_at?: string | null
@@ -271,10 +294,30 @@ export const clientShareApi = {
       `/share/${encodeURIComponent(token)}/document`,
       form,
       // Let the browser set the multipart boundary; the instance default of
-      // application/json would make the server reject the body.
-      { headers: { "Content-Type": undefined } },
+      // application/json would make the server reject the body. A longer wait
+      // than the 30 s default: sending up to 20 MB on a slow line takes time.
+      { headers: { "Content-Type": undefined }, timeout: CLIENT_UPLOAD_TIMEOUT_MS },
     )
     return data
+  },
+
+  /** Department links: add one supporting document (up to 10). */
+  addSupportingDocument: async (token: string, file: File): Promise<ClientSupportingDocument> => {
+    const form = new FormData()
+    form.append("file", file)
+    const { data } = await publicClient.post<ClientSupportingDocument>(
+      `/share/${encodeURIComponent(token)}/document`,
+      form,
+      { headers: { "Content-Type": undefined }, timeout: CLIENT_UPLOAD_TIMEOUT_MS },
+    )
+    return data
+  },
+
+  /** Department links: remove one of the client's own supporting documents. */
+  removeSupportingDocument: async (token: string, documentId: string): Promise<void> => {
+    await publicClient.delete(
+      `/share/${encodeURIComponent(token)}/documents/${encodeURIComponent(documentId)}`,
+    )
   },
 
   submit: async (
