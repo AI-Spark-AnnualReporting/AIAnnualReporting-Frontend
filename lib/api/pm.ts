@@ -300,7 +300,7 @@ export interface TranslationJob {
   error: string | null
 }
 
-// One Report Builder section's English upload being translated into Arabic
+// One Report Builder section's upload being translated into the cycle's language
 // (GET /pm/cycles/{id}/sections/{code}/translation). Only a translation of the
 // file attached NOW is reported, so replacing or removing the file gives "none".
 export interface SectionTranslation {
@@ -1349,8 +1349,8 @@ export const pmApi = {
   // Attach-mode: upload the source document for a single section.
   // Same multipart pattern as department.uploadDocument — "Content-Type": undefined so axios
   // sets the multipart boundary, and 120s timeout because the backend extracts + chunks the file.
-  // `translate`: the PM agreed to have an English file translated into Arabic
-  // (Arabic cycles). The file is attached without its English text; call
+  // `translate`: the PM agreed to have a file in the other language translated
+  // into the cycle's. The file is attached without its text; call
   // startSectionTranslation next. Without it the upload behaves as always.
   attachUpload: async (
     cycleId: string,
@@ -1847,7 +1847,7 @@ export const pmApi = {
     return data
   },
 
-  /** Start translating the English file attached to a section (Arabic cycles). */
+  /** Start translating the file attached to a section into the cycle's language. */
   startSectionTranslation: async (
     cycleId: string,
     sectionCode: string,

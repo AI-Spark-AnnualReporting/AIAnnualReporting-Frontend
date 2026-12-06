@@ -523,7 +523,7 @@ export function useAttachUpload(cycleId: string) {
     }: {
       sectionCode: string
       file: File
-      // The PM agreed to have this English file translated (Arabic cycles).
+      // The PM agreed to have this file translated into the cycle's language.
       translate?: boolean
     }) => pmApi.attachUpload(cycleId, sectionCode, file, translate),
     onSuccess: (section, { sectionCode }) => {
@@ -873,7 +873,8 @@ function sectionTranslationKey(cycleId: string, sectionCode: string) {
   return ["pm", "cycle", cycleId, "section-translation", sectionCode]
 }
 
-// A Report Builder section's English upload being translated into Arabic.
+// A Report Builder section's upload being translated into the cycle's language
+// (English -> Arabic, or Arabic -> English).
 // Re-read every 3s while it runs. When a run ends, the section list is
 // refreshed so the Arabic text (or the unchanged text, on a failure) shows.
 // Off unless `enabled` (Arabic cycle with a file attached).
