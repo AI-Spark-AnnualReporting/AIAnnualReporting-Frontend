@@ -869,7 +869,7 @@ export function useSaveReport(cycleId: string) {
   })
 }
 
-function sectionTranslationKey(cycleId: string, sectionCode: string) {
+export function sectionTranslationKey(cycleId: string, sectionCode: string) {
   return ["pm", "cycle", cycleId, "section-translation", sectionCode]
 }
 
