@@ -6,6 +6,7 @@ import { useState } from "react"
 import { useDropzone, type FileRejection } from "react-dropzone"
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   FileText,
   Languages,
@@ -908,13 +909,33 @@ export function ContentSection({
         open={consentFile !== null}
         onOpenChange={(open) => !open && setConsentFile(null)}
         title={`Translate this document into ${targetName}?`}
-        description={`"${consentFile?.name ?? ""}" has ${sourceName} text in it, but this report is in ${targetName}. If you continue, the file is uploaded and its text is translated into ${targetName} by AI${saved.trim() ? ", replacing the text in this section now" : ""}. ${creditsApply ? "It uses AI credit and" : "It"} can take a few minutes. AI can get names, figures and financial terms wrong, so check the translation against the file before the report is final. The section will show that it was translated by AI.`}
+        description={`"${consentFile?.name ?? ""}" has ${sourceName} text in it, but this report is in ${targetName}. If you continue, the file is uploaded and its text is translated into ${targetName} by AI${saved.trim() ? ", replacing the text in this section now" : ""}. ${creditsApply ? "It uses AI credit and" : "It"} can take a few minutes. The section will show that it was translated by AI.`}
         confirmLabel="Upload and translate"
         variant="default"
         onConfirm={() => {
           if (consentFile) startTranslatedUpload(consentFile)
         }}
-      />
+      >
+        {/* Its own box, in red, so the risk is read and not skimmed past
+            inside a paragraph. */}
+        <div
+          role="note"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            AI can make mistakes
+          </p>
+          <p className="mt-1.5">
+            Check these against the file before the report is final:
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>Names of people, places and products</li>
+            <li>Figures, dates and periods</li>
+            <li>Financial and company-specific terms</li>
+          </ul>
+        </div>
+      </ConfirmDialog>
 
       {/* A source switch is destructive — it replaces text or deletes the
           uploaded document — so it is confirmed, and the confirmation names
