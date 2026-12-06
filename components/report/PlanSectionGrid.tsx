@@ -188,18 +188,23 @@ function SectionTile({
   }
 
   // The feeder map's mode wins (the sections list can lag a mode switch).
-  const effectiveMode = isExtract ? "extract" : isAnalyze ? "analyze" : section.mode
+  // The mode the PM just picked (unsaved) wins over the saved one, exactly as in
+  // the page's counters. Reading only `section.mode` here made a Manual section
+  // switched to AI-written keep its Manual card (no source or style picker) while
+  // the counter already asked for both — a warning nobody could clear.
+  const chosenMode = pendingMode ?? section.mode
+  const effectiveMode = isExtract ? "extract" : isAnalyze ? "analyze" : chosenMode
   const layer = SECTION_LAYERS[section.layer]
   // Generate and analyze sections both require department feeders as their source.
   const needsSource =
     !isExtract &&
     !isThemeSection(section.section_code) &&
-    (isAnalyze || section.mode === "generate") &&
+    (isAnalyze || chosenMode === "generate") &&
     section.ai_allowed &&
     feederCodes.length === 0
   // A section whose mode nobody has chosen yet gets the same amber treatment: it is
   // the other thing that blocks Continue, so it should look the same.
-  const needsMode = !section.mode_confirmed
+  const needsMode = !section.mode_confirmed && !pendingMode
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
   const needsStyle = !readOnly && showsStyle && !(pendingStyle ?? section.writing_style)
@@ -274,6 +279,7 @@ function SectionTile({
           </div>
           <FeederArea
             section={section}
+            mode={chosenMode}
             feederCodes={feederCodes}
             documentUploaded={documentUploaded}
             isExtract={isExtract}
@@ -478,6 +484,7 @@ function StylePicker({
 
 function FeederArea({
   section,
+  mode,
   feederCodes,
   documentUploaded,
   isExtract,
@@ -488,6 +495,8 @@ function FeederArea({
   readOnly,
 }: {
   section: CycleReportSection
+  // The mode to show: the PM's unsaved pick, else the saved one.
+  mode: SectionMode
   feederCodes: string[]
   documentUploaded: boolean
   isExtract: boolean
@@ -506,7 +515,7 @@ function FeederArea({
   if (isThemeSection(section.section_code) && !isExtract && !isAnalyze) {
     return <p className="text-xs text-muted-foreground italic">{THEME_SOURCE_NOTE}</p>
   }
-  if ((section.mode === "manual" || !section.ai_allowed) && !isExtract && !isAnalyze) {
+  if ((mode === "manual" || !section.ai_allowed) && !isExtract && !isAnalyze) {
     return (
       <p className="text-xs text-muted-foreground italic">
         {section.content_source === "narrative"
@@ -515,10 +524,10 @@ function FeederArea({
       </p>
     )
   }
-  if (!isExtract && !isAnalyze && section.mode === "attach") {
+  if (!isExtract && !isAnalyze && mode === "attach") {
     return <p className="text-xs text-muted-foreground italic">Uploaded separately</p>
   }
-  if (!isExtract && !isAnalyze && section.mode === "auto") {
+  if (!isExtract && !isAnalyze && mode === "auto") {
     return <p className="text-xs text-muted-foreground italic">System-generated</p>
   }
 
