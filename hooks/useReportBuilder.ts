@@ -516,10 +516,20 @@ export function readError(err: MutationError, fallback: string): string {
 export function useAttachUpload(cycleId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ sectionCode, file }: { sectionCode: string; file: File }) =>
-      pmApi.attachUpload(cycleId, sectionCode, file),
-    onSuccess: (section) => {
+    mutationFn: ({
+      sectionCode,
+      file,
+      translate = false,
+    }: {
+      sectionCode: string
+      file: File
+      // The PM agreed to have this English file translated (Arabic cycles).
+      translate?: boolean
+    }) => pmApi.attachUpload(cycleId, sectionCode, file, translate),
+    onSuccess: (section, { sectionCode }) => {
       patchSectionInList(qc, cycleId, section)
+      // A new file ends any translation state of the old one.
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) })
       toast.success("Document uploaded")
     },
     onError: (err: MutationError) => toast.error(readError(err, "Upload failed")),
@@ -554,8 +564,10 @@ export function useRemoveAttachment(cycleId: string) {
   return useMutation({
     mutationFn: ({ sectionCode }: { sectionCode: string }) =>
       pmApi.removeAttachment(cycleId, sectionCode),
-    onSuccess: (section) => {
+    onSuccess: (section, { sectionCode }) => {
       patchSectionInList(qc, cycleId, section)
+      // No file, no "translated from this file" banner.
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) })
       toast.success("Document removed")
     },
     onError: (err: MutationError) => toast.error(readError(err, "Failed to remove document")),
@@ -854,6 +866,58 @@ export function useSaveReport(cycleId: string) {
     },
     onError: (err: MutationError) =>
       toast.error(readError(err, "Couldn't save the report")),
+  })
+}
+
+function sectionTranslationKey(cycleId: string, sectionCode: string) {
+  return ["pm", "cycle", cycleId, "section-translation", sectionCode]
+}
+
+// A Report Builder section's English upload being translated into Arabic.
+// Re-read every 3s while it runs. When a run ends, the section list is
+// refreshed so the Arabic text (or the unchanged text, on a failure) shows.
+// Off unless `enabled` (Arabic cycle with a file attached).
+export function useSectionTranslation(
+  cycleId: string,
+  sectionCode: string,
+  enabled: boolean,
+) {
+  const qc = useQueryClient()
+  const query = useQuery({
+    queryKey: sectionTranslationKey(cycleId, sectionCode),
+    queryFn: () => pmApi.getSectionTranslation(cycleId, sectionCode),
+    enabled: !!cycleId && !!sectionCode && enabled,
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 3000 : false),
+  })
+
+  // React's "store previous value" pattern: a run that was running and no
+  // longer is has just written (or given up), so the list must be re-read.
+  const status = query.data?.status
+  const [prevStatus, setPrevStatus] = useState(status)
+  if (prevStatus !== status) {
+    setPrevStatus(status)
+    if (prevStatus === "running") {
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.BUILD_READINESS(cycleId) })
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLY_READINESS(cycleId) })
+    }
+  }
+  return query
+}
+
+// Starts (or re-starts, for "Try again") a section's translation, then makes
+// useSectionTranslation read the new run straight away.
+export function useStartSectionTranslation(cycleId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    // `documentId` is not sent: it records WHICH file a refused start was
+    // for, so the refusal notice never sticks to a later file.
+    mutationFn: ({ sectionCode }: { sectionCode: string; documentId?: string }) =>
+      pmApi.startSectionTranslation(cycleId, sectionCode),
+    onSettled: (_data, _err, { sectionCode }) =>
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) }),
+    onError: (err: MutationError) =>
+      toast.error(readError(err, "Couldn't start the translation")),
   })
 }
 
