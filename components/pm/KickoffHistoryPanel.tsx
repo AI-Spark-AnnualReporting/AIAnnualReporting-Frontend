@@ -46,6 +46,11 @@ const ACTION: Record<KickoffHistoryEntry["action"], { icon: LucideIcon; verb: st
     verb: "started the departments before the client signed off",
     tone: "bg-amber-100 text-amber-700",
   },
+  approved_without_client: {
+    icon: CheckCircle2,
+    verb: "did it without the client",
+    tone: "bg-slate-100 text-slate-700",
+  },
 }
 
 /** AI runs read as the AI's work, with the Spark user who started it named. */

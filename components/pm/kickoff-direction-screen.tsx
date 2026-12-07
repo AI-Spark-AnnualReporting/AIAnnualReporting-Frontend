@@ -35,8 +35,11 @@ import {
   useCycleShares,
   useGenerateAreas,
   useSendBackShare,
+  useSkipClient,
 } from "@/hooks/useShare"
 import type { ShareRequest, ShareStage } from "@/lib/api/share"
+// Aliased: this screen already has its own canSkipClient, for the areas step.
+import { canSkipClient as neverShared, wentAheadWithoutClient } from "@/lib/shareSkip"
 import {
   areasMissingPrimaryMessage,
   blankAreaMessages,
@@ -228,6 +231,19 @@ const REGENERATE_BRIEF_CONSENT: ConsentCopy = {
     "discarded, including any refinements and manual edits.",
 }
 
+// Asked before Spark approves its own brief without the client. One way: the
+// brief becomes final and can never be shared afterwards.
+const SKIP_BRIEF_CONSENT: ConsentCopy = {
+  title: "Approve the brief yourself?",
+  description:
+    "The client won't be asked for the strategic brief, and it can't be shared with " +
+    "them afterwards. It becomes final, and the areas of focus and concept messages " +
+    "are written from it — about a minute.",
+  confirmLabel: "Approve brief",
+  cancelLabel: "Cancel",
+  variant: "default",
+}
+
 /** Show a single Enter as a new line, the way the brief was typed.
  *  Markdown joins lines split by one newline into the same paragraph, so the
  *  card ran "line one" and "line two" together while History and the
@@ -379,6 +395,14 @@ export function KickoffDirectionScreen({
   const briefLocked = briefShare?.status === "approved"
   // Read-only for either reason: the client holds it, or it is signed off.
   const briefFrozen = briefAwaiting || briefLocked
+  // Spark approved the brief itself, without the client (either/or: it was
+  // never shared and never will be).
+  const briefDoneBySpark = wentAheadWithoutClient(briefShare)
+  const skipBrief = useSkipClient(id)
+  const [skipBriefChecked, setSkipBriefChecked] = useState(false)
+  // Offered on the brief screen only while the brief has never been shared.
+  const offerBriefSkip = sparkFlow && step === 2 && neverShared(briefShare)
+  const skippingBrief = offerBriefSkip && skipBriefChecked
 
   // ── Gate 2: the areas of focus and their concept messages ──
   const areasAwaiting = areasShare?.status === "pending"
@@ -697,6 +721,22 @@ export function KickoffDirectionScreen({
     setConsent(null)
     consentResolve.current?.(ok)
     consentResolve.current = null
+  }
+
+  /** Spark approves its own brief without the client, which writes the areas
+   *  of focus from it, then moves on to them — the same landing as approving
+   *  the client's version. */
+  const approveBriefWithoutClient = async () => {
+    if (!skippingBrief || skipBrief.isPending) return
+    if (!(await askConsent(SKIP_BRIEF_CONSENT))) return
+    skipBrief.mutate("brief", {
+      onSuccess: () => {
+        // Same as approving: both halves exist server-side now, so make the
+        // sync effect re-read rather than trust a latched signature.
+        seededRef.current = ""
+        router.push(`/pm/cycles/${id}/kickoff/concept`)
+      },
+    })
   }
 
   // Refining only drops the new text into the brief box. It does NOT touch the
@@ -1254,8 +1294,10 @@ export function KickoffDirectionScreen({
                   share={areasShare}
                   // The brief gate is the nearest one, and by here it has certainly
                   // been sent — these areas came from approving it.
+                  // `||`, not `??`: a step Spark did itself has an empty
+                  // address, which must fall through to the next one.
                   suggestedEmail={
-                    briefShare?.client_email ?? shares?.questionnaire?.client_email
+                    briefShare?.client_email || shares?.questionnaire?.client_email
                   }
                   current={{ areas_of_focus: areas, concept_messages: list }}
                 />
@@ -1344,8 +1386,12 @@ export function KickoffDirectionScreen({
           <GateBanner
             tone="green"
             icon={Check}
-            title="The brief is signed off"
-            body={`Approved ${fmtDate(briefShare?.approved_at)}. The areas of focus below were written from it, so it can't be changed now.`}
+            title={briefDoneBySpark ? "You approved the brief" : "The brief is signed off"}
+            body={
+              briefDoneBySpark
+                ? `Approved by you ${fmtDate(briefShare?.approved_at)}, without the client. The areas of focus were written from it, so it can't be changed now.`
+                : `Approved ${fmtDate(briefShare?.approved_at)}. The areas of focus below were written from it, so it can't be changed now.`
+            }
           />
         ) : null}
 
@@ -1434,9 +1480,13 @@ export function KickoffDirectionScreen({
                   : (showBrief && briefAwaiting) || (showAreas && areasAwaiting)
                     ? "With your client. You'll be able to edit again once you approve what they send back."
                     : showAreas && splitScreens
-                      ? "Written from the brief your client signed off — review and edit, then share."
+                      ? briefDoneBySpark
+                        ? "Written from the brief you approved — review and edit, then share."
+                        : "Written from the brief your client signed off — review and edit, then share."
                       : showBrief && briefLocked
-                        ? "Signed off with your client."
+                        ? briefDoneBySpark
+                          ? "Approved by you, without the client."
+                          : "Signed off with your client."
                         : "AI-generated based on your answers — review and edit, then approve."}
               </span>
               <SaveIndicator state={saveState} />
@@ -1554,7 +1604,7 @@ export function KickoffDirectionScreen({
                         ? "Written once your client sends the brief back and you approve it — so they follow the direction you both agreed."
                         : briefNeedsApproval
                           ? "Your client has sent the brief back. Approving it writes these from their version."
-                          : "Share the brief with your client first. Approving what they send back is what writes these."}
+                          : "Share the brief with your client and approve what they send back, or tick Skip approval to approve it yourself. Approving it is what writes these."}
                     </p>
                   </div>
                 </div>
@@ -1608,7 +1658,7 @@ export function KickoffDirectionScreen({
                     </p>
                     <p className="mt-0.5 text-sm text-amber-800">
                       Approving the brief should have produced them. Build them
-                      now from the brief your client signed off.
+                      now from the approved brief.
                     </p>
                   </div>
                   <AiCreditsReason step="annual.brief" />
@@ -1846,7 +1896,42 @@ export function KickoffDirectionScreen({
                 other role has one screen holding everything, so theirs ends the
                 wizard here exactly as it always did. */}
             {splitScreens && step === 2 ? (
-              briefNeedsApproval ? (
+              <>
+              {/* Same box and words as the areas step. Either/or: offered
+                  only while the brief has never been shared. */}
+              {offerBriefSkip && (
+                <Checkbox
+                  id="skip-client-brief"
+                  checked={skipBriefChecked}
+                  onCheckedChange={setSkipBriefChecked}
+                  disabled={phase !== "result" || skipBrief.isPending}
+                  label="Skip approval"
+                  className="max-w-sm"
+                />
+              )}
+              {skippingBrief ? (
+                <Button
+                  disabled={
+                    phase !== "result" ||
+                    skipBrief.isPending ||
+                    briefDirty ||
+                    saveState === "saving" ||
+                    briefCredits.blocked
+                  }
+                  onClick={approveBriefWithoutClient}
+                  // The server approves the SAVED brief, so unsaved typing
+                  // would be silently left out of what gets approved.
+                  title={briefDirty ? "Save your brief changes first" : undefined}
+                  className="bg-green-600 text-white hover:bg-green-700"
+                >
+                  {skipBrief.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  {skipBrief.isPending ? "Writing the areas of focus…" : "Approve brief"}
+                </Button>
+              ) : briefNeedsApproval ? (
                 <Button
                   disabled={approveShare.isPending || briefCredits.blocked}
                   onClick={() =>
@@ -1883,14 +1968,15 @@ export function KickoffDirectionScreen({
                         ? undefined
                         : briefAwaiting
                           ? "The brief is with your client"
-                          : "Share the brief with your client first"
+                          : "Share the brief with your client first, or tick Skip approval to approve it yourself"
                     }
                     className="bg-indigo-600 text-white hover:bg-indigo-700"
                   >
                     Continue <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
-              )
+              )}
+              </>
             ) : keptGoingWithoutClient ? (
               // Spark already kicked off before the client signed off. The only
               // thing left here is to approve their response when it lands —
@@ -2101,7 +2187,9 @@ export function KickoffDirectionScreen({
       {rewritingAreas && <KickoffBuildLoader {...AREAS_REFRESH_LOADER} />}
       {/* ~60s, two LLM calls. A spinner inside a footer button is not enough
           signal for the longest wait on the screen. */}
-      {approveShare.isPending && <KickoffBuildLoader {...BRIEF_SIGNOFF_LOADER} />}
+      {(approveShare.isPending || (skipBrief.isPending && step === 2)) && (
+        <KickoffBuildLoader {...BRIEF_SIGNOFF_LOADER} />
+      )}
       {/* Approve & kickoff writes every department's questions — up to ~3
           minutes. A spinner in the dialog's button ("Setting deadline…") was
           the only sign anything was happening, and it named the quickest step
