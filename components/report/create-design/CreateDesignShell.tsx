@@ -67,6 +67,8 @@ import { CreateDesignExtractRun } from "./CreateDesignExtractRun"
 import { CreateDesignRail, type RailSelection } from "./CreateDesignRail"
 import { CustomTemplatePanel } from "./CustomTemplatePanel"
 import { OrientationToggle } from "./OrientationToggle"
+import { DesignDownloadButton } from "./DesignDownloadButton"
+import { designDownloadGaps, type DesignGap } from "@/lib/designDownload"
 import { PageRenderPanel } from "./PageRenderPanel"
 import { PreviewAllPanel } from "./PreviewAllPanel"
 import { SectionTitlePagePicker } from "./SectionTitlePagePicker"
@@ -630,6 +632,36 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
     saveOrientation.mutate(next)
   }
 
+  // The draft download: everything that would still print as a plain page, in
+  // the orientation the report prints. Recomputed each render from what is on
+  // screen, so it changes the moment a pick lands.
+  const downloadGaps = designDownloadGaps(
+    data.sections, coverInUse, tocInUse, orientation, failures,
+  )
+  // A pick still in flight is not in the saved design the export reads yet.
+  const designSaving =
+    setTemplate.isPending || coverSaving || tocSaving || openerSaving ||
+    saveSectionOpener.isPending || saveOrientation.isPending
+  // Same moves as the rail's own rows, so a missing item opens exactly as if
+  // it had been clicked in the rail.
+  const goToGap = (gap: DesignGap) => {
+    exitPreview()
+    setPreviewKey(null)
+    setCustomOpen(false)
+    if (gap.target.kind === "cover") {
+      setCoverOpen(true)
+      setTocOpen(false)
+      return
+    }
+    setCoverOpen(false)
+    if (gap.target.kind === "toc") {
+      setTocOpen(true)
+      return
+    }
+    setTocOpen(false)
+    setSelected({ code: gap.target.code, unit: gap.target.unit })
+  }
+
   const applyLandscapeToAll = () => {
     applyLandscape.mutate(
       { templateKey: keyToApply },
@@ -706,6 +738,14 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
           Re-extract all
         </Button>
+        <div className="h-5 w-px shrink-0 bg-slate-200" aria-hidden />
+        <DesignDownloadButton
+          cycleId={cycleId}
+          gaps={downloadGaps}
+          saving={designSaving}
+          locked={reportDesign.data?.locked ?? false}
+          onGoTo={goToGap}
+        />
       </div>
 
       <AiCreditsReason step="annual.design.extract" className="px-4" />

@@ -1004,6 +1004,28 @@ export function useReportApproval(cycleId: string) {
   })
 }
 
+/**
+ * Hand a downloaded file to the browser's save, under the given name.
+ * Shared by the report page's Export and Create Design's draft download.
+ */
+export function saveDownloadedFile(rendered: Blob, filename: string): void {
+  // An IDML is a zip inside. Left typed as such, the browser sniffs it and
+  // saves "Annual_Report.idml.zip", which then gets unpacked into a folder
+  // InDesign cannot open. A generic binary type keeps the name as given.
+  const blob = filename.toLowerCase().endsWith(".idml")
+    ? new Blob([rendered], { type: "application/octet-stream" })
+    : rendered
+  const url = URL.createObjectURL(blob)
+  const a = window.document.createElement("a")
+  a.href = url
+  a.download = filename
+  window.document.body.appendChild(a)
+  a.click()
+  window.document.body.removeChild(a)
+  // Revoke on the next tick so the browser has time to start the download.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 // Stage 9a — render the assembled report to a downloadable file (docx now,
 // pdf in 9b). On success, triggers a browser save via anchor-click; pmApi's
 // renderReport already decodes blob error bodies so toast messages are
@@ -1016,22 +1038,8 @@ export function useRenderReport(cycleId: string, arabic = false) {
     // file. The document that comes back is the one the preview showed.
     mutationFn: ({ format }: { format: "docx" | "pdf" | "idml" }) =>
       downloadAnnualReport(cycleId, format, arabic),
-    onSuccess: ({ blob: rendered, filename }) => {
-      // An IDML is a zip inside. Left typed as such, the browser sniffs it and
-      // saves "Annual_Report.idml.zip", which then gets unpacked into a folder
-      // InDesign cannot open. A generic binary type keeps the name as given.
-      const blob = filename.toLowerCase().endsWith(".idml")
-        ? new Blob([rendered], { type: "application/octet-stream" })
-        : rendered
-      const url = URL.createObjectURL(blob)
-      const a = window.document.createElement("a")
-      a.href = url
-      a.download = filename
-      window.document.body.appendChild(a)
-      a.click()
-      window.document.body.removeChild(a)
-      // Revoke on the next tick so the browser has time to start the download.
-      setTimeout(() => URL.revokeObjectURL(url), 0)
+    onSuccess: ({ blob, filename }) => {
+      saveDownloadedFile(blob, filename)
       toast.success("Document exported")
     },
     onError: (err: Error) =>
