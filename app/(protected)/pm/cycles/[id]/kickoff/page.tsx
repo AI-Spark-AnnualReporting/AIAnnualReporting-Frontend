@@ -28,7 +28,14 @@ import {
   isComplete,
   valueFromAnswers,
 } from "@/components/pm/QuestionnaireForm"
-import { useApproveShare, useCycleShares, useSendBackShare } from "@/hooks/useShare"
+import {
+  useApproveShare,
+  useCycleShares,
+  useSendBackShare,
+  useSkipClient,
+} from "@/hooks/useShare"
+import { canSkipClient, wentAheadWithoutClient } from "@/lib/shareSkip"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
@@ -154,6 +161,16 @@ export default function KickoffQuestionnairePage({
   // cannot see is not a review.
   const needsApproval = share?.status === "responded"
 
+  // ── Doing the questionnaire without the client (spark_internal ONLY) ──
+  // Either/or: Spark EITHER shares this with the client OR answers it itself.
+  // The box is offered only while it has never been shared and no brief has
+  // been written from it. Ticking it unlocks the answers for Spark.
+  const skipClient = useSkipClient(id)
+  const [skipChecked, setSkipChecked] = useState(false)
+  const [skipConfirmOpen, setSkipConfirmOpen] = useState(false)
+  // Already done that way: the answers are Spark's own, not the client's.
+  const answeredBySpark = wentAheadWithoutClient(share)
+
   const cycle = (pmData as { cycle?: CycleBriefFields } | undefined)?.cycle
   // Prefer the cycle's actual name; fall back to a fiscal-year label only if
   // the name is missing.
@@ -181,7 +198,11 @@ export default function KickoffQuestionnairePage({
   // Spark before the first share prepares the questions (edit, reject, add,
   // delete) but doesn't answer them: the client does. Picks made here would be
   // neither saved nor sent, so the answers stay locked and nothing counts.
-  const preparingForClient = sparkFlow && !share
+  //
+  // The exception is "Skip approval": with it ticked, Spark answers them.
+  const offerSkip = sparkFlow && canSkipClient(share) && !briefExists
+  const skippingClient = offerSkip && skipChecked
+  const preparingForClient = sparkFlow && !share && !skippingClient
 
   // Spark's own questions. Added before the questionnaire goes out and not
   // after: from the first share the list is what the client is answering, and
@@ -448,12 +469,30 @@ export default function KickoffQuestionnairePage({
   // Unsaved question edits also block it: the brief would be drafted from
   // the old wording.
   const canGenerate =
-    allAnswered && unsavedEdits === 0 && (!sparkFlow || clientApproved || needsApproval)
+    allAnswered &&
+    unsavedEdits === 0 &&
+    !skipClient.isPending &&
+    (!sparkFlow || clientApproved || needsApproval || skippingClient)
 
   const [approveOpen, setApproveOpen] = useState(false)
 
   const handleGenerate = async () => {
     if (!canGenerate) return
+    // Doing it without the client can't be undone (it can't be shared
+    // afterwards), so it is asked first, like approving.
+    if (skippingClient && !skipConfirmOpen) {
+      setSkipConfirmOpen(true)
+      return
+    }
+    if (skippingClient) {
+      try {
+        await skipClient.mutateAsync("questionnaire")
+      } catch {
+        setSkipConfirmOpen(false)
+        return // the hook has already toasted; stay put
+      }
+      setSkipConfirmOpen(false)
+    }
     // Approving is the signature the rest of the wizard is gated on, so it is
     // never a side effect of clicking Continue — ask first.
     if (needsApproval && !approveOpen) {
@@ -595,9 +634,11 @@ export default function KickoffQuestionnairePage({
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-foreground">
-                  {briefExists || needsApproval
-                    ? "The client's answers"
-                    : "A few quick questions"}
+                  {answeredBySpark
+                    ? "Your answers"
+                    : briefExists || needsApproval
+                      ? "The client's answers"
+                      : "A few quick questions"}
                 </h2>
                 <p className="mt-0.5 text-sm text-muted-foreground">
                   {briefExists
@@ -827,6 +868,18 @@ export default function KickoffQuestionnairePage({
                 </Button>
               </div>
             )}
+            {/* Same box and words as the areas step. Unticking locks the
+                answers again; what was picked stays on screen, unsaved. */}
+            {offerSkip && total > 0 && (
+              <Checkbox
+                id="skip-client-questionnaire"
+                checked={skipChecked}
+                onCheckedChange={setSkipChecked}
+                disabled={skipClient.isPending}
+                label="Skip approval"
+                className="max-w-sm"
+              />
+            )}
             {total > 0 && !preparingForClient && (
               <span className="text-sm font-medium text-muted-foreground tabular-nums">
                 {answeredCount}/{required} answered
@@ -855,20 +908,21 @@ export default function KickoffQuestionnairePage({
                 unsavedEdits > 0
                   ? "Save your question changes first"
                   : // Without the sign-off in play there is only one reason this
-                    // can be off, and it is not the client.
-                    !sparkFlow
+                    // can be off, and it is not the client. Same when Spark is
+                    // answering the questions itself.
+                    !sparkFlow || skippingClient
                   ? (!allAnswered ? "Answer every question to continue" : undefined)
                   : share?.status === "pending"
                     ? "Waiting on the client's answers"
                     : !share
-                      ? "Share the questionnaire with the client first"
+                      ? "Share the questionnaire with the client first, or tick Skip approval to answer it yourself"
                       : !needsApproval && !allAnswered
                         ? "Answer every question to continue"
                         : undefined
               }
               className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
-              {approveShare.isPending ? (
+              {approveShare.isPending || skipClient.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : briefExists ? (
                 <ArrowRight className="h-4 w-4" />
@@ -945,6 +999,47 @@ export default function KickoffQuestionnairePage({
                 <Undo2 className="h-4 w-4" />
               )}
               Send back with this note
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Answering it without the client. Asked first because it is one way:
+          a questionnaire Spark answered can't be sent to the client after. */}
+      <Dialog
+        open={skipConfirmOpen}
+        onOpenChange={(open) => {
+          if (!skipClient.isPending) setSkipConfirmOpen(open)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Answer this yourself?</DialogTitle>
+            <DialogDescription>
+              The client won&apos;t be asked for the questionnaire, and it
+              can&apos;t be shared with them afterwards. The brief is drafted
+              from your answers.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="outline"
+              disabled={skipClient.isPending}
+              onClick={() => setSkipConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={skipClient.isPending}
+              onClick={handleGenerate}
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
+            >
+              {skipClient.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              Generate brief
             </Button>
           </div>
         </DialogContent>

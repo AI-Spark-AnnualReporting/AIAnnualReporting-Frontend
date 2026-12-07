@@ -22,6 +22,7 @@ import {
   useSendBackShare,
 } from "@/hooks/useShare"
 import type { ShareRequest, ShareStage } from "@/lib/api/share"
+import { wentAheadWithoutClient } from "@/lib/shareSkip"
 import { driftSinceResponse, type CurrentBundle } from "@/lib/shareDrift"
 import { ClientDriftNotice } from "@/components/pm/ClientDriftNotice"
 import {
@@ -120,6 +121,10 @@ function trigger(share: ShareRequest | null | undefined, isSpark: boolean) {
     return isSpark
       ? { label: "Client responded", icon: Check, className: "bg-indigo-600 text-white hover:bg-indigo-700" }
       : { label: "Client responded", icon: Check, className: "border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100" }
+  // Spark did this step itself. Saying "Client approved" here would claim a
+  // sign-off that never happened.
+  if (wentAheadWithoutClient(share))
+    return { label: "Done without client", icon: CheckCircle2, className: "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100" }
   return { label: "Client approved", icon: CheckCircle2, className: "border-green-300 bg-green-50 text-green-800 hover:bg-green-100" }
 }
 
@@ -181,6 +186,8 @@ export function ShareWithClientButton({
   const [confirm, setConfirm] = useState<"send" | "approve" | null>(null)
 
   const copy = STAGE_COPY[stage]
+  // Either/or: a step Spark did itself was never sent and never will be.
+  const doneWithoutClient = wentAheadWithoutClient(share)
   const t = trigger(share, isSpark)
   const TriggerIcon = t.icon
 
@@ -320,9 +327,14 @@ export function ShareWithClientButton({
               {!share && (isSpark ? "Share with client" : "Not yet with the client")}
               {share?.status === "pending" && "Waiting on the client"}
               {share?.status === "responded" && "The client has responded"}
-              {share?.status === "approved" && "Signed off by the client"}
+              {share?.status === "approved" &&
+                (doneWithoutClient ? "Done without the client" : "Signed off by the client")}
             </DialogTitle>
-            <DialogDescription>{copy.blurb}</DialogDescription>
+            <DialogDescription>
+              {doneWithoutClient
+                ? `You did the ${copy.noun} yourself, so it wasn't sent to the client and can't be now.`
+                : copy.blurb}
+            </DialogDescription>
           </DialogHeader>
 
           {/* ── Not Spark: state only, no controls ── */}
@@ -388,7 +400,10 @@ export function ShareWithClientButton({
                     `Sent to ${share.client_email} on ${fmt(share.created_at)} · no reply yet`}
                   {share.status === "responded" &&
                     `The client responded ${fmt(share.responded_at)}`}
-                  {share.status === "approved" && `Approved on ${fmt(share.approved_at)}`}
+                  {share.status === "approved" &&
+                    (doneWithoutClient
+                      ? `You did this yourself on ${fmt(share.approved_at)}. It wasn't sent to the client.`
+                      : `Approved on ${fmt(share.approved_at)}`)}
                 </p>
                 {share.status === "pending" && share.reminder_count > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
