@@ -925,7 +925,18 @@ export function useStartSectionTranslation(cycleId: string) {
 // Starts a translation; the page then follows it with useTranslationJob.
 export function useStartTranslation(cycleId: string) {
   return useMutation({
-    mutationFn: () => pmApi.startTranslation(cycleId),
+    mutationFn: (first: boolean) => pmApi.startTranslation(cycleId, first),
+  })
+}
+
+// The translation running for this cycle, read once when the Arabic page
+// opens, so a reload during a translation picks its progress up again.
+export function useRunningTranslation(cycleId: string) {
+  return useQuery({
+    queryKey: ["translation-running", cycleId],
+    queryFn: () => pmApi.getRunningTranslation(cycleId),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
 }
 

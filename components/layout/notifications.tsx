@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AlertTriangle, X } from "lucide-react"
 import {
@@ -447,10 +446,11 @@ export function NotificationBell({
         meta: (n.priority ?? "normal").toUpperCase(),
         timestamp: n.created_at,
         unread: !n.is_read,
+        // Escalations only inform — clicking marks them read, nothing opens
+        // (user decision 2026-11-30).
         onClick: () => {
           onView(n.id)
           setOpen(false)
-          if (n.related_id) router.push(`/sessions/${n.related_id}`)
         },
       }
     }
@@ -925,11 +925,9 @@ export function NotificationBell({
 // ── Escalation banner (full-width, below header) — unchanged ───────────────
 export function EscalationBannerStrip({
   escalations,
-  onView,
   onDismiss,
 }: {
   escalations: Notification[]
-  onView: (id: string) => void
   onDismiss: (id: string) => void
 }) {
   if (escalations.length === 0) return null
@@ -944,15 +942,6 @@ export function EscalationBannerStrip({
               ⚠️ New Escalation{dept ? ` — ${dept}` : ""}
               {reason ? `: ${reason}` : ""}
             </p>
-            {n.related_id && (
-              <Link
-                href={`/sessions/${n.related_id}`}
-                onClick={() => onView(n.id)}
-                className="text-sm underline underline-offset-2 hover:no-underline shrink-0"
-              >
-                View
-              </Link>
-            )}
             <button
               onClick={() => onDismiss(n.id)}
               className="shrink-0 hover:opacity-75"

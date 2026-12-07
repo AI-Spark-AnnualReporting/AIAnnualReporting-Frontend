@@ -111,7 +111,6 @@ export function DeptTopNav() {
 
       <EscalationBannerStrip
         escalations={bannerEscalations}
-        onView={handleView}
         onDismiss={handleDismiss}
       />
     </div>

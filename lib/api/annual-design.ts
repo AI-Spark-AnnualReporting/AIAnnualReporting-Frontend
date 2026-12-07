@@ -60,6 +60,8 @@ export interface AssembledReport {
     content?: unknown
     /** Every heading this section will print, with the number it will be given. */
     headings?: { level: number; number: string; text: string }[]
+    /** The page design picked in Create Design; absent when it has none. */
+    design?: unknown
   }[]
   /**
    * False when the export engine could not be reached to apply its own

@@ -10,6 +10,7 @@ import { AiLoadingScreen } from "@/components/report/AiLoadingScreen"
 import { Button } from "@/components/ui/button"
 import {
   readError,
+  type MutationError,
   useStartTranslation,
   useTranslationJob,
 } from "@/hooks/useReportBuilder"
@@ -194,7 +195,9 @@ function TranslationFailedCard({ message, onRetry, onClose }: TranslationFailedC
  *   onCreated: Called once the new Arabic version is saved and re-read. Must be
  *     stable (useCallback): the loader re-runs its finish when it changes.
  *
- * Returns: `create` to call on click, `running`, and `loader` to render.
+ * Returns: `createFirst` (no Arabic yet) and `create` (Create again) to call
+ *   on click, `resume` to follow a translation already running (after a
+ *   reload), `running`, and `loader` to render.
  */
 export function useCreateArabic(cycleId: string, onCreated: () => void) {
   const qc = useQueryClient()
@@ -203,7 +206,10 @@ export function useCreateArabic(cycleId: string, onCreated: () => void) {
   const [running, setRunning] = useState(false)
   const [jobId, setJobId] = useState<string | null>(null)
 
-  const create = () => {
+  // first: the first-time Create Arabic. If the Arabic was made meanwhile
+  // (this page was open from before), the server refuses with 409 and the
+  // page just shows the Arabic instead of translating it again.
+  const startRun = (first: boolean) => {
     // Several ways in (buttons, a link that asks to create): say why here
     // rather than start a translation the company can't afford.
     if (credits.reason) {
@@ -212,14 +218,26 @@ export function useCreateArabic(cycleId: string, onCreated: () => void) {
     }
     setJobId(null)
     setRunning(true)
-    start.mutate(undefined, {
+    start.mutate(first, {
       onSuccess: (started) => setJobId(started.job_id),
-      onError: (err) => {
+      onError: (err: MutationError) => {
         setRunning(false)
+        if (first && err.status === 409) {
+          qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ARABIC_REPORT(cycleId) })
+          return
+        }
         toast.error(readError(err, "Couldn't create the Arabic report"))
       },
     })
   }
+  const create = () => startRun(false)
+  const createFirst = () => startRun(true)
+
+  // A translation already running (found after a reload): show its progress.
+  const resume = useCallback((runningJobId: string) => {
+    setJobId(runningJobId)
+    setRunning(true)
+  }, [])
 
   const finish = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ARABIC_REPORT(cycleId) })
@@ -239,5 +257,5 @@ export function useCreateArabic(cycleId: string, onCreated: () => void) {
     <TranslationRun jobId={jobId} onFinished={finish} onRetry={create} onClose={close} />
   ) : null
 
-  return { create, running, loader, blockedReason: credits.reason }
+  return { create, createFirst, resume, running, loader, blockedReason: credits.reason }
 }

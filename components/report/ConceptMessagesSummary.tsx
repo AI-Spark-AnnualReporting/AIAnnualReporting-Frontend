@@ -1,9 +1,7 @@
 "use client"
 
-import Link from "next/link"
 import { Lock, ShieldAlert, Sparkles } from "lucide-react"
 import { useConceptMessages } from "@/hooks/useSessions"
-import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { AreaConceptCard } from "@/components/report/AreaConceptCard"
 import type { AreaOfFocus, ConceptMessage } from "@/lib/api/pm"
@@ -181,12 +179,9 @@ export function ConceptMessagesSummary({
           </div>
           <p className="font-semibold text-foreground">No areas of focus or concept messages yet</p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Nothing has been chosen for this cycle yet. Areas and their concept messages
-            are written and picked on the kickoff wizard.
+            The areas of focus and their concept messages are written once the strategic
+            brief is approved in the kickoff. They&apos;ll show here after that.
           </p>
-          <Link href={`/pm/cycles/${cycleId}/kickoff/review`}>
-            <Button variant="outline">Go to Areas of Focus</Button>
-          </Link>
         </div>
       ) : (
         <div className="space-y-3">

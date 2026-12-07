@@ -17,7 +17,7 @@ import { Loader2, Presentation, RectangleHorizontal, RectangleVertical } from "l
 import { PAGE_FORMAT_LABELS, type PageFormat } from "@/lib/orientation"
 import { cn } from "@/lib/utils"
 
-const LOCKED_TITLE = "This report is approved and locked"
+const LOCKED_TITLE = "The report is approved first, then its design can be changed."
 
 /** One segment of the switch. */
 function OrientationButton({
