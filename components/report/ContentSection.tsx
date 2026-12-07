@@ -1,11 +1,15 @@
 "use client"
 
+import { useAiCreditStatus, useAiStep } from "@/hooks/useAiStep"
+import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { useState } from "react"
 import { useDropzone, type FileRejection } from "react-dropzone"
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   FileText,
+  Languages,
   Loader2,
   PenLine,
   Pencil,
@@ -17,7 +21,6 @@ import {
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
 import { ProsePreview } from "@/components/ui/prose-preview"
 import { SectionBodyEditor } from "@/components/report/SectionBodyEditor"
 import { SectionHeader } from "@/components/report/SectionDetail"
@@ -35,12 +38,16 @@ import {
   usePreviousManualSections,
   useRemoveAttachment,
   useSaveManualContent,
+  useSectionTranslation,
   useSetExtractContent,
+  useStartSectionTranslation,
+  readError,
+  type MutationError,
 } from "@/hooks/useReportBuilder"
 import { useAuth } from "@/contexts/AuthContext"
 import { cn, formatDateTime, formatFileSize } from "@/lib/utils"
 import { documentsApi } from "@/lib/api/documents"
-import { documentLanguageWarning, languageMismatchWarning } from "@/lib/lang"
+import { languageMismatchWarning } from "@/lib/lang"
 import type { ContentLanguage, CycleReportSection } from "@/types"
 
 // The two human-authored modes — `manual` (chairman/CEO/auditor statements) and
@@ -101,14 +108,20 @@ export function ContentSection({
   // previous-cycle pre-fill. Non-null exactly while that unconfirmed text is on
   // screen, which is what the pre-fill notice keys off too.
   const [seed, setSeed] = useState<string | null>(null)
-  // Wrong-language guard for uploads: verify the dropped file's language BEFORE
-  // uploading, so a source in the wrong language is never sent.
-  const [fileLangWarning, setFileLangWarning] = useState<string | null>(null)
+  // Language check for uploads: the dropped file's language is checked BEFORE
+  // uploading, so a file in the other language is only sent as a translation.
   const [checkingLang, setCheckingLang] = useState(false)
   // The file being uploaded, kept until it is read so the progress card can
   // name it and "Try again" can resend it. Null when nothing is in flight.
   const [uploadingFile, setUploadingFile] = useState<File | null>(null)
   const [uploadFailed, setUploadFailed] = useState(false)
+  // True while the file on the progress card is uploaded FOR translation: its
+  // text is not extracted, so the card must not say "Extracting the text".
+  const [uploadIsForTranslation, setUploadIsForTranslation] = useState(false)
+  // A file in the other language (English on an Arabic cycle, or Arabic on an
+  // English one), waiting for the PM to agree
+  // to an AI translation. Null when no consent popup is open.
+  const [consentFile, setConsentFile] = useState<File | null>(null)
 
   // The company's previous manual content, used to pre-fill empty sections.
   // companyId comes from the authenticated user (/auth/me) — a PM is scoped to
@@ -167,6 +180,58 @@ export function ContentSection({
   const save = isExtract ? saveExtract : saveManual
   const remove = useRemoveAttachment(cycleId)
   const drafter = useDraftStatement(cycleId)
+  // The statement is a section: drafting it is "Write a section".
+  const draftCredits = useAiStep("annual.section")
+  // Checked before the consent popup: out of AI credit, the file must not be
+  // uploaded at all, or it would sit attached with no translation and no text.
+  const translateCredits = useAiStep("annual.translate")
+  // Spark staff and on-premises installs are never charged, so the popup only
+  // mentions AI credit when credits apply to this company.
+  const creditsApply = useAiCreditStatus().data?.applies === true
+
+  // --- translating an upload in the other language ----------------------
+  // Both ways: English -> Arabic on an Arabic cycle, Arabic -> English on an
+  // English one. The target is always the cycle's language.
+  const targetName = contentLanguage === "arabic" ? "Arabic" : "English"
+  const sourceName = contentLanguage === "arabic" ? "English" : "Arabic"
+  // The state lives on the server (the job row), so the progress note and the
+  // "translated by AI" banner survive a reload. Only asked for when there is a
+  // file that could have been translated.
+  const translation = useSectionTranslation(
+    cycleId,
+    sectionCode,
+    !!attachment,
+  )
+  const startTranslation = useStartSectionTranslation(cycleId)
+  // Only a state about the file attached NOW counts. A cached answer about a
+  // removed or replaced file is stale until the refetch lands.
+  const attachedId = attachment?.document_id ?? null
+  const stateIsCurrent =
+    attachedId !== null && translation.data?.document_id === attachedId
+  const translationStatus = stateIsCurrent
+    ? (translation.data?.status ?? "none")
+    : "none"
+  const translating =
+    translationStatus === "running" || startTranslation.isPending
+  // A run that failed, or a start the server refused (no run was made, e.g.
+  // out of AI credit) — either way the file is attached with no translation yet.
+  const startRefused =
+    startTranslation.isError &&
+    attachedId !== null &&
+    startTranslation.variables?.documentId === attachedId &&
+    translationStatus === "none"
+  const translationFailed =
+    !translating &&
+    (translationStatus === "failed" ||
+      translationStatus === "timeout" ||
+      startRefused)
+  const translationError =
+    (stateIsCurrent ? translation.data?.error : null) ??
+    (startRefused
+      ? readError(startTranslation.error as MutationError, "")
+      : "") ??
+    ""
+  const translated = !translating && translationStatus === "completed"
 
   // --- the assisted statements' choice of source -------------------------
   // All of this is inert on the other five manual sections and on every extract
@@ -314,6 +379,7 @@ export function ContentSection({
   // through. The editor has its own narrower guard inside ContentBody.
   const busy =
     uploading ||
+    translating ||
     save.isPending ||
     remove.isPending ||
     drafter.isPending
@@ -358,20 +424,28 @@ export function ContentSection({
   const startUpload = async (file: File) => {
     setUploadingFile(file)
     setUploadFailed(false)
-    // Verify language first — only upload if it matches the cycle's language.
-    setFileLangWarning(null)
+    setUploadIsForTranslation(false)
+    // Check the language first: a file in the cycle's language uploads as
+    // always; any other file is only taken in as a translation the PM agrees to.
     setCheckingLang(true)
     try {
       const res = await documentsApi.checkLanguage(file, contentLanguage)
       if (!res.matches) {
-        const detected =
-          res.detected_language === "arabic" ||
-          res.detected_language === "english"
-            ? res.detected_language
-            : undefined
-        setFileLangWarning(documentLanguageWarning(contentLanguage, detected))
-        // The warning takes over from here; there is nothing in flight.
+        // Not in the cycle's language, so ask before translating it. This
+        // includes a MIXED file (say Arabic with English tables and names):
+        // the check calls it "ambiguous" rather than "arabic", but still says
+        // "not English", and the translator handles a mix — text already in
+        // the target language stays as it is. (An empty or unreadable file is
+        // never a mismatch, so it never gets here.) The popup takes over;
+        // nothing is in flight.
         setUploadingFile(null)
+        if (translateCredits.blocked) {
+          toast.error(
+            `"${file.name}" needs an AI translation into ${targetName}, so it was not uploaded. ${translateCredits.reason ?? ""}`.trim(),
+          )
+          return
+        }
+        setConsentFile(file)
         return
       }
     } catch {
@@ -403,13 +477,42 @@ export function ContentSection({
     )
   }
 
+  // The PM agreed: attach the file WITHOUT its text, then translate it in the
+  // background. The translation replaces the section's text when it is done;
+  // the progress note and the banner come from useSectionTranslation.
+  const startTranslatedUpload = (file: File) => {
+    setConsentFile(null)
+    setUploadingFile(file)
+    setUploadFailed(false)
+    setUploadIsForTranslation(true)
+    setEditing(false)
+    setSeed(null)
+    upload.mutate(
+      { sectionCode, file, translate: true },
+      {
+        onSuccess: (section) => {
+          setDrafted(false)
+          setMirroredHeadings([])
+          setThinHeadings([])
+          setView("auto")
+          setUploadingFile(null)
+          startTranslation.mutate({
+            sectionCode,
+            documentId: section.attachment?.document_id,
+          })
+        },
+        onError: () => setUploadFailed(true),
+      },
+    )
+  }
+
   // One shared dropzone — `open()` powers the Replace button without a second
   // hidden input.
   const dz = useDropzone({
     onDrop,
     accept: ACCEPT,
     multiple: false,
-    disabled: upload.isPending || checkingLang,
+    disabled: upload.isPending || checkingLang || translating,
     // The Upload button is the click target now, so the panel never steals a
     // click — it only accepts a dropped file.
     noClick: true,
@@ -485,11 +588,18 @@ export function ContentSection({
             <UploadProgressCard
               fileName={uploadingFile.name}
               checkingLanguage={checkingLang}
+              forTranslation={uploadIsForTranslation}
+              targetName={targetName}
               failed={uploadFailed}
-              onRetry={() => startUpload(uploadingFile)}
+              onRetry={() =>
+                uploadIsForTranslation
+                  ? startTranslatedUpload(uploadingFile)
+                  : startUpload(uploadingFile)
+              }
               onCancel={() => {
                 setUploadingFile(null)
                 setUploadFailed(false)
+                setUploadIsForTranslation(false)
               }}
             />
           ) : assisted && pane === "picker" ? (
@@ -503,6 +613,7 @@ export function ContentSection({
                 hasExisting={hasText || hasDoc}
                 drafting={drafter.isPending}
                 busy={busy}
+                draftBlockedReason={draftCredits.reason}
                 draftOption={draftOption}
                 onChoose={chooseSource}
                 onKeep={() => setView("auto")}
@@ -511,6 +622,66 @@ export function ContentSection({
           ) : (
             <>
               {draftNotices}
+
+              {/* An upload being translated into the cycle's language. Editing
+                  waits: the translation replaces this section's text when done. */}
+              {translating && (
+                <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-700">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>
+                    {translation.data?.stage === "brief"
+                      ? `Preparing the translation into ${targetName}…`
+                      : `Translating the document into ${targetName}…`}{" "}
+                    Long documents can take a few minutes. You can work on other
+                    sections meanwhile.
+                  </span>
+                </div>
+              )}
+
+              {translationFailed && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span className="flex-1">
+                    {translationError ||
+                      `The translation into ${targetName} didn't finish, so this section's text was not changed.`}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      startTranslation.mutate({
+                        sectionCode,
+                        documentId: attachedId ?? undefined,
+                      })
+                    }
+                    className="h-7 px-2 text-xs"
+                  >
+                    Try again
+                  </Button>
+                </div>
+              )}
+
+              {/* Permanent while the file it came from stays attached:
+                  the PM, and anyone after them, must know this text is a
+                  machine translation and not the company's own words. */}
+              {translated && (
+                <div
+                  role="note"
+                  className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800"
+                >
+                  <Languages className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="font-semibold">Translated by AI.</span>{" "}
+                    This section&apos;s text was translated into {targetName} by
+                    AI from the uploaded file{" "}
+                    <span className="font-medium break-all" dir="auto">
+                      {translation.data?.filename ?? attachment?.filename}
+                    </span>
+                    . AI can get names, figures and financial terms wrong, so
+                    check them against that file before the report is final.
+                  </span>
+                </div>
+              )}
 
               {/* Attribution. A drafted statement is a starting point for the
                   person who signs it, and saying so is the difference between a
@@ -596,7 +767,6 @@ export function ContentSection({
                   two independent ways to fill the section, never a gate in
                   front of the editor below. */}
               <div className="space-y-2.5">
-                <LanguageMismatchAlert message={fileLangWarning} />
                 {attachment ? (
                   <FileCard
                     attachment={attachment}
@@ -606,9 +776,9 @@ export function ContentSection({
                           size="sm"
                           variant="ghost"
                           onClick={dz.open}
-                          disabled={upload.isPending || remove.isPending}
+                          disabled={upload.isPending || remove.isPending || translating}
                           className="h-8 px-2.5 text-xs"
-                          title="Replace document — extraction re-runs"
+                          title="Replace document — the new file's text replaces this section's text"
                         >
                           {upload.isPending ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -623,7 +793,7 @@ export function ContentSection({
                           size="sm"
                           variant="ghost"
                           onClick={() => remove.mutate({ sectionCode })}
-                          disabled={upload.isPending || remove.isPending}
+                          disabled={upload.isPending || remove.isPending || translating}
                           className="h-8 px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                         >
                           {remove.isPending ? (
@@ -663,7 +833,8 @@ export function ContentSection({
                           variant="outline"
                           size="sm"
                           onClick={() => chooseSource("draft")}
-                          disabled={busy}
+                          disabled={busy || draftCredits.blocked}
+                          title={draftCredits.reason ?? undefined}
                           className="h-8 gap-1.5 border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         >
                           {drafter.isPending ? (
@@ -691,12 +862,19 @@ export function ContentSection({
                 editing={editing}
                 // The document produced nothing usable — say so instead of
                 // leaving an unexplained empty box.
-                extractedEmpty={!!attachment && saved.trim() === ""}
+                // Not while a translation is on its way in or has just failed:
+                // those have their own notice above.
+                extractedEmpty={
+                  !!attachment &&
+                  saved.trim() === "" &&
+                  !translating &&
+                  !translationFailed
+                }
                 // No pencil while the body is about to change under it — the
                 // pre-fill query may still open the editor itself, and an
                 // extraction is on its way in.
                 prefilling={prefilling}
-                uploading={uploading}
+                uploading={uploading || translating}
                 saving={save.isPending}
                 contentLanguage={contentLanguage}
                 isRtl={isRtl}
@@ -724,6 +902,40 @@ export function ContentSection({
           </div>
         </div>
       </div>
+
+      {/* Consent before any AI translation: a file in the other language is
+          translated only when the PM agrees here. */}
+      <ConfirmDialog
+        open={consentFile !== null}
+        onOpenChange={(open) => !open && setConsentFile(null)}
+        title={`Translate this document into ${targetName}?`}
+        description={`"${consentFile?.name ?? ""}" has ${sourceName} text in it, but this report is in ${targetName}. If you continue, the file is uploaded and its text is translated into ${targetName} by AI${saved.trim() ? ", replacing the text in this section now" : ""}. ${creditsApply ? "It uses AI credit and" : "It"} can take a few minutes. The section will show that it was translated by AI.`}
+        confirmLabel="Upload and translate"
+        variant="default"
+        onConfirm={() => {
+          if (consentFile) startTranslatedUpload(consentFile)
+        }}
+      >
+        {/* Its own box, in red, so the risk is read and not skimmed past
+            inside a paragraph. */}
+        <div
+          role="note"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            AI can make mistakes
+          </p>
+          <p className="mt-1.5">
+            Check these against the file before the report is final:
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>Names of people, places and products</li>
+            <li>Figures, dates and periods</li>
+            <li>Financial and company-specific terms</li>
+          </ul>
+        </div>
+      </ConfirmDialog>
 
       {/* A source switch is destructive — it replaces text or deletes the
           uploaded document — so it is confirmed, and the confirmation names
@@ -915,12 +1127,18 @@ function ContentBody({
 function UploadProgressCard({
   fileName,
   checkingLanguage,
+  forTranslation,
+  targetName,
   failed,
   onRetry,
   onCancel,
 }: {
   fileName: string
   checkingLanguage: boolean
+  // Uploaded to be translated: nothing is extracted here, the translation
+  // starts once the upload is done.
+  forTranslation: boolean
+  targetName: string
   failed: boolean
   onRetry: () => void
   onCancel: () => void
@@ -930,10 +1148,16 @@ function UploadProgressCard({
       <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-6 py-12 text-center">
         <AlertCircle className="h-8 w-8 text-amber-600" />
         <p className="text-base font-semibold text-slate-900">
-          Couldn&apos;t read &ldquo;{fileName}&rdquo;
+          {forTranslation ? (
+            <>Couldn&apos;t upload &ldquo;{fileName}&rdquo;</>
+          ) : (
+            <>Couldn&apos;t read &ldquo;{fileName}&rdquo;</>
+          )}
         </p>
         <p className="max-w-md text-sm text-slate-600">
-          The upload or the text extraction failed. Try again, or pick a different file.
+          {forTranslation
+            ? "The upload failed, so nothing was translated and this section's text was not changed. Try again, or pick a different file."
+            : "The upload or the text extraction failed. Try again, or pick a different file."}
         </p>
         <div className="mt-2 flex gap-2">
           <Button variant="outline" size="sm" onClick={onCancel}>
@@ -948,21 +1172,40 @@ function UploadProgressCard({
     )
   }
 
-  const steps = [
-    { label: "Checking the document's language", state: checkingLanguage ? "active" : "done" },
-    { label: "Extracting the text", state: checkingLanguage ? "waiting" : "active" },
-    { label: "Ready to review", state: "waiting" },
-  ]
+  const steps = forTranslation
+    ? [
+        { label: "Checking the document's language", state: "done" },
+        { label: "Uploading the file", state: "active" },
+        { label: `Translating into ${targetName}`, state: "waiting" },
+      ]
+    : [
+        { label: "Checking the document's language", state: checkingLanguage ? "active" : "done" },
+        { label: "Extracting the text", state: checkingLanguage ? "waiting" : "active" },
+        { label: "Ready to review", state: "waiting" },
+      ]
 
   return (
     <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
       <div>
         <p className="text-base font-semibold text-slate-900">
-          Reading &ldquo;{fileName}&rdquo;
+          {forTranslation ? (
+            <>Uploading &ldquo;{fileName}&rdquo;</>
+          ) : (
+            <>Reading &ldquo;{fileName}&rdquo;</>
+          )}
         </p>
         <p className="mt-1 max-w-md text-sm text-slate-500">
-          Pulling the text into this section — this takes a few seconds. Don&apos;t
-          close the page.
+          {forTranslation ? (
+            <>
+              The translation starts as soon as the upload is done. Don&apos;t
+              close the page until then.
+            </>
+          ) : (
+            <>
+              Pulling the text into this section — this takes a few seconds.
+              Don&apos;t close the page.
+            </>
+          )}
         </p>
       </div>
       <ul className="space-y-1.5 text-left text-sm">

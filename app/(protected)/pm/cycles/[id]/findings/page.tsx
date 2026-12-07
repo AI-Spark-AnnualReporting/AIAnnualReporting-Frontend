@@ -1,5 +1,6 @@
 "use client";
 
+import { useAiStep } from "@/hooks/useAiStep"
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -69,6 +70,7 @@ export default function CycleFindingsPage({
   const { data: dash } = usePMCycleDashboard(id);
   const { data: plan } = usePlan(id);
   const check = useCheckDrafts(id);
+  const checkCredits = useAiStep("annual.validate");
 
   // A plan exists only after every department was approved once, so a
   // department that isn't approved now was added later by an admin. The
@@ -179,13 +181,11 @@ export default function CycleFindingsPage({
                 <Button
                   variant="outline"
                   onClick={() => check.mutate()}
-                  disabled={check.isPending || saving || mustHandleFirst || waitingForApproval}
+                  disabled={check.isPending || saving || mustHandleFirst || checkCredits.blocked}
                   title={
-                    waitingForApproval
-                      ? `Available once every department is approved (${readiness?.departments_approved} of ${readiness?.departments_total} so far)`
-                      : mustHandleFirst
-                        ? `Handle the ${tally.open} open finding${tally.open === 1 ? "" : "s"} before analyzing again.`
-                        : undefined
+                    mustHandleFirst
+                      ? `Handle the ${tally.open} open finding${tally.open === 1 ? "" : "s"} before analyzing again.`
+                      : checkCredits.reason ?? undefined
                   }
                 >
                   {check.isPending || saving ? (

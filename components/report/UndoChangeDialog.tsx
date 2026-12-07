@@ -13,7 +13,11 @@ import {
 } from "@/components/ui/dialog"
 import { ProsePreview } from "@/components/ui/prose-preview"
 import { Skeleton } from "@/components/ui/skeletons"
-import { readError, type MutationError } from "@/hooks/useReportBuilder"
+import {
+  readError,
+  sectionTranslationKey,
+  type MutationError,
+} from "@/hooks/useReportBuilder"
 import { pmApi, type UndoChange, type UndoHistoryEntry } from "@/lib/api/pm"
 import { QUERY_KEYS } from "@/lib/constants"
 import { markChanges } from "@/lib/undo-diff"
@@ -95,6 +99,10 @@ function UndoPreview({
       // shouldn't sit on "Undoing…" until it does.
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.PM_FINAL_REPORT(cycleId) })
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
+      // Undoing an AI translation ends its "Translated by AI" banner.
+      void queryClient.invalidateQueries({
+        queryKey: sectionTranslationKey(cycleId, target.sectionCode),
+      })
       onClose()
     } catch (err) {
       toast.error(readError(err as MutationError, "Couldn't undo that change"))

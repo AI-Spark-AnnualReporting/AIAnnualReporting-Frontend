@@ -100,6 +100,10 @@ export interface ShareResponsePayload {
 export interface ClientSupportingDocument {
   id: string
   filename: string
+  /** Only on the upload reply (not after a reload): the file's language —
+   *  arabic / english / ambiguous (both) / unknown — and the cycle's. */
+  detected_language?: string | null
+  cycle_language?: "english" | "arabic" | null
 }
 
 /** The most supporting documents a client can attach on a department link.
