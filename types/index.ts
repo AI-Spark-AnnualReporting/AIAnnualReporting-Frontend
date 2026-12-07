@@ -362,6 +362,8 @@ export interface KickoffBriefResponse {
   brief_quality?: BriefQuality
   warning?: string
   enrichment_applied?: boolean
+  /** Departments whose questions couldn't be generated; they can Try again. */
+  failed_departments?: string[]
 }
 
 export interface CycleOverview {
@@ -381,6 +383,8 @@ export interface CycleOverview {
     completion_rate: number
   }
   departments: SessionSummary[]
+  /** The cycle's Project Manager is a Spark user (question learning applies). */
+  spark_cycle?: boolean
 }
 
 export interface SessionSummary {

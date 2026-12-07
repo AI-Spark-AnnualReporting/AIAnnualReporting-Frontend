@@ -42,6 +42,9 @@ import { documentsApi } from "@/lib/api/documents"
 import { isTimeoutError } from "@/lib/api/client"
 import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
 import { pmApi } from "@/lib/api/pm"
+import { failedDepartmentsMessage } from "@/lib/kickoffResult"
+import { useAuth } from "@/contexts/AuthContext"
+import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 import { Input } from "@/components/ui/input"
 import {
   ArrowLeft, Bell, FileText, Eye, Loader2, Download,
@@ -81,6 +84,8 @@ interface PMCycleDashboardData {
     completion_rate: number
   }
   departments?: SessionSummary[]
+  /** The cycle's Project Manager is a Spark user (question learning applies). */
+  spark_cycle?: boolean
 }
 
 export default function PMCyclePage({ params }: { params: Promise<{ id: string }> }) {
@@ -155,6 +160,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const [submittingKickoff, setSubmittingKickoff] = useState(false)
   // Module 1-6 additions
   const [numQuestions, setNumQuestions] = useState(12)
+  const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
+  const { user } = useAuth()
   // Locally selected kickoff document — NOT uploaded until the PM clicks Submit
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   // Prominent inline warning when the picked/uploaded document isn't in the
@@ -227,6 +234,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   if (isLoading) return <PageLoader />
 
   const pmDash = pmData as PMCycleDashboardData | undefined
+  // Short / Long / Mixed: spark_internal on a Spark cycle only.
+  const canChooseStyle = user?.role === "spark_internal" && pmDash?.spark_cycle === true
   const stats = pmDash?.stats
   const departments = pmDash?.departments || []
   const cycleName = pmDash?.cycle?.cycle_name || "Cycle Management"
@@ -311,6 +320,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
 
   /* ── Handlers ─────────────────────────────────────────────────────────────── */
   const resetKickoffForm = () => {
+    setQuestionStyle("short")
     setBriefText("")
     setPrefillSource(null)
     briefPrefilledRef.current = false
@@ -346,13 +356,22 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             cycleId,
             strategicBrief: briefText,
             numQuestions,
+            questionStyle: canChooseStyle ? questionStyle : "short",
           })
         : await submitKickoff.mutateAsync({
             cycle_id: cycleId,
             strategic_brief: briefText,
             additional_context: additionalContext || undefined,
             num_questions: numQuestions,
+            question_style: canChooseStyle ? questionStyle : "short",
           })
+
+      // Some departments got no questions (no fallback): say which, and where
+      // to try again. Stays until dismissed: it needs acting on.
+      const failedMessage = failedDepartmentsMessage(result?.failed_departments)
+      if (failedMessage) {
+        toast.warning(failedMessage, { duration: Infinity })
+      }
 
       // Optional info toast when the backend enriched the brief with AI context
       if (result?.enrichment_applied) {
@@ -1795,6 +1814,13 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 <span>20</span>
               </div>
             </div>
+            {canChooseStyle && (
+              <QuestionStyleChoice
+                value={questionStyle}
+                onChange={setQuestionStyle}
+                disabled={submittingKickoff}
+              />
+            )}
           </div>
 
           {/* Questions Deadline */}

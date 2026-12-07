@@ -1,6 +1,7 @@
 "use client"
 
 import { isGrouped, messagesOfArea } from "@/lib/conceptMessages"
+import { QuestionBody } from "@/components/ui/question-text"
 import { Ban, Check, Circle, FileText, MessageSquareQuote, Star } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ProsePreview } from "@/components/ui/prose-preview"
@@ -120,7 +121,7 @@ export function QuestionnaireReview({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-foreground">
-                    {q.text}
+                    <QuestionBody text={q.text} />
                     {own.has(q.id) && (
                       <span className="ml-1.5 text-xs font-normal text-indigo-600">{ownTag}</span>
                     )}

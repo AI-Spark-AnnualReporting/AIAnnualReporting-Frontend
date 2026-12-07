@@ -38,7 +38,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
-  ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, FileText, Loader2,
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, FileText, Loader2,
   Plus, Save, ShieldAlert, Sparkles, Undo2, X,
 } from "lucide-react"
 import { documentsApi } from "@/lib/api/documents"
@@ -121,6 +121,21 @@ export default function KickoffQuestionnairePage({
   const [sendBackOpen, setSendBackOpen] = useState(false)
   const [sendBackNote, setSendBackNote] = useState("")
   const [downloading, setDownloading] = useState(false)
+  const [retryingQuestions, setRetryingQuestions] = useState(false)
+
+  /** Try again: the AI couldn't write this cycle's questions at creation.
+   *  The button is disabled while this runs, so it can't write twice. */
+  const retryQuestions = async () => {
+    setRetryingQuestions(true)
+    try {
+      await pmApi.generateSurveyQuestions(id)
+      await qc.refetchQueries({ queryKey: ["pm", "survey-questions", id] })
+    } catch (err) {
+      toast.error((err as { message?: string })?.message || "Questions couldn't be generated. Please try again.")
+    } finally {
+      setRetryingQuestions(false)
+    }
+  }
 
   /** Open the client's attachment. The signed URL expires, so it is fetched
    *  fresh on each click rather than held on the share. */
@@ -551,16 +566,28 @@ export default function KickoffQuestionnairePage({
           </div>
         )}
 
-        {/* ── Pending / not-yet-generated state ── */}
+        {/* ── No questions: the AI failed when the cycle was created ── */}
+        {/* Written synchronously at creation, so an empty set never means
+            "still writing". There are no fallback questions: offer Try again. */}
         {!questionsError && surveyData && total === 0 && (
           <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-muted p-10 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-              <Clock className="h-5 w-5 text-muted-foreground" />
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-50">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
             </div>
-            <p className="font-semibold text-foreground">Questions aren&apos;t ready yet</p>
+            <p className="font-semibold text-foreground">Questions couldn&apos;t be generated</p>
             <p className="max-w-sm text-sm text-muted-foreground">
-              The question set for this cycle hasn&apos;t been generated. Check back shortly, or contact support if this persists.
+              {retryingQuestions
+                ? "Writing the questions… this can take up to a minute."
+                : "The AI couldn't write this cycle's questions. Try again."}
             </p>
+            <Button onClick={retryQuestions} disabled={retryingQuestions}>
+              {retryingQuestions ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="mr-2 h-4 w-4" />
+              )}
+              {retryingQuestions ? "Generating…" : "Try again"}
+            </Button>
           </div>
         )}
 

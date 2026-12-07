@@ -57,6 +57,8 @@ import { KickoffHistoryButton } from "@/components/pm/KickoffHistoryPanel"
 import { KickoffLoader } from "@/components/pm/kickoff-loader"
 import { ClientDriftNotice } from "@/components/pm/ClientDriftNotice"
 import { useAuth } from "@/contexts/AuthContext"
+import { failedDepartmentsMessage } from "@/lib/kickoffResult"
+import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import { driftSinceResponse } from "@/lib/shareDrift"
 import { ApproveDeadlineDialog } from "@/components/pm/approve-deadline-dialog"
 import { cn, formatDate } from "@/lib/utils"
@@ -949,13 +951,18 @@ export function KickoffDirectionScreen({
   const [approveOpen, setApproveOpen] = useState(false)
   const [deadlineInput, setDeadlineInput] = useState("")
   const [numQuestions, setNumQuestions] = useState(12)
+  const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
   const [approving, setApproving] = useState(false)
+  // Short / Long / Mixed: spark_internal on a Spark cycle only.
+  const canChooseStyle =
+    sparkFlow && (pmData as { spark_cycle?: boolean } | undefined)?.spark_cycle === true
 
   const deadlineValid = !!deadlineInput && deadlineInput >= todayIso
   const approveValid = deadlineValid && numQuestions >= 5 && numQuestions <= 20
 
   const openApprove = () => {
     setDeadlineInput(cycle?.questions_deadline?.slice(0, 10) ?? "")
+    setQuestionStyle("short")
     setApproveOpen(true)
   }
 
@@ -970,10 +977,11 @@ export function KickoffDirectionScreen({
       if (areasNeedsApproval && !skippingClient) await approveShare.mutateAsync("areas")
 
       // The long call (~up to 3 min): every department's questions.
-      await pmApi.submitKickoff({
+      const kickoff = await pmApi.submitKickoff({
         cycle_id: id,
         strategic_brief: result.brief,
         num_questions: numQuestions,
+        question_style: canChooseStyle ? questionStyle : "short",
         ...(skippingClient ? { continue_without_client: true } : {}),
       })
 
@@ -986,7 +994,14 @@ export function KickoffDirectionScreen({
       }
 
       qc.invalidateQueries({ queryKey: ["pm", "cycle", id] })
-      toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
+      // Some departments got no questions (no fallback): say which, and where
+      // to try again. Stays until dismissed: it needs acting on.
+      const failedMessage = failedDepartmentsMessage(kickoff.failed_departments)
+      if (failedMessage) {
+        toast.warning(failedMessage, { duration: Infinity })
+      } else {
+        toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
+      }
       setApproveOpen(false)
       router.push(`/pm/cycles/${id}`)
     } catch (err) {
@@ -2069,6 +2084,8 @@ export function KickoffDirectionScreen({
         canApprove={approveValid}
         numQuestions={numQuestions}
         onNumQuestionsChange={setNumQuestions}
+        questionStyle={questionStyle}
+        onQuestionStyleChange={canChooseStyle ? setQuestionStyle : undefined}
         submitting={approving}
         onConfirm={confirmApprove}
         cycleLabel={fiscalLabel}
