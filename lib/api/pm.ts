@@ -1840,10 +1840,21 @@ export const pmApi = {
   // Start translating the assembled report into Arabic. Answers at once; the
   // caller polls getTranslationJob(job_id). already_running = a translation
   // was already going (a double click); job_id is that run's job.
+  // first = the first-time Create Arabic: the server answers 409 when the
+  // Arabic already exists, so a stale page can't translate it twice.
   startTranslation: async (
     cycleId: string,
+    first: boolean,
   ): Promise<{ status: "running"; job_id: string; already_running: boolean }> => {
-    const { data } = await apiClient.post(`/pm/cycles/${cycleId}/translate`)
+    const { data } = await apiClient.post(`/pm/cycles/${cycleId}/translate`, null, {
+      params: first ? { first: true } : undefined,
+    })
+    return data
+  },
+
+  /** The translation running for this cycle (job_id null when none). */
+  getRunningTranslation: async (cycleId: string): Promise<{ job_id: string | null }> => {
+    const { data } = await apiClient.get(`/pm/cycles/${cycleId}/translate/running`)
     return data
   },
 

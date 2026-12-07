@@ -3,7 +3,7 @@
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { use, useEffect, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -53,6 +53,9 @@ import {
   useValidateReport,
 } from "@/hooks/useReportBuilder"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
+import { annualDesignApi } from "@/lib/api/annual-design"
+import { reportDesignKey } from "@/components/report/design/DesignDialog"
+import type { AnnualDesign } from "@/types/report-design"
 import { QUERY_KEYS } from "@/lib/constants"
 import { formatDateTime } from "@/lib/utils"
 import type { CompanyProfile, ContentLanguage, Sector } from "@/types"
@@ -102,6 +105,13 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
   // as its onChanged — an inline arrow there would re-run its loader forever.
   const approvalQuery = useReportApproval(cycleId)
   const approval = approvalQuery.data
+  // For the Create Design / Open Design label, below. Read only once approved
+  // (before that the button is greyed out). Same query as the designer.
+  const reportDesign = useQuery({
+    queryKey: reportDesignKey(cycleId),
+    queryFn: () => annualDesignApi.get(cycleId),
+    enabled: !!approval?.locked,
+  })
   // Spark doesn't send reports out for review, so the rail drops the whole
   // "Review & approval" card for them — without the share button it only
   // said "Not yet shared for review."
@@ -178,6 +188,15 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
   const hasValidation = !!report?.validation
 
   const locked = !!approval?.locked
+
+  // Create Design or Open Design. Read only once approved (before that the
+  // button is greyed out). Same query as the designer, so going there reuses
+  // the answer and coming back shows what was just picked.
+  const designKnown = !reportDesign.isPending && !!assembled
+  const designStarted =
+    hasFrontMatterPick(reportDesign.data) ||
+    (assembled?.sections ?? []).some((section) => !!section.design)
+  const designLabel = designStarted ? "Open Design" : "Create Design"
 
   // Full-bleed and exactly one viewport tall, so the document and the rail each
   // own their scrollbar and the shell around them never gets one of its own.
@@ -263,15 +282,36 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
                   Design
                 </Button>
                 */}
-                {/* The page designer. Structuring every section happens on
-                    that screen, not here, so a refresh mid-run still resumes. */}
-                <Link href={`/pm/cycles/${cycleId}/create-design`} className="shrink-0">
-                  <Button variant="ghost" size="sm" className="h-8">
-                    <Palette className="h-3.5 w-3.5 mr-1.5" />
-                    Create Design
-                  </Button>
-                </Link>
               </>
+            )}
+            {/* The page designer. Design is the step after sign-off, like
+                Create Arabic: greyed out until the report is approved, and the
+                server refuses every Create Design call before then too. */}
+            {locked && designKnown ? (
+              <Link href={`/pm/cycles/${cycleId}/create-design`} className="shrink-0">
+                <Button variant="ghost" size="sm" className="h-8">
+                  <Palette className="h-3.5 w-3.5 mr-1.5" />
+                  {designLabel}
+                </Button>
+              </Link>
+            ) : locked ? (
+              // Until we know whether a design exists: greyed out, no label
+              // change, so it never flips from Create to Open in front of you.
+              <Button variant="ghost" size="sm" className="h-8" disabled>
+                <Palette className="h-3.5 w-3.5 mr-1.5" />
+                {designLabel}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                disabled
+                title="The report is approved first, then its design can be created."
+              >
+                <Palette className="h-3.5 w-3.5 mr-1.5" />
+                Create Design
+              </Button>
             )}
                         {/* Outside the locked group above. Re-assembling a signed-off
                 report is refused by the API, so those buttons rightly go away -
@@ -638,4 +678,17 @@ function EmptyReport({ cycleId }: { cycleId: string }) {
       </div>
     </div>
   )
+}
+
+/**
+ * True when the report has its own cover or contents-page pick, portrait or
+ * landscape. A failed read counts as none: the button then says Create Design.
+ */
+function hasFrontMatterPick(design: AnnualDesign | undefined): boolean {
+  if (!design) return false
+  if (design.cover2_template_key) return true
+  if (design.toc_template_key) return true
+  if (design.landscape_cover_template_key) return true
+  if (design.landscape_toc_template_key) return true
+  return false
 }

@@ -223,7 +223,7 @@ export function TocDesignPanel({
             disabled={locked || saving || chosen === showing || !canDraw}
             title={
               locked
-                ? "This report has been approved and locked."
+                ? "The report is approved first, then its design can be changed."
                 : undefined
             }
             onClick={() => onChoose(showing)}

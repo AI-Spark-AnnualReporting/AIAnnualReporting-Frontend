@@ -42,6 +42,7 @@ import {
   useAssembledReport,
   useRenderReport,
   useReportApproval,
+  useRunningTranslation,
 } from "@/hooks/useReportBuilder"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { formatDateTime } from "@/lib/utils"
@@ -108,7 +109,7 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
   const createStarted = useRef(false)
   const arabicLoaded = !arabicQuery.isLoading
   const approvalLoaded = approval !== undefined
-  const startCreate = createArabic.create
+  const startCreate = createArabic.createFirst
 
   useEffect(() => {
     if (!askedToCreate || createStarted.current) return
@@ -128,6 +129,22 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
   // already exists, or the English report is not approved), the ?create=1 flag
   // is dropped and the normal page shows.
   const startingFromLink = askedToCreate && !createArabic.running
+
+  // A translation already running when the page opens (a reload, or the page
+  // opened again mid-way): show its progress rather than "No Arabic version
+  // yet". The page only keeps the job id in memory, so it asks the server.
+  // Each job is picked up once: after it finishes, the old answer is ignored.
+  const runningQuery = useRunningTranslation(cycleId)
+  const runningJobId = runningQuery.data?.job_id ?? null
+  const resumedJob = useRef<string | null>(null)
+  const resume = createArabic.resume
+  const isRunning = createArabic.running
+  useEffect(() => {
+    if (!runningJobId || isRunning || askedToCreate) return
+    if (resumedJob.current === runningJobId) return
+    resumedJob.current = runningJobId
+    resume(runningJobId)
+  }, [runningJobId, isRunning, askedToCreate, resume])
   const doNothing = useCallback(() => {}, [])
   const startingLoader = startingFromLink ? (
     <TranslationRun jobId={null} onFinished={doNothing} onRetry={doNothing} onClose={doNothing} />
@@ -145,7 +162,16 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
     }
   }, [])
 
-  if (arabicQuery.isLoading && !startingFromLink) return <PageLoader />
+  // The spinner is for the first load only. While the Arabic is being made it
+  // doesn't exist yet (404), and coming back to the tab re-checks it, which
+  // puts the query back to "loading". Hiding the page then swapped the
+  // translation progress for a spinner on every tab switch. errorUpdateCount
+  // survives the re-check, the same rule the English page's Create Arabic uses.
+  // It also waits for the running-translation check, so a reload mid-way
+  // doesn't flash "No Arabic version yet" before the progress comes back.
+  const firstLoad =
+    (arabicQuery.isLoading && arabicQuery.errorUpdateCount === 0) || runningQuery.isLoading
+  if (firstLoad && !startingFromLink) return <PageLoader />
 
   const cycleName = pmData?.cycle?.cycle_name
   // Created only from an approved English report, so a missing one just
@@ -291,7 +317,7 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
             <NoArabicYet
               canCreate={canCreate}
               creating={createArabic.running}
-              onCreate={createArabic.create}
+              onCreate={createArabic.createFirst}
               englishPage={englishPage}
             />
           )}
