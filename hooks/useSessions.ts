@@ -5,6 +5,7 @@ import { pmApi, ReviewPayload, ReminderPayload, KickoffBriefPayload, EscalationP
 import { KickoffBriefResponse, PMDashboard, Session } from "@/types"
 import { toast } from "sonner"
 import { isDocumentLanguageError } from "@/lib/lang"
+import type { QuestionStyle } from "@/components/pm/question-style-choice"
 
 export function useDepartmentDashboard() {
   return useQuery({
@@ -560,10 +561,16 @@ export function useUploadKickoffDoc() {
   return useMutation<
     KickoffBriefResponse,
     { message?: string; response?: { data?: { detail?: string } } },
-    { file: File; cycleId: string; strategicBrief?: string; numQuestions?: number }
+    {
+      file: File
+      cycleId: string
+      strategicBrief?: string
+      numQuestions?: number
+      questionStyle?: QuestionStyle
+    }
   >({
-    mutationFn: ({ file, cycleId, strategicBrief, numQuestions }) =>
-      pmApi.uploadKickoffDoc(file, cycleId, strategicBrief, numQuestions),
+    mutationFn: ({ file, cycleId, strategicBrief, numQuestions, questionStyle }) =>
+      pmApi.uploadKickoffDoc(file, cycleId, strategicBrief, numQuestions, questionStyle),
     onSuccess: (data, vars) => {
       // Bust PM cycle cache so the page reflects kickoff_submitted=true immediately
       qc.invalidateQueries({ queryKey: ["pm", "cycle", vars.cycleId] })

@@ -18,6 +18,17 @@ export function joinQuestion(topic: string, question: string): string {
 export const TOPIC_PLACEHOLDER = "Topic, e.g. Workforce Demographics"
 export const QUESTION_PLACEHOLDER = "The question itself, e.g. What is the current headcount by department?"
 
+/**
+ * A Long question is one text: the question, a blank line, then 2–3 guidance
+ * sentences. `{ guidance: null }` for a Short question (no blank line).
+ */
+export function splitGuidance(text: string): { question: string; guidance: string | null } {
+  const at = text.search(/\n\s*\n/)
+  if (at === -1) return { question: text, guidance: null }
+  const guidance = text.slice(at).trim()
+  return { question: text.slice(0, at).trim(), guidance: guidance || null }
+}
+
 /** `{ topic: null }` when the text carries no topic prefix. */
 export function splitQuestion(text: string): { topic: string | null; question: string } {
   const m = TOPIC.exec(text)

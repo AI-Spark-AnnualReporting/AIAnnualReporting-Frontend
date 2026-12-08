@@ -26,7 +26,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { QUERY_KEYS } from "@/lib/constants"
 import { formatDateTime } from "@/lib/utils"
 import type { AssignableUser, HODQuestion, HODSession } from "@/lib/api/hod"
-import { QuestionTag } from "@/components/ui/question-text"
+import { QuestionTag, QuestionBody } from "@/components/ui/question-text"
 import { QUESTION_PLACEHOLDER, TOPIC_PLACEHOLDER, joinQuestion, splitQuestion } from "@/lib/questionText"
 import { dirOf } from "@/lib/lang"
 import {
@@ -287,7 +287,7 @@ export default function HODCuratePage() {
                     </div>
                   ) : (
                     <p className={`mt-2 text-sm leading-relaxed ${status === "rejected" ? "text-slate-400 line-through" : "text-[#1A1D2E]"}`}>
-                      {question}
+                      <QuestionBody text={question} />
                     </p>
                   )}
 
@@ -582,7 +582,7 @@ function SentView({
                     </span>
                   </div>
                   <p className={`mt-2 text-sm leading-relaxed ${isRejected ? "text-slate-400 line-through" : "text-[#1A1D2E]"}`}>
-                    {question}
+                    <QuestionBody text={question} />
                   </p>
                 </div>
               </div>

@@ -7,6 +7,7 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { cn, formatDate } from "@/lib/utils"
+import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 
 /* ── Approve & use — questions-deadline modal ────────────────────────────────
    Blocks the cycle from moving forward until the PM commits a date by which
@@ -31,6 +32,8 @@ export function ApproveDeadlineDialog({
   cycleLabel,
   changedSinceResponse = false,
   withoutClient = false,
+  questionStyle,
+  onQuestionStyleChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -49,13 +52,23 @@ export function ApproveDeadlineDialog({
   changedSinceResponse?: boolean
   /** spark_internal only: kicking off before the client signs off the areas. */
   withoutClient?: boolean
+  /** Short / Long / Mixed. Pass onQuestionStyleChange only for spark_internal
+   *  on a Spark cycle; without it the choice is hidden. */
+  questionStyle?: QuestionStyle
+  onQuestionStyleChange?: (value: QuestionStyle) => void
 }) {
   // Distinguish "nothing chosen yet" from "chose a past date" for the helper text.
   const isPast = !!value && value < min
+  // Spark staff on a Spark cycle also pick the question style: the window
+  // widens, the style comes first, and deadline + slider sit side by side.
+  const showStyle = !!onQuestionStyleChange
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md gap-0 overflow-hidden p-0" hideClose={submitting}>
+      <DialogContent
+        className={cn("gap-0 overflow-hidden p-0", showStyle ? "sm:max-w-3xl" : "sm:max-w-md")}
+        hideClose={submitting}
+      >
         {/* Themed header band */}
         <DialogHeader className="space-y-3 border-b bg-indigo-50 px-6 py-5 text-left">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
@@ -97,6 +110,17 @@ export function ApproveDeadlineDialog({
           </div>
         )}
 
+        {onQuestionStyleChange && (
+          <div className="px-6 py-5">
+            <QuestionStyleChoice
+              value={questionStyle ?? "short"}
+              onChange={onQuestionStyleChange}
+              disabled={submitting}
+            />
+          </div>
+        )}
+
+        <div className={cn(showStyle && "grid border-t sm:grid-cols-2")}>
         <div className="space-y-2 px-6 py-5">
           <label htmlFor="questions-deadline" className="text-sm font-medium text-foreground">
             Questions deadline
@@ -130,7 +154,7 @@ export function ApproveDeadlineDialog({
         </div>
 
         {/* Questions-per-department slider (5-20, backend default 12) */}
-        <div className="space-y-2 border-t px-6 py-5">
+        <div className={cn("space-y-2 px-6 py-5", !showStyle && "border-t")}>
           <div className="flex items-center justify-between">
             <label htmlFor="num-questions" className="text-sm font-medium text-foreground">
               Questions per department:{" "}
@@ -159,6 +183,7 @@ export function ApproveDeadlineDialog({
           <p className="text-xs text-muted-foreground">
             How many questions the AI generates for each department.
           </p>
+        </div>
         </div>
 
         <DialogFooter className="gap-2 border-t bg-muted/30 px-6 py-4">
