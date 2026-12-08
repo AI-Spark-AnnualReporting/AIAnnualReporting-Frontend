@@ -43,7 +43,6 @@ import { isTimeoutError } from "@/lib/api/client"
 import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
 import { pmApi } from "@/lib/api/pm"
 import { failedDepartmentsMessage } from "@/lib/kickoffResult"
-import { useAuth } from "@/contexts/AuthContext"
 import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 import { Input } from "@/components/ui/input"
 import {
@@ -166,7 +165,6 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   // Module 1-6 additions
   const [numQuestions, setNumQuestions] = useState(12)
   const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
-  const { user } = useAuth()
   // Locally selected kickoff document — NOT uploaded until the PM clicks Submit
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   // Prominent inline warning when the picked/uploaded document isn't in the
