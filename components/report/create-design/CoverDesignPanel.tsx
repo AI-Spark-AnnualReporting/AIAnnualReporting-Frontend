@@ -288,7 +288,7 @@ export function CoverDesignPanel({
             disabled={locked || saving || chosen === showing || !canDraw}
             title={
               locked
-                ? "This report has been approved and locked."
+                ? "The report is approved first, then its design can be changed."
                 : undefined
             }
             onClick={() => onChoose(showing)}
@@ -419,7 +419,7 @@ function SectionTitlePages({
               role="radio"
               aria-checked={selected}
               disabled={locked || saving || selected}
-              title={locked ? "This report has been approved and locked." : undefined}
+              title={locked ? "The report is approved first, then its design can be changed." : undefined}
               onClick={() => onChoose(option.key)}
               className={cn(
                 "w-full rounded-lg border p-2.5 text-left transition disabled:cursor-default",

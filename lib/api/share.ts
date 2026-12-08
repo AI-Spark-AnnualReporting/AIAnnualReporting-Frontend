@@ -63,6 +63,8 @@ export interface KickoffHistoryEntry {
     | "refined"
     /** Spark only: the departments were started before the client signed off. */
     | "continued_without_client"
+    /** Spark only: Spark did the questionnaire or the brief itself. */
+    | "approved_without_client"
     /** Department questions: the HOD assigned them; `note` is who to. */
     | "assigned"
   actor_type: "spark" | "client"
@@ -147,8 +149,10 @@ export interface ShareRequest {
   responded_at?: string | null
   approved_at?: string | null
   approved_by?: string | null
-  /** Areas gate, Spark only: set when Spark kicked off without waiting for the
-   *  client. The report plan stays blocked until this share is approved. */
+  /** Spark only. Areas gate: set when Spark kicked off without waiting for the
+   *  client (the report plan stays blocked until this share is approved).
+   *  Questionnaire / brief gate: set when Spark did that step itself instead
+   *  of sharing it — see wentAheadWithoutClient. */
   continued_without_client_at?: string | null
   continued_without_client_by?: string | null
 }
@@ -224,6 +228,19 @@ export const shareApi = {
       // The client default of 30s would abort mid-generation on the brief
       // gate, and the approval itself has already been written by then — the
       // PM would see a failure for something that actually succeeded.
+      { timeout: 180000 },
+    )
+    return data
+  },
+
+  /** spark_internal only. Spark does the questionnaire or the brief itself
+   *  instead of the client — only for a gate never shared, and it can't be
+   *  shared afterwards. Skipping the BRIEF approves it, which writes the
+   *  areas of focus and concept messages (about a minute, like approve). */
+  skipClient: async (cycleId: string, stage: ShareStage): Promise<ShareActionResult> => {
+    const { data } = await apiClient.post<ShareActionResult>(
+      `/pm/cycles/${cycleId}/share/${stage}/skip-client`,
+      undefined,
       { timeout: 180000 },
     )
     return data

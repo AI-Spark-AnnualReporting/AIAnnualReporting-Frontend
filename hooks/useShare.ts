@@ -74,6 +74,29 @@ export function useApproveShare(cycleId: string) {
   })
 }
 
+/** Spark does the questionnaire or the brief itself, instead of the client.
+ *  Same cache handling as approving: the caller moves on at once and the next
+ *  screen reads "is this gate approved?" from the cache. */
+export function useSkipClient(cycleId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (stage: ShareStage) => shareApi.skipClient(cycleId, stage),
+    onSuccess: (result, stage) => {
+      qc.setQueryData<CycleShares>(["pm", "cycle", cycleId, "shares"], (old) =>
+        old ? { ...old, [stage]: result.share } : old,
+      )
+      qc.invalidateQueries({ queryKey: ["pm", "cycle", cycleId, "shares"] })
+      qc.invalidateQueries({ queryKey: ["pm", "cycle", cycleId] })
+    },
+    onError: (err: { message?: string }) => {
+      // A refusal usually means another tab already shared or skipped this
+      // gate, so refresh the gates and the screen catches up.
+      qc.invalidateQueries({ queryKey: ["pm", "cycle", cycleId, "shares"] })
+      toast.error(err?.message || "Couldn't continue without the client. Try again.")
+    },
+  })
+}
+
 export function useSendBackShare(cycleId: string) {
   const qc = useQueryClient()
   return useMutation({

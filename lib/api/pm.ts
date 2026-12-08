@@ -300,6 +300,23 @@ export interface TranslationJob {
   error: string | null
 }
 
+// One Report Builder section's upload being translated into the cycle's language
+// (GET /pm/cycles/{id}/sections/{code}/translation). Only a translation of the
+// file attached NOW is reported, so replacing or removing the file gives "none".
+export interface SectionTranslation {
+  // "completed" = the section's text is the AI translation of `filename`.
+  status: "none" | "running" | "completed" | "failed" | "timeout"
+  job_id: string | null
+  // The attached file this state is about (null for "none"). Compare it with
+  // the section's attachment: a state for another file is stale.
+  document_id: string | null
+  // "brief" while the term sheet is written, then "translate".
+  stage: "brief" | "translate" | null
+  filename: string | null
+  error: string | null
+  translated_at: string | null
+}
+
 const JOB_POLL_MS = 3000
 
 function wait(ms: number): Promise<void> {
@@ -1332,15 +1349,20 @@ export const pmApi = {
   // Attach-mode: upload the source document for a single section.
   // Same multipart pattern as department.uploadDocument — "Content-Type": undefined so axios
   // sets the multipart boundary, and 120s timeout because the backend extracts + chunks the file.
+  // `translate`: the PM agreed to have a file in the other language translated
+  // into the cycle's. The file is attached without its text; call
+  // startSectionTranslation next. Without it the upload behaves as always.
   attachUpload: async (
     cycleId: string,
     sectionCode: string,
     file: File,
+    translate = false,
   ): Promise<CycleReportSection> => {
     const formData = new FormData()
     formData.append("file", file)
+    const query = translate ? "?translate=true" : ""
     const { data } = await apiClient.post<{ success: boolean; section: CycleReportSection }>(
-      `/pm/cycles/${cycleId}/sections/${encodeURIComponent(sectionCode)}/attachment`,
+      `/pm/cycles/${cycleId}/sections/${encodeURIComponent(sectionCode)}/attachment${query}`,
       formData,
       { headers: { "Content-Type": undefined }, timeout: 120000 },
     )
@@ -1818,10 +1840,43 @@ export const pmApi = {
   // Start translating the assembled report into Arabic. Answers at once; the
   // caller polls getTranslationJob(job_id). already_running = a translation
   // was already going (a double click); job_id is that run's job.
+  // first = the first-time Create Arabic: the server answers 409 when the
+  // Arabic already exists, so a stale page can't translate it twice.
   startTranslation: async (
     cycleId: string,
+    first: boolean,
   ): Promise<{ status: "running"; job_id: string; already_running: boolean }> => {
-    const { data } = await apiClient.post(`/pm/cycles/${cycleId}/translate`)
+    const { data } = await apiClient.post(`/pm/cycles/${cycleId}/translate`, null, {
+      params: first ? { first: true } : undefined,
+    })
+    return data
+  },
+
+  /** The translation running for this cycle (job_id null when none). */
+  getRunningTranslation: async (cycleId: string): Promise<{ job_id: string | null }> => {
+    const { data } = await apiClient.get(`/pm/cycles/${cycleId}/translate/running`)
+    return data
+  },
+
+  /** Start translating the file attached to a section into the cycle's language. */
+  startSectionTranslation: async (
+    cycleId: string,
+    sectionCode: string,
+  ): Promise<{ status: "running"; job_id: string; already_running: boolean }> => {
+    const { data } = await apiClient.post(
+      `/pm/cycles/${cycleId}/sections/${encodeURIComponent(sectionCode)}/translate`,
+    )
+    return data
+  },
+
+  /** A section's translation state, for its progress note and banner. */
+  getSectionTranslation: async (
+    cycleId: string,
+    sectionCode: string,
+  ): Promise<SectionTranslation> => {
+    const { data } = await apiClient.get(
+      `/pm/cycles/${cycleId}/sections/${encodeURIComponent(sectionCode)}/translation`,
+    )
     return data
   },
 

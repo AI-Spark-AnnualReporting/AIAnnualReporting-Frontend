@@ -45,7 +45,9 @@ function RouteGuardInner({ children, allowedRoles }: RouteGuardProps) {
     // Only redirect if no token exists at all — not when token exists but user
     // state is still hydrating (avoids bouncing back to /login after login)
     if (!isAuthenticated && !hasToken) {
-      router.push(`/login?redirect=${encodeURIComponent(pathname)}`)
+      // replace, not push: the blocked page must not stay in history, or the
+      // browser's Back lands on it and bounces straight back here forever.
+      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`)
       return
     }
 
@@ -63,9 +65,10 @@ function RouteGuardInner({ children, allowedRoles }: RouteGuardProps) {
         department_user: "/department",
         spark_internal: "/pm",
       }
-      // Fallback matters: an unmapped role made this router.push(undefined),
-      // which throws rather than redirecting.
-      router.push(roleRoutes[user.role] ?? "/pm")
+      // Fallback matters: an unmapped role made this redirect to undefined,
+      // which throws rather than redirecting. replace for the same Back-button
+      // reason as the login redirect above.
+      router.replace(roleRoutes[user.role] ?? "/pm")
     }
   }, [isLoading, isAuthenticated, hasToken, tokenInUrl, user, router, pathname, allowedRoles])
 

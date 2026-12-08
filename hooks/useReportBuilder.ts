@@ -516,10 +516,20 @@ export function readError(err: MutationError, fallback: string): string {
 export function useAttachUpload(cycleId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ sectionCode, file }: { sectionCode: string; file: File }) =>
-      pmApi.attachUpload(cycleId, sectionCode, file),
-    onSuccess: (section) => {
+    mutationFn: ({
+      sectionCode,
+      file,
+      translate = false,
+    }: {
+      sectionCode: string
+      file: File
+      // The PM agreed to have this file translated into the cycle's language.
+      translate?: boolean
+    }) => pmApi.attachUpload(cycleId, sectionCode, file, translate),
+    onSuccess: (section, { sectionCode }) => {
       patchSectionInList(qc, cycleId, section)
+      // A new file ends any translation state of the old one.
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) })
       toast.success("Document uploaded")
     },
     onError: (err: MutationError) => toast.error(readError(err, "Upload failed")),
@@ -554,8 +564,10 @@ export function useRemoveAttachment(cycleId: string) {
   return useMutation({
     mutationFn: ({ sectionCode }: { sectionCode: string }) =>
       pmApi.removeAttachment(cycleId, sectionCode),
-    onSuccess: (section) => {
+    onSuccess: (section, { sectionCode }) => {
       patchSectionInList(qc, cycleId, section)
+      // No file, no "translated from this file" banner.
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) })
       toast.success("Document removed")
     },
     onError: (err: MutationError) => toast.error(readError(err, "Failed to remove document")),
@@ -857,10 +869,74 @@ export function useSaveReport(cycleId: string) {
   })
 }
 
+export function sectionTranslationKey(cycleId: string, sectionCode: string) {
+  return ["pm", "cycle", cycleId, "section-translation", sectionCode]
+}
+
+// A Report Builder section's upload being translated into the cycle's language
+// (English -> Arabic, or Arabic -> English).
+// Re-read every 3s while it runs. When a run ends, the section list is
+// refreshed so the Arabic text (or the unchanged text, on a failure) shows.
+// Off unless `enabled` (Arabic cycle with a file attached).
+export function useSectionTranslation(
+  cycleId: string,
+  sectionCode: string,
+  enabled: boolean,
+) {
+  const qc = useQueryClient()
+  const query = useQuery({
+    queryKey: sectionTranslationKey(cycleId, sectionCode),
+    queryFn: () => pmApi.getSectionTranslation(cycleId, sectionCode),
+    enabled: !!cycleId && !!sectionCode && enabled,
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 3000 : false),
+  })
+
+  // React's "store previous value" pattern: a run that was running and no
+  // longer is has just written (or given up), so the list must be re-read.
+  const status = query.data?.status
+  const [prevStatus, setPrevStatus] = useState(status)
+  if (prevStatus !== status) {
+    setPrevStatus(status)
+    if (prevStatus === "running") {
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.BUILD_READINESS(cycleId) })
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLY_READINESS(cycleId) })
+    }
+  }
+  return query
+}
+
+// Starts (or re-starts, for "Try again") a section's translation, then makes
+// useSectionTranslation read the new run straight away.
+export function useStartSectionTranslation(cycleId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    // `documentId` is not sent: it records WHICH file a refused start was
+    // for, so the refusal notice never sticks to a later file.
+    mutationFn: ({ sectionCode }: { sectionCode: string; documentId?: string }) =>
+      pmApi.startSectionTranslation(cycleId, sectionCode),
+    onSettled: (_data, _err, { sectionCode }) =>
+      qc.invalidateQueries({ queryKey: sectionTranslationKey(cycleId, sectionCode) }),
+    onError: (err: MutationError) =>
+      toast.error(readError(err, "Couldn't start the translation")),
+  })
+}
+
 // Starts a translation; the page then follows it with useTranslationJob.
 export function useStartTranslation(cycleId: string) {
   return useMutation({
-    mutationFn: () => pmApi.startTranslation(cycleId),
+    mutationFn: (first: boolean) => pmApi.startTranslation(cycleId, first),
+  })
+}
+
+// The translation running for this cycle, read once when the Arabic page
+// opens, so a reload during a translation picks its progress up again.
+export function useRunningTranslation(cycleId: string) {
+  return useQuery({
+    queryKey: ["translation-running", cycleId],
+    queryFn: () => pmApi.getRunningTranslation(cycleId),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -939,6 +1015,28 @@ export function useReportApproval(cycleId: string) {
   })
 }
 
+/**
+ * Hand a downloaded file to the browser's save, under the given name.
+ * Shared by the report page's Export and Create Design's draft download.
+ */
+export function saveDownloadedFile(rendered: Blob, filename: string): void {
+  // An IDML is a zip inside. Left typed as such, the browser sniffs it and
+  // saves "Annual_Report.idml.zip", which then gets unpacked into a folder
+  // InDesign cannot open. A generic binary type keeps the name as given.
+  const blob = filename.toLowerCase().endsWith(".idml")
+    ? new Blob([rendered], { type: "application/octet-stream" })
+    : rendered
+  const url = URL.createObjectURL(blob)
+  const a = window.document.createElement("a")
+  a.href = url
+  a.download = filename
+  window.document.body.appendChild(a)
+  a.click()
+  window.document.body.removeChild(a)
+  // Revoke on the next tick so the browser has time to start the download.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 // Stage 9a — render the assembled report to a downloadable file (docx now,
 // pdf in 9b). On success, triggers a browser save via anchor-click; pmApi's
 // renderReport already decodes blob error bodies so toast messages are
@@ -951,22 +1049,8 @@ export function useRenderReport(cycleId: string, arabic = false) {
     // file. The document that comes back is the one the preview showed.
     mutationFn: ({ format }: { format: "docx" | "pdf" | "idml" }) =>
       downloadAnnualReport(cycleId, format, arabic),
-    onSuccess: ({ blob: rendered, filename }) => {
-      // An IDML is a zip inside. Left typed as such, the browser sniffs it and
-      // saves "Annual_Report.idml.zip", which then gets unpacked into a folder
-      // InDesign cannot open. A generic binary type keeps the name as given.
-      const blob = filename.toLowerCase().endsWith(".idml")
-        ? new Blob([rendered], { type: "application/octet-stream" })
-        : rendered
-      const url = URL.createObjectURL(blob)
-      const a = window.document.createElement("a")
-      a.href = url
-      a.download = filename
-      window.document.body.appendChild(a)
-      a.click()
-      window.document.body.removeChild(a)
-      // Revoke on the next tick so the browser has time to start the download.
-      setTimeout(() => URL.revokeObjectURL(url), 0)
+    onSuccess: ({ blob, filename }) => {
+      saveDownloadedFile(blob, filename)
       toast.success("Document exported")
     },
     onError: (err: Error) =>

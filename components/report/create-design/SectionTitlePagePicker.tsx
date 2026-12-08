@@ -47,7 +47,7 @@ export function SectionTitlePagePicker({
         id="section-title-page"
         value={choice ?? ""}
         disabled={locked || saving}
-        title={locked ? "This report has been approved and locked." : undefined}
+        title={locked ? "The report is approved first, then its design can be changed." : undefined}
         onChange={(event) => onChoose(event.target.value || null)}
         className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:cursor-default disabled:opacity-60"
       >

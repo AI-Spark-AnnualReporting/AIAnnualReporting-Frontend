@@ -105,7 +105,6 @@ export function TopNav() {
       {/* Escalation banners — below the nav bar, above page content */}
       <EscalationBannerStrip
         escalations={bannerEscalations}
-        onView={handleView}
         onDismiss={handleDismiss}
       />
     </div>
