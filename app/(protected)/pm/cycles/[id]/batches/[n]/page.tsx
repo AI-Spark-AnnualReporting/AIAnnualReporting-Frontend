@@ -13,7 +13,7 @@ import { AddSectionPicker } from "@/components/report/AddSectionPicker"
 import { DepartmentCoverage } from "@/components/report/DepartmentCoverage"
 import { type FeederDepartment } from "@/components/report/FeederPicker"
 import { PlanHeader, StepIndicator } from "@/components/report/PlanPageHeader"
-import { PlanSectionGrid } from "@/components/report/PlanSectionGrid"
+import { PlanSectionGrid, isDraftedForYou } from "@/components/report/PlanSectionGrid"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { usePMCycleSections } from "@/hooks/useReportBuilder"
@@ -28,8 +28,9 @@ import type { CycleReportSection, DeliveryMode, FeederMapEntry, WritingStyle } f
 /* Batch delivery, Batch 2, 3 … N (spark_internal only). Step 1 is the Plan
    page's section grid with every plan section (user decision 2026-12-09): the PM
    ticks the Batch N pill on new sections, and "Update in Batch N" on sections
-   written in earlier batches (new departments' data, and the client's changes
-   when they commented on it). Earlier batches' sections and departments can't
+   written in earlier batches (new departments' data; a section the client
+   commented on moves in, and the PM makes their changes by hand in the Builder).
+   Earlier batches' sections and departments can't
    be removed; new sections can be added.
    Step 2: what is written from what, the concept message rule, then the AI
    writes the new ones and merges the new data into the updated ones.
@@ -96,11 +97,17 @@ function isWritten(s: CycleReportSection): boolean {
 
 type BatchKind = "new" | "earlier"
 
+/** An earlier batch's section this batch can update. */
+function canBeUpdated(s: CycleReportSection, commented: Set<string>): boolean {
+  return s.mode === "generate" || isDraftedForYou(s) || commented.has(s.section_code)
+}
+
 /**
  * How this batch can take each section: "new" (not written yet, written from
- * its departments) or "earlier" (written in an earlier batch, updated). A
- * section the client commented on can be updated even if it takes no
- * department data (a statement): the AI, or the PM, makes their changes.
+ * its departments) or "earlier" (written in an earlier batch, updated with
+ * new departments' data; the client's changes are made by hand). Any AI-written section can
+ * be updated, Theme Rationale too, and so can the Chairman's Statement, the
+ * CEO's Review and About the Company (user decision 2026-12-09).
  */
 function batchKinds(
   sections: CycleReportSection[],
@@ -113,7 +120,7 @@ function batchKinds(
     const inEarlierBatch = !!s.batch_no && s.batch_no < batchNo
     if (!isWritten(s) && takesDepartmentData(s) && inNoOtherBatch) {
       kinds[s.section_code] = "new"
-    } else if (isWritten(s) && inEarlierBatch && (takesDepartmentData(s) || commented.has(s.section_code))) {
+    } else if (isWritten(s) && inEarlierBatch && canBeUpdated(s, commented)) {
       kinds[s.section_code] = "earlier"
     }
   }
@@ -199,8 +206,9 @@ function BatchSteps({
   const shown = [...sections]
     .filter((s) => !isReportGeneratedSection(s))
     .sort((a, b) => a.display_order - b.display_order)
-  // Decision 10 (2026-12-09): a section the client commented on is updated like
-  // any earlier one; the server adds their comments. They are read in the Builder.
+  // Decision 10 (2026-12-09): a section the client commented on can move into
+  // this batch with no department; the PM makes their changes by hand in the
+  // Builder (the AI never applies them). The comments are read there.
   const commented = new Set(overview.client_changes.map((c) => c.section_code))
   const kinds = batchKinds(shown, batchNo, commented)
   const departments: FeederDepartment[] = overview.departments.map((d) => ({
@@ -384,8 +392,9 @@ function BatchSteps({
               <p className="mt-0.5 text-sm text-slate-500">
                 Click the Batch {batchNo} pill on the sections to write now, from their approved departments.
                 On a section from an earlier batch, &quot;Update in Batch {batchNo}&quot; adds the departments you
-                pick (and the client&apos;s changes, if they commented on it). Earlier batches&apos; sections and
-                departments can&apos;t be removed.
+                pick. A section the client commented on needs no department: it moves into Batch {batchNo} and you
+                make their changes in the Report Builder. Earlier batches&apos; sections and departments can&apos;t be
+                removed.
               </p>
             </div>
             <div className="shrink-0 text-sm tabular-nums text-slate-400">
@@ -565,7 +574,7 @@ function BatchSummaryCard({
       {pickedFixes.length > 0 && (
         <>
           <p className="mt-5 text-xs font-medium uppercase tracking-wider text-slate-500">
-            Fixed with the client&apos;s changes
+            Client asked for changes (you make them in the Report Builder)
           </p>
           <SummaryList sections={pickedFixes} detail={names} isRtl={isRtl} />
         </>

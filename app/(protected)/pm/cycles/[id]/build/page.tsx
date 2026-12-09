@@ -76,7 +76,7 @@ function batchLockNote(
   }
   // The client may comment on it in its own batch's review or a later one's.
   if (clientCommented) {
-    return "The client asked for changes here. They're made in the next batch: pick this section on that batch's screen."
+    return "The client asked for changes here. Put it in the next batch, then make the changes yourself in the Report Builder."
   }
   if (status === "changes_requested") {
     return `The client approved this section in Batch ${batchNo} (they asked for changes elsewhere), so it's read-only.`
