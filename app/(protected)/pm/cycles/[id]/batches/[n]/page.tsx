@@ -46,6 +46,8 @@ interface CycleForBatch {
 interface BatchDraft {
   newTicked: string[]
   updateTicked: string[]
+  /** Sections the client asked to change, picked to be fixed in this batch. */
+  fixTicked?: string[]
   links: Record<string, string[]>
   styles: Record<string, WritingStyle>
 }
@@ -99,10 +101,19 @@ function newCandidates(sections: CycleReportSection[], batchNo: number): CycleRe
   )
 }
 
-/** Sections written in an earlier batch that this batch can update. */
-function updateCandidates(sections: CycleReportSection[], batchNo: number): CycleReportSection[] {
+/** Sections written in an earlier batch that this batch can update (not the ones the client commented on). */
+function updateCandidates(
+  sections: CycleReportSection[],
+  batchNo: number,
+  commented: Set<string>,
+): CycleReportSection[] {
   return sections.filter(
-    (s) => takesDepartmentData(s) && isWritten(s) && !!s.batch_no && s.batch_no < batchNo,
+    (s) =>
+      takesDepartmentData(s) &&
+      isWritten(s) &&
+      !!s.batch_no &&
+      s.batch_no < batchNo &&
+      !commented.has(s.section_code),
   )
 }
 
@@ -186,7 +197,10 @@ function BatchSteps({
     .filter((s) => !isReportGeneratedSection(s))
     .sort((a, b) => a.display_order - b.display_order)
   const newOnes = newCandidates(shown, batchNo)
-  const updates = updateCandidates(shown, batchNo)
+  const commentsByCode = new Map(overview.client_changes.map((c) => [c.section_code, c]))
+  const updates = updateCandidates(shown, batchNo, new Set(commentsByCode.keys()))
+  // Decision 10 (2026-12-09): the client's changes are made in the next batch.
+  const fixes = shown.filter((s) => commentsByCode.has(s.section_code))
   const departments: FeederDepartment[] = overview.departments.map((d) => ({
     department_code: d.code,
     department_name: d.name,
@@ -209,7 +223,8 @@ function BatchSteps({
     setDraft({
       newTicked: newOnes.filter((s) => s.batch_no === batchNo).map((s) => s.section_code),
       updateTicked: [],
-      links: startingLinks(newOnes, updates, linksQuery.data.links, batchNo),
+      fixTicked: [],
+      links: startingLinks(newOnes, [...updates, ...fixes], linksQuery.data.links, batchNo),
       styles: {},
     })
   }
@@ -229,7 +244,7 @@ function BatchSteps({
       return (
         <div className="mx-auto mt-16 max-w-md space-y-3 text-center">
           <p className="text-sm text-slate-600">
-            {(linksQuery.error as ApiError)?.message || "The AI couldn't suggest the department links."}
+            {linksQuery.error?.message || "The AI couldn't suggest the department links."}
           </p>
           <Button variant="outline" onClick={() => linksQuery.refetch()}>
             Try again
@@ -245,8 +260,12 @@ function BatchSteps({
     draft.styles[s.section_code] ?? s.writing_style ?? null
   const pickedNew = newOnes.filter((s) => draft.newTicked.includes(s.section_code))
   const pickedUpdates = updates.filter((s) => draft.updateTicked.includes(s.section_code))
+  const fixTicked = draft.fixTicked ?? []
+  const pickedFixes = fixes.filter((s) => fixTicked.includes(s.section_code))
   const problems: string[] = []
-  if (pickedNew.length + pickedUpdates.length === 0) problems.push(`Put at least one section in Batch ${batchNo} to continue.`)
+  if (pickedNew.length + pickedUpdates.length + pickedFixes.length === 0) {
+    problems.push(`Put at least one section in Batch ${batchNo} to continue.`)
+  }
   if (pickedNew.some((s) => !styleOf(s))) problems.push("Choose a writing style for every new section.")
   if ([...pickedNew, ...pickedUpdates].some((s) => linksOf(s.section_code).length === 0)) {
     problems.push("Every picked section needs at least one department.")
@@ -254,8 +273,8 @@ function BatchSteps({
   const canContinue = problems.length === 0
   const mustAgree = !overview.client_chose_messages
 
-  const toggle = (list: "newTicked" | "updateTicked", code: string) => {
-    const current = draft[list]
+  const toggle = (list: "newTicked" | "updateTicked" | "fixTicked", code: string) => {
+    const current = draft[list] ?? []
     const next = current.includes(code) ? current.filter((c) => c !== code) : [...current, code]
     setDraft({ ...draft, [list]: next })
   }
@@ -266,7 +285,9 @@ function BatchSteps({
 
   const writeBatch = async () => {
     if (progress) return
-    const total = pickedNew.length + pickedUpdates.length
+    // Fixes go through the same update call: the server adds the client's comments.
+    const moved = [...pickedUpdates, ...pickedFixes]
+    const total = pickedNew.length + moved.length
     setProgress({ done: 0, total, saved: false })
     onWritingChange(true)
     try {
@@ -297,7 +318,7 @@ function BatchSteps({
       await pmApi.generateSection(cycleId, s.section_code)
       onWritten()
     })
-    const failedUpdates = await withOneRetry(pickedUpdates, async (s) => {
+    const failedUpdates = await withOneRetry(moved, async (s) => {
       await pmApi.updateIntoBatch(cycleId, batchNo, s.section_code, linksOf(s.section_code))
       onWritten()
     })
@@ -377,6 +398,43 @@ function BatchSteps({
             </div>
           )}
 
+          {fixes.length > 0 && (
+            <>
+              <div className="pt-2">
+                <h2 className="text-lg font-bold text-slate-900">Client asked for changes</h2>
+                <p className="mt-0.5 text-sm text-slate-500">
+                  Pick one to fix it in Batch {batchNo}: the AI makes the client&apos;s changes (and adds any
+                  department you pick). Sections the client didn&apos;t comment on were approved.
+                </p>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                {fixes.map((s, i) => (
+                  <BatchTile
+                    key={s.section_code}
+                    index={i}
+                    section={s}
+                    batchNo={batchNo}
+                    picked={fixTicked.includes(s.section_code)}
+                    onToggle={() => toggle("fixTicked", s.section_code)}
+                    offLabel="Not fixed yet"
+                    onLabel={`Fix in Batch ${batchNo}`}
+                    links={linksOf(s.section_code)}
+                    onLinksChange={setLinks}
+                    departments={
+                      takesDepartmentData(s)
+                        ? departments.filter((d) => !(s.feeders ?? []).includes(d.department_code))
+                        : []
+                    }
+                    deptName={deptName}
+                    isRtl={isRtl}
+                    note={`Batch ${s.batch_no} · ${s.mode === "manual" ? "you make these changes in the Report Builder" : "the AI makes these changes"}`}
+                    comments={commentsByCode.get(s.section_code)?.comments}
+                    departmentsOptional
+                  />
+                ))}
+              </div>
+            </>
+          )}
           <div className="pt-2">
             <h2 className="text-lg font-bold text-slate-900">Written in earlier batches</h2>
             <p className="mt-0.5 text-sm text-slate-500">
@@ -427,6 +485,7 @@ function BatchSteps({
             batchNo={batchNo}
             pickedNew={pickedNew}
             pickedUpdates={pickedUpdates}
+            pickedFixes={pickedFixes}
             linksOf={linksOf}
             deptName={deptName}
             clientChose={overview.client_chose_messages}
@@ -516,6 +575,8 @@ function BatchTile({
   isRtl,
   style,
   note,
+  comments,
+  departmentsOptional = false,
 }: {
   index: number
   section: CycleReportSection
@@ -531,9 +592,13 @@ function BatchTile({
   isRtl: boolean
   style?: React.ReactNode
   note?: string
+  /** The client's comments, for a section they asked to change. */
+  comments?: string[]
+  /** A client fix needs no department. */
+  departmentsOptional?: boolean
 }) {
   const layer = SECTION_LAYERS[section.layer]
-  const needsDepartment = picked && links.length === 0
+  const needsDepartment = picked && links.length === 0 && !departmentsOptional
   return (
     <div
       className={cn(
@@ -548,6 +613,13 @@ function BatchTile({
         <div className="min-w-0 flex-1 space-y-2.5">
           <h3 className="text-start text-sm font-semibold leading-snug text-slate-900">{section.title}</h3>
           {note && <p className="text-xs text-slate-500">{note}</p>}
+          {comments && comments.length > 0 && (
+            <ul className="space-y-1 rounded-xl bg-red-50 p-3 text-xs text-red-900">
+              {comments.map((comment, i) => (
+                <li key={i}>“{comment}”</li>
+              ))}
+            </ul>
+          )}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", layer?.color)}>
               {layer?.label ?? section.layer}
@@ -574,6 +646,7 @@ function BatchTile({
                 {deptName.get(code) ?? code}
               </span>
             ))}
+            {(departments.length > 0 || !departmentsOptional) && (
             <FeederPicker
               sectionCode={section.section_code}
               departments={departments}
@@ -589,10 +662,11 @@ function BatchTile({
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
                 )}
               >
-                {links.length === 0 ? "Add a department" : "Change"}
+                {links.length > 0 ? "Change" : departmentsOptional ? "Add a department (optional)" : "Add a department"}
                 <ChevronDown className="h-3 w-3 opacity-60" />
               </button>
             </FeederPicker>
+            )}
           </div>
         </div>
       </div>
@@ -605,6 +679,7 @@ function BatchSummaryCard({
   batchNo,
   pickedNew,
   pickedUpdates,
+  pickedFixes,
   linksOf,
   deptName,
   clientChose,
@@ -614,6 +689,7 @@ function BatchSummaryCard({
   batchNo: number
   pickedNew: CycleReportSection[]
   pickedUpdates: CycleReportSection[]
+  pickedFixes: CycleReportSection[]
   linksOf: (code: string) => string[]
   deptName: Map<string, string>
   clientChose: boolean
@@ -626,7 +702,7 @@ function BatchSummaryCard({
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-slate-900">What Batch {batchNo} will write</h2>
         <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-          {pickedNew.length + pickedUpdates.length} sections
+          {pickedNew.length + pickedUpdates.length + pickedFixes.length} sections
         </span>
       </div>
 
@@ -651,6 +727,14 @@ function BatchSummaryCard({
             Updated with new department data (their text is kept)
           </p>
           <SummaryList sections={pickedUpdates} detail={names} isRtl={isRtl} />
+        </>
+      )}
+      {pickedFixes.length > 0 && (
+        <>
+          <p className="mt-5 text-xs font-medium uppercase tracking-wider text-slate-500">
+            Fixed with the client&apos;s changes
+          </p>
+          <SummaryList sections={pickedFixes} detail={names} isRtl={isRtl} />
         </>
       )}
     </div>

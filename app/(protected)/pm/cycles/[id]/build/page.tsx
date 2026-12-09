@@ -59,9 +59,23 @@ export default function ReportBuilderPage({
   )
 }
 
-/** Why a batch's sections are read-only, from its client link's status, or null. */
-function batchLockNote(batchNo: number | null | undefined, status: string | null | undefined): string | null {
+/**
+ * Why a batch section is read-only, from its batch's client status, or null.
+ * After Request changes the whole batch is read-only (user decision
+ * 2026-12-09): commented sections are fixed in the next batch, the rest count
+ * as approved.
+ */
+function batchLockNote(
+  batchNo: number | null | undefined,
+  status: string | null | undefined,
+  clientCommented: boolean,
+): string | null {
   if (!batchNo) return null
+  if (status === "changes_requested") {
+    return clientCommented
+      ? "The client asked for changes here. They're made in the next batch: pick this section on that batch's screen."
+      : `The client approved this section in Batch ${batchNo} (they asked for changes elsewhere), so it's read-only.`
+  }
   if (status === "pending") {
     return `Batch ${batchNo} is with the client, so its sections can't change until they answer.`
   }
@@ -232,7 +246,12 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   const selected =
     sections.find((s) => s.section_code === effectiveCode) ?? null
   const selectedBatch = batchesQuery.data?.batches.find((b) => b.batch_no === selected?.batch_no)
-  const batchNote = batchMode ? batchLockNote(selected?.batch_no, selectedBatch?.share_status) : null
+  const clientCommented = !!batchesQuery.data?.client_changes.some(
+    (c) => c.section_code === selected?.section_code,
+  )
+  const batchNote = batchMode
+    ? batchLockNote(selected?.batch_no, selectedBatch?.share_status, clientCommented)
+    : null
   const reportLocked = lockedForAll || !!batchNote
   // The Executive Summary has no section row — the rail selects it by its
   // synthetic code and the right pane swaps in its own read-only panel.

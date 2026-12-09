@@ -658,6 +658,8 @@ export interface BatchesOverview {
   departments_total: number
   /** The client signed off the areas of focus, so their chosen messages are used. */
   client_chose_messages: boolean
+  /** Sections the client asked to change, waiting for the next batch. */
+  client_changes: { batch_no: number; section_code: string; comments: string[] }[]
 }
 
 export interface BatchLinks {
