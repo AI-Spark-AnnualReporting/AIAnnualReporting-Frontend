@@ -2,6 +2,7 @@
 
 import { use, useRef, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { ReportBatchesCard } from "@/components/report/ReportBatchesCard"
 import {
   usePMCycleDashboard, useSendReminder, useGenerateReport,
   useSubmitKickoff, useUploadKickoffDoc, useCreateEscalation,
@@ -261,6 +262,17 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   // client's brief is approved — resume there. Everyone else (or a brief not
   // yet approved) resumes on the brief step.
   const briefApproved = user?.role === "spark_internal" && shares?.brief?.status === "approved"
+  // Batch delivery (spark_internal only): how this report is being built.
+  // Null = not chosen yet, which is today's flow.
+  const isSparkUser = user?.role === "spark_internal"
+  const deliveryMode = readiness?.delivery_mode ?? null
+  const sparkBatches = isSparkUser && deliveryMode === "batches"
+  // Kickoff done but Spark hasn't chosen yet: offer the choice next to today's
+  // button (no choice = today's flow). Not once the plan is locked or a report
+  // exists; it is too late to build in batches then.
+  const offerModeChoice =
+    isSparkUser && questionsGenerated && !!readiness && deliveryMode === null &&
+    !readiness.plan_locked && !readiness.report_assembled
   const resumeKickoffHref = briefApproved
     ? `/pm/cycles/${id}/kickoff/concept`
     : `/pm/cycles/${id}/kickoff/review`
@@ -954,6 +966,12 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               )}
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          {offerModeChoice && (
+            <Link href={`/pm/cycles/${id}/kickoff/done`}>
+              <Button variant="outline">Choose how to build this report</Button>
+            </Link>
+          )}
           {(() => {
             // Where the button goes is decided by the server's facts. Not known
             // yet, or the read failed: say so instead of guessing a screen
@@ -973,6 +991,11 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 </Button>
               )
             }
+            // Batch delivery, Spark only: every batch is reached from the Report
+            // batches card below. Analysing the drafts waits for the end of
+            // batch mode (Stage 3).
+            if (sparkBatches) return null
+
             const destination = pickReportBuilderDestination(id, readiness)
 
             // A report is assembled: the final screen, whatever else is true.
@@ -1103,8 +1126,10 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               </Button>
             )
           })()}
+          </div>
         </div>
         {readiness?.sections_resolved &&
+          !sparkBatches &&
           (readiness.departments_total ?? 0) > 0 &&
           readiness.departments_approved < readiness.departments_total && (
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-700">
@@ -1119,6 +1144,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
         {/* The analysis is started from the button above; its findings live on
             their own page, which is also the only way into the builder. */}
       </div>
+
+      {sparkBatches && <ReportBatchesCard cycleId={id} />}
 
       {/* ── Kickoff never finished ──
            The brief is saved but POST /pm/kickoff never completed, so no

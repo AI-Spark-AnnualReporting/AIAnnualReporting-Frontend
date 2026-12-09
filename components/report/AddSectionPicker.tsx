@@ -24,9 +24,15 @@ import type { FeederDepartment } from "./FeederPicker"
 interface AddSectionPickerProps {
   cycleId: string
   departments: FeederDepartment[]
+  /** Batch 1 screen: the "Create your own section" dialog asks for no departments. */
+  batchOneScreen?: boolean
 }
 
-export function AddSectionPicker({ cycleId, departments }: AddSectionPickerProps) {
+export function AddSectionPicker({
+  cycleId,
+  departments,
+  batchOneScreen = false,
+}: AddSectionPickerProps) {
   const available = useAvailableOptional(cycleId)
   const add = useAddOptional(cycleId)
   const [open, setOpen] = useState(false)
@@ -160,6 +166,7 @@ export function AddSectionPicker({ cycleId, departments }: AddSectionPickerProps
         departments={departments}
         open={customOpen}
         onOpenChange={setCustomOpen}
+        batchOneScreen={batchOneScreen}
       />
     </section>
   )

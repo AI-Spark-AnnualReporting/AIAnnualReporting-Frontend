@@ -226,11 +226,14 @@ function AssembledView({
   section,
   isRtl,
   withClient = false,
+  lockedNote,
 }: {
   section: CycleReportSection
   isRtl?: boolean
   /** Read-only because the client has the review link, not because it is signed off. */
   withClient?: boolean
+  /** Says why instead, e.g. Batch 1 is with the client (batch delivery). */
+  lockedNote?: string
 }) {
   const content = section.content ?? ""
   const attachment = section.attachment
@@ -243,7 +246,9 @@ function AssembledView({
           <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
             <FileCheck className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
-              {withClient
+              {lockedNote
+                ? lockedNote
+                : withClient
                 ? "The report was sent to the client, so the Builder is closed. Make changes with Edit report on the report page."
                 : "This report is approved and locked — it can no longer be edited."}
             </span>
@@ -287,6 +292,8 @@ export function SectionDetail({
   hasFindings = false,
   contentLanguage = "english",
   isRtl = false,
+  lockedNote,
+  batchMode = false,
 }: {
   section: CycleReportSection | null
   cycleId: string
@@ -304,6 +311,10 @@ export function SectionDetail({
   hasFindings?: boolean
   contentLanguage?: ContentLanguage
   isRtl?: boolean
+  /** Why it is read-only, when the default wording doesn't fit (Batch 1). */
+  lockedNote?: string
+  /** The cycle is built in batches (no Builder "Draft it for me"). */
+  batchMode?: boolean
 }) {
   if (!section) {
     return (
@@ -319,7 +330,9 @@ export function SectionDetail({
 
   // Approved and locked → everything is read-only.
   if (reportLocked) {
-    return <AssembledView section={section} isRtl={isRtl} withClient={withClient} />
+    return (
+      <AssembledView section={section} isRtl={isRtl} withClient={withClient} lockedNote={lockedNote} />
+    )
   }
 
   // Assembling is not approving: the report is still a draft and the backend
@@ -338,6 +351,7 @@ export function SectionDetail({
       hasFindings={hasFindings}
       contentLanguage={contentLanguage}
       isRtl={isRtl}
+      batchMode={batchMode}
     />
   )
   if (!stale) return panel
@@ -378,12 +392,14 @@ function SectionPanel({
   hasFindings,
   contentLanguage,
   isRtl,
+  batchMode = false,
 }: {
   section: CycleReportSection
   cycleId: string
   hasFindings: boolean
   contentLanguage: ContentLanguage
   isRtl?: boolean
+  batchMode?: boolean
 }) {
   // Extract-mode takes its content from a person: upload a document (the
   // backend extracts its text) OR type it — either alone is enough to lock.
@@ -392,7 +408,7 @@ function SectionPanel({
   // the editor is always mounted, so without a remount an unsaved draft would
   // bleed into the next section.
   if (section.mode === "extract") {
-    return <ContentSection key={section.section_code} section={section} cycleId={cycleId} contentLanguage={contentLanguage} isRtl={isRtl} />
+    return <ContentSection key={section.section_code} section={section} cycleId={cycleId} contentLanguage={contentLanguage} isRtl={isRtl} batchMode={batchMode} />
   }
 
   // Analyze-mode: structured Markdown findings from the analyze agent. No
@@ -420,7 +436,7 @@ function SectionPanel({
       // resets) when switching sections — without it, an unsaved section's
       // seeded draft would bleed into the next unsaved section (both have empty
       // server content, so the in-place reset can't tell them apart).
-      return <ContentSection key={section.section_code} section={section} cycleId={cycleId} contentLanguage={contentLanguage} isRtl={isRtl} />
+      return <ContentSection key={section.section_code} section={section} cycleId={cycleId} contentLanguage={contentLanguage} isRtl={isRtl} batchMode={batchMode} />
     }
     return <AttachSection section={section} cycleId={cycleId} isRtl={isRtl} />
   }

@@ -5,8 +5,9 @@ import { reportReviewApi } from "@/lib/api/reportReview"
 
 type MutationError = { message?: string }
 
-/** One cache entry per report: the English report and its Arabic translation. */
-function reviewKey(cycleId: string, arabic: boolean) {
+/** One cache entry per report: the English report, its Arabic translation, and Batch 1. */
+function reviewKey(cycleId: string, arabic: boolean, batch = false) {
+  if (batch) return [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch_1"]
   return [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), arabic ? "arabic" : "english"]
 }
 
@@ -14,10 +15,10 @@ function reviewKey(cycleId: string, arabic: boolean) {
  *
  *  Re-read on focus and every minute: the client answers from their own
  *  browser, so nothing else would tell this page the report came back. */
-export function useReportReview(cycleId: string, enabled = true, arabic = false) {
+export function useReportReview(cycleId: string, enabled = true, arabic = false, batch = false) {
   return useQuery({
-    queryKey: reviewKey(cycleId, arabic),
-    queryFn: () => reportReviewApi.state(cycleId, arabic),
+    queryKey: reviewKey(cycleId, arabic, batch),
+    queryFn: () => reportReviewApi.state(cycleId, arabic, batch),
     enabled: enabled && !!cycleId,
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -37,11 +38,16 @@ function useRefreshReview(cycleId: string) {
   }
 }
 
-export function useShareReportWithClient(cycleId: string, arabic = false) {
+/** Batch 1's toast and error wording (batch delivery). */
+function sharedWhat(batch: boolean): string {
+  return batch ? "Batch 1" : "the report"
+}
+
+export function useShareReportWithClient(cycleId: string, arabic = false, batch = false) {
   const refresh = useRefreshReview(cycleId)
   return useMutation({
     mutationFn: (body: { email: string; message?: string }) =>
-      reportReviewApi.share(cycleId, body, arabic),
+      reportReviewApi.share(cycleId, body, arabic, batch),
     onSuccess: (result) => {
       refresh()
       // A failed email still makes the link; the warning tells Spark to copy it.
@@ -52,14 +58,14 @@ export function useShareReportWithClient(cycleId: string, arabic = false) {
       }
     },
     onError: (err: MutationError) =>
-      toast.error(err?.message || "Couldn't share the report with the client."),
+      toast.error(err?.message || `Couldn't share ${sharedWhat(batch)} with the client.`),
   })
 }
 
-export function useResendReportLink(cycleId: string, arabic = false) {
+export function useResendReportLink(cycleId: string, arabic = false, batch = false) {
   const refresh = useRefreshReview(cycleId)
   return useMutation({
-    mutationFn: () => reportReviewApi.resend(cycleId, arabic),
+    mutationFn: () => reportReviewApi.resend(cycleId, arabic, batch),
     onSuccess: (result) => {
       refresh()
       toast.success(result.message)

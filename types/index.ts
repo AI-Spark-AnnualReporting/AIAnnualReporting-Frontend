@@ -117,7 +117,12 @@ export interface Cycle {
   has_subsidiaries: boolean
   has_sukuk: boolean
   content_language: ContentLanguage
+  // Batch delivery (Spark only). Null/missing = not chosen yet = today's flow.
+  delivery_mode?: DeliveryMode | null
 }
+
+/** How Spark builds the report: all at once (today's flow) or in batches. */
+export type DeliveryMode = "all_at_once" | "batches"
 
 // Source document attached to an attach-mode section.
 export interface AttachmentInfo {
@@ -161,6 +166,11 @@ export interface CycleReportSection {
   // chosen yet; the card says "Choose writing style" and the AI writes it as
   // paragraphs, which is how every section was written before the choice.
   writing_style?: WritingStyle | null
+  // Batch delivery: 1 = Batch 1 (written from the brief and concept messages),
+  // 2+ = written from departments. Null/missing = not in a batch.
+  batch_no?: number | null
+  // Codes of the departments the section is written from.
+  feeders?: string[]
 }
 
 /** Paragraphs (the default), bullet points, or the AI chooses. */
@@ -341,6 +351,8 @@ export interface BuildReadiness {
   findings_locked?: boolean
   report_assembled?: boolean
   report_approved?: boolean
+  // Batch delivery: "batches" opens the builder once Batch 1 has sections.
+  delivery_mode?: DeliveryMode | null
 }
 
 export interface BriefQuality {

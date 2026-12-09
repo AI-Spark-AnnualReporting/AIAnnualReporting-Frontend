@@ -173,6 +173,8 @@ interface SectionListProps {
   onViewAll?: () => void
   /** Open validation findings per section code, shown as a count on the row. */
   findingCounts?: Record<string, number>
+  /** Batch delivery: each row shows its batch ("Batch 2") instead of its mode. */
+  showBatch?: boolean
 }
 
 // Left-zone navigation list for the Report Builder. Sections in display order,
@@ -185,6 +187,7 @@ export function SectionList({
   showExecutiveSummary = false,
   onViewAll,
   findingCounts = {},
+  showBatch = false,
 }: SectionListProps) {
   const ordered = [...sections].sort((a, b) => a.display_order - b.display_order)
 
@@ -258,8 +261,12 @@ export function SectionList({
               title={section.title}
               active={section.section_code === selectedCode}
               status={<StatusIcon section={section} />}
-              modeLabel={mode?.label ?? section.mode}
-              modeColor={mode?.color ?? "bg-slate-100 text-slate-600"}
+              modeLabel={showBatch && section.batch_no ? `Batch ${section.batch_no}` : (mode?.label ?? section.mode)}
+              modeColor={
+                showBatch && section.batch_no
+                  ? "bg-indigo-50 text-indigo-700"
+                  : (mode?.color ?? "bg-slate-100 text-slate-600")
+              }
               onClick={() => onSelect(section.section_code)}
               isRtl={isRtl}
               findings={findingCounts[section.section_code]}

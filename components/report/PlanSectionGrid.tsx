@@ -46,6 +46,7 @@ import {
   type PendingSources,
 } from "@/lib/pendingSectionSources"
 import { FeederPicker, type FeederDepartment } from "./FeederPicker"
+import { isAssistedStatement } from "./StatementSourcePicker"
 
 interface PlanSectionGridProps {
   cycleId: string
@@ -59,6 +60,33 @@ interface PlanSectionGridProps {
   readOnly?: boolean
   /** Arabic cycles render section titles right-to-left. */
   isRtl?: boolean
+  /** Batch 1 screen only (batch delivery): which sections are in Batch 1. */
+  batchOne?: BatchOneChoice
+}
+
+/**
+ * On the Batch 1 screen the tiles also carry a Batch 1 pill. Departments are
+ * not linked yet there: sources are picked on the Plan page later (building
+ * the plan sets them), so the source area and mode are shown, not edited.
+ */
+export interface BatchOneChoice {
+  codes: string[]
+  onToggle: (sectionCode: string) => void
+}
+
+/**
+ * The sections "Draft it for me" offers in Batch 1: the Chairman's Statement,
+ * the CEO's Review and About the Company (manual sections the AI drafts on request).
+ */
+export function isDraftedForYou(section: CycleReportSection): boolean {
+  if (section.mode !== "manual") return false
+  return isAssistedStatement(section.section_code) || section.section_code === "about_company"
+}
+
+/** AI-written sections the AI may write, and the "Draft it for me" ones, can be in Batch 1. */
+export function canBeInBatchOne(section: CycleReportSection): boolean {
+  if (isDraftedForYou(section)) return true
+  return section.mode === "generate" && section.ai_allowed
 }
 
 export function PlanSectionGrid({
@@ -70,6 +98,7 @@ export function PlanSectionGrid({
   pending = {},
   readOnly,
   isRtl,
+  batchOne,
 }: PlanSectionGridProps) {
   const reorder = useReorderSections(cycleId)
   const sensors = useSensors(
@@ -133,6 +162,7 @@ export function PlanSectionGrid({
                 pendingStyle={pending[s.section_code]?.writing_style}
                 readOnly={readOnly}
                 isRtl={isRtl}
+                batchOne={batchOne}
               />
             )
           })}
@@ -157,6 +187,7 @@ function SectionTile({
   pendingStyle,
   readOnly,
   isRtl,
+  batchOne,
 }: {
   index: number
   cycleId: string
@@ -172,6 +203,7 @@ function SectionTile({
   pendingStyle?: WritingStyle
   readOnly?: boolean
   isRtl?: boolean
+  batchOne?: BatchOneChoice
 }) {
   const {
     attributes,
@@ -196,7 +228,12 @@ function SectionTile({
   const effectiveMode = isExtract ? "extract" : isAnalyze ? "analyze" : chosenMode
   const layer = SECTION_LAYERS[section.layer]
   // Generate and analyze sections both require department feeders as their source.
+  const onBatchScreen = !!batchOne
+  const inBatchOne = !!batchOne?.codes.includes(section.section_code)
+  // On the Batch 1 screen these show "Draft it for me" instead of their mode.
+  const statementOnBatchScreen = onBatchScreen && isDraftedForYou(section)
   const needsSource =
+    !onBatchScreen &&
     !isExtract &&
     !isThemeSection(section.section_code) &&
     (isAnalyze || chosenMode === "generate") &&
@@ -204,10 +241,15 @@ function SectionTile({
     feederCodes.length === 0
   // A section whose mode nobody has chosen yet gets the same amber treatment: it is
   // the other thing that blocks Continue, so it should look the same.
-  const needsMode = !section.mode_confirmed && !pendingMode
+  const needsMode = !onBatchScreen && !section.mode_confirmed && !pendingMode
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
-  const needsStyle = !readOnly && showsStyle && !(pendingStyle ?? section.writing_style)
+  // On the Batch 1 screen only the Batch 1 sections need one now.
+  const needsStyle =
+    !readOnly &&
+    showsStyle &&
+    (!onBatchScreen || inBatchOne) &&
+    !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
   // seconds), so it doesn't look like the click did nothing. The rest of the
   // page stays usable.
@@ -261,13 +303,15 @@ function SectionTile({
             >
               {layer?.label ?? section.layer}
             </span>
-            <ModePicker
-              section={section}
-              effectiveMode={effectiveMode}
-              pendingMode={pendingMode}
-              onPendingChange={onPendingChange}
-              readOnly={readOnly}
-            />
+            {!statementOnBatchScreen && (
+              <ModePicker
+                section={section}
+                effectiveMode={effectiveMode}
+                pendingMode={pendingMode}
+                onPendingChange={onPendingChange}
+                readOnly={readOnly || onBatchScreen}
+              />
+            )}
             {showsStyle && (
               <StylePicker
                 section={section}
@@ -276,7 +320,23 @@ function SectionTile({
                 readOnly={readOnly}
               />
             )}
+            {batchOne && canBeInBatchOne(section) && (
+              <BatchOnePill
+                inBatchOne={inBatchOne}
+                offLabel={statementOnBatchScreen ? "Draft it for me" : "Not in Batch 1"}
+                onToggle={() => batchOne.onToggle(section.section_code)}
+              />
+            )}
           </div>
+          {onBatchScreen ? (
+            inBatchOne && (
+              <p className="text-xs italic text-slate-500">
+                {statementOnBatchScreen
+                  ? "Drafted by the AI from the company description, the strategic brief and the concept messages, in the company's tone."
+                  : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
+              </p>
+            )
+          ) : (
           <FeederArea
             section={section}
             mode={chosenMode}
@@ -289,6 +349,7 @@ function SectionTile({
             onPendingChange={onPendingChange}
             readOnly={readOnly}
           />
+          )}
         </div>
 
         {!readOnly && <RemoveSection cycleId={cycleId} section={section} />}
@@ -305,6 +366,34 @@ function SectionTile({
 // 'analyze', 'auto' and 'attach' are not offered. Analyze is reached from the source
 // dropdown below (it is a department-feeder configuration, not a source choice), and the
 // other two are set by the system. Those render as a plain badge, as before.
+/** "Batch 1" or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
+function BatchOnePill({
+  inBatchOne,
+  offLabel,
+  onToggle,
+}: {
+  inBatchOne: boolean
+  offLabel: string
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={inBatchOne}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+        inBatchOne
+          ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+          : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50",
+      )}
+    >
+      {inBatchOne && <Check className="h-3 w-3" />}
+      {inBatchOne ? "Batch 1" : offLabel}
+    </button>
+  )
+}
+
 function ModePicker({
   section,
   effectiveMode,
@@ -400,7 +489,7 @@ function ModePicker({
   )
 }
 
-const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
+export const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
   { value: "paragraphs", label: "Paragraphs", hint: "Flowing narrative text" },
   { value: "bullets", label: "Bullet points", hint: "Short points under each subheading" },
   { value: "ai", label: "Let AI decide", hint: "Paragraphs, bullets or a mix — whatever suits the material" },
@@ -411,7 +500,7 @@ const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
 // ("Choose writing style") and the plan can't advance — the same treatment as
 // an unchosen mode. A locked plan from before the rule shows an unpicked
 // section as "Paragraphs", since that is what the AI used.
-function StylePicker({
+export function StylePicker({
   section,
   pendingStyle,
   onPendingChange,

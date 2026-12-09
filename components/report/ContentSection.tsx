@@ -84,11 +84,14 @@ export function ContentSection({
   cycleId,
   contentLanguage = "english",
   isRtl = false,
+  batchMode = false,
 }: {
   section: CycleReportSection
   cycleId: string
   contentLanguage?: ContentLanguage
   isRtl?: boolean
+  /** Built in batches: the statement was drafted on the Batch 1 screen. */
+  batchMode?: boolean
 }) {
   const sectionCode = section.section_code
   const attachment = section.attachment
@@ -99,7 +102,16 @@ export function ContentSection({
   // The chairman's statement and the CEO's review. Same `manual` mode and same
   // panel as the other five, but they are the only two the app offers to draft,
   // so they get a choice of source in front of the empty box.
-  const assisted = isAssistedStatement(sectionCode)
+  // Not in a batch-mode cycle: the Batch 1 screen drafts them, and the
+  // Builder's draft needs a plan and department answers that don't exist yet
+  // (user decision, 2026-12-09). They are edited or uploaded like the others.
+  const assisted = isAssistedStatement(sectionCode) && !batchMode
+  // The three sections the Batch 1 screen offers "Draft it for me" on: their
+  // text came from the AI there, so "written by you" would be wrong.
+  const draftedInBatchOne =
+    batchMode &&
+    section.batch_no === 1 &&
+    (isAssistedStatement(sectionCode) || sectionCode === "about_company")
 
   // Same editing model as the AI-written sections: the body is read-only
   // Markdown until the pencil swaps a textarea over its source.
@@ -717,7 +729,14 @@ export function ContentSection({
                 </div>
               )}
 
-              {!isExtract && !assisted && (
+              {draftedInBatchOne && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-700">
+                  <Sparkles className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>Drafted by the AI in Batch 1. Edit it, or upload a document to replace it.</span>
+                </div>
+              )}
+
+              {!isExtract && !assisted && !draftedInBatchOne && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
                   <PenLine className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>

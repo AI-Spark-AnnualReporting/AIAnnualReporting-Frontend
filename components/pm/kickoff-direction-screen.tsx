@@ -1047,7 +1047,9 @@ export function KickoffDirectionScreen({
         toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
       }
       setApproveOpen(false)
-      router.push(`/pm/cycles/${id}`)
+      // Spark chooses next how to build the report (all at once or in
+      // batches); every other role goes back to the cycle page as before.
+      router.push(sparkFlow ? `/pm/cycles/${id}/kickoff/done` : `/pm/cycles/${id}`)
     } catch (err) {
       // A timeout aborts here while the backend is very likely still going.
       // Resubmitting would fire a DUPLICATE kickoff, so don't re-enable.

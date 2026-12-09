@@ -3,7 +3,9 @@
 import { Suspense, use, useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { pmApi } from "@/lib/api/pm"
 import { RouteGuard } from "@/components/auth/RouteGuard"
 import {
   useBuildReadiness,
@@ -13,6 +15,8 @@ import {
   useReportApproval,
 } from "@/hooks/useReportBuilder"
 import { useReportReview } from "@/hooks/useReportReview"
+import { useAuth } from "@/contexts/AuthContext"
+import { BatchShareControls } from "@/components/report-review/BatchShareControls"
 import { SectionFindingsBanner } from "@/components/report/SectionFindingsBanner"
 import {
   FixPrefillContext,
@@ -55,6 +59,18 @@ export default function ReportBuilderPage({
   )
 }
 
+/** Why a batch's sections are read-only, from its client link's status, or null. */
+function batchLockNote(batchNo: number | null | undefined, status: string | null | undefined): string | null {
+  if (!batchNo) return null
+  if (status === "pending") {
+    return `Batch ${batchNo} is with the client, so its sections can't change until they answer.`
+  }
+  if (status === "approved") {
+    return `The client approved Batch ${batchNo}, so this section is read-only. Put it in a later batch to update it.`
+  }
+  return null
+}
+
 function BuilderShell({ cycleId }: { cycleId: string }) {
   const router = useRouter()
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -76,8 +92,9 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   // Closed once the report was sent to the client: changes then go through
   // Edit report on the report page, never back through the Builder.
   const sentToClient = !!useReportReview(cycleId).data?.share
-  const reportLocked = signedOff || sentToClient
   const withClient = sentToClient
+  const { user } = useAuth()
+  const isSpark = user?.role === "spark_internal"
 
   // A Fix button on the validation page links here with ?section= (open that
   // section) and, for an AI fix, ?fix= (the refine instruction to start with).
@@ -127,8 +144,22 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   }
 
   const readiness = readinessQuery.data
+  // Batch delivery: the builder holds every section in a batch. There is no
+  // Executive Summary, Review Plan or Assemble until the full report (Stage 3).
+  // Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md
+  const batchMode = readiness?.delivery_mode === "batches"
+  // Batch 1 is sent to the client from here (batch delivery).
+  const batchReview = useReportReview(cycleId, batchMode, false, true).data
+  // Each batch's client status: its sections are read-only while the client
+  // has it, and for good once they approve. The server refuses edits too.
+  const batchesQuery = useQuery({
+    queryKey: ["pm", "batches", cycleId],
+    queryFn: () => pmApi.getBatches(cycleId),
+    enabled: batchMode && isSpark,
+  })
+  const lockedForAll = signedOff || sentToClient
   const sections = (sectionsQuery.data ?? []).filter(
-    (s) => !isReportGeneratedSection(s),
+    (s) => !isReportGeneratedSection(s) && (!batchMode || !!s.batch_no),
   )
 
   // Scroll to the clicked subsection once its section's body has rendered.
@@ -200,6 +231,9 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   const effectiveCode = selectedCode ?? ordered[0]?.section_code ?? null
   const selected =
     sections.find((s) => s.section_code === effectiveCode) ?? null
+  const selectedBatch = batchesQuery.data?.batches.find((b) => b.batch_no === selected?.batch_no)
+  const batchNote = batchMode ? batchLockNote(selected?.batch_no, selectedBatch?.share_status) : null
+  const reportLocked = lockedForAll || !!batchNote
   // The Executive Summary has no section row — the rail selects it by its
   // synthetic code and the right pane swaps in its own read-only panel.
   const execSummarySelected = effectiveCode === EXECUTIVE_SUMMARY_CODE
@@ -224,7 +258,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
     !bannedLeft.some((phrase) => suggestion.toLowerCase().includes(`"${phrase}"`))
 
   return (
-    <div className="flex h-[calc(100vh-8.5rem)] flex-col gap-6">
+    <div className="relative flex h-[calc(100vh-8.5rem)] flex-col gap-6">
       {/* Header */}
       <div className="flex items-center gap-3 shrink-0">
         <button
@@ -240,6 +274,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
             // cycle page: the builder's predecessor is the plan, and landing a
             // step further out than the arrow promises is its own surprise.
             if (window.history.length > 1) router.back()
+            else if (batchMode) router.push(`/pm/cycles/${cycleId}`)
             else router.push(`/pm/cycles/${cycleId}/plan?step=2`)
           }}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
@@ -260,13 +295,20 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           <List className="mr-1.5 h-4 w-4" />
           Outline
         </Button>
-        <Link href={`/pm/cycles/${cycleId}/plan`} className="shrink-0">
-          <Button variant="outline" className="border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
-            <ClipboardList className="mr-1.5 h-4 w-4" />
-            Review Plan
-          </Button>
-        </Link>
-        <AssembleEntry cycleId={cycleId} />
+        {batchMode && batchReview && (
+          <BatchShareControls cycleId={cycleId} state={batchReview} isSpark={isSpark} />
+        )}
+        {!batchMode && (
+          <>
+            <Link href={`/pm/cycles/${cycleId}/plan`} className="shrink-0">
+              <Button variant="outline" className="border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                <ClipboardList className="mr-1.5 h-4 w-4" />
+                Review Plan
+              </Button>
+            </Link>
+            <AssembleEntry cycleId={cycleId} />
+          </>
+        )}
       </div>
 
       {/* Body — two cards */}
@@ -316,7 +358,8 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
                 if (code !== fix?.sectionCode) setFix(null)
               }}
               isRtl={isRtl}
-              showExecutiveSummary
+              showExecutiveSummary={!batchMode}
+              showBatch={batchMode}
               onViewAll={() => setOutlineOpen(true)}
               findingCounts={findingCounts}
             />
@@ -344,6 +387,8 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
                   stale={stale}
                   reportLocked={reportLocked}
                   withClient={withClient && !signedOff}
+                  lockedNote={batchNote ?? undefined}
+                  batchMode={batchMode}
                   hasFindings={!!effectiveCode && (findings[effectiveCode]?.length ?? 0) > 0}
                   contentLanguage={contentLanguage}
                   isRtl={isRtl}
@@ -373,7 +418,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
         open={outlineOpen}
         onOpenChange={setOutlineOpen}
         onSelect={setSelectedCode}
-        reportLocked={reportLocked}
+        reportLocked={lockedForAll}
         isRtl={isRtl}
       />
     </div>

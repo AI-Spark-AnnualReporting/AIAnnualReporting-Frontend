@@ -5,7 +5,7 @@ import {
   BuildReadiness, CycleReportSection,
   PlanResponse, ReportTheme, AvailableOptionalSection,
   AssemblyReadiness, FinalReport, ReportApproval, SectionMode,
-  ContentLanguage, WritingStyle,
+  ContentLanguage, WritingStyle, DeliveryMode,
 } from "@/types"
 
 export interface ReviewPayload {
@@ -638,6 +638,33 @@ export interface GenerateBriefPayload {
 // rule can be run directly against its self-check) and are re-exported here so
 // callers keep importing everything PM-related from one place.
 import type { AreaOfFocus } from "@/lib/areasOfFocus"
+
+/** Batch delivery: one batch on the cycle page's Report batches card. */
+export interface BatchSummary {
+  batch_no: number
+  section_count: number
+  written_count: number
+  /** pending / changes_requested / approved / revoked; null if never sent. */
+  share_status: string | null
+  version_no: number | null
+}
+
+export interface BatchesOverview {
+  batches: BatchSummary[]
+  next_batch_no: number
+  can_make_next: boolean
+  /** Approved departments; is_new = not used in any written section yet. */
+  departments: { code: string; name: string; is_new: boolean }[]
+  departments_total: number
+  /** The client signed off the areas of focus, so their chosen messages are used. */
+  client_chose_messages: boolean
+}
+
+export interface BatchLinks {
+  /** Section code → codes of new departments suggested for it. */
+  links: Record<string, string[]>
+  new_departments: string[]
+}
 
 export type { AreaRole, AreaOfFocus } from "@/lib/areasOfFocus"
 export {
@@ -1289,6 +1316,93 @@ export const pmApi = {
       questions_deadline: deadline,
     })
     return data
+  },
+
+  // Batch delivery (spark_internal only): how the report is built.
+  // Refused (409) once a Batch 1 section has text.
+  setDeliveryMode: async (cycleId: string, mode: DeliveryMode): Promise<DeliveryMode> => {
+    const { data } = await apiClient.put<{ delivery_mode: DeliveryMode }>(
+      `/pm/cycles/${cycleId}/delivery-mode`,
+      { mode },
+    )
+    return data.delivery_mode
+  },
+
+  // Batch delivery (spark_internal only): the whole Batch 1 list, each with
+  // its writing style. Sections left out are taken out of Batch 1.
+  setBatchOne: async (
+    cycleId: string,
+    // No writing style for the "Draft it for me" sections.
+    sections: { section_code: string; writing_style?: WritingStyle }[],
+  ): Promise<string[]> => {
+    const { data } = await apiClient.put<{ section_codes: string[] }>(
+      `/pm/cycles/${cycleId}/batches/1/sections`,
+      { sections },
+    )
+    return data.section_codes
+  },
+
+  /** Batch delivery: draft and save a Batch 1 Chairman's Statement, CEO's Review or About the Company. */
+  // Batch delivery: suggested themes made from the brief and concept messages
+  // (Spark only). Returns the cycle's themes unchanged when it already has some.
+  makeBatchOneThemes: async (cycleId: string): Promise<SuggestedTheme[]> => {
+    const { data } = await apiClient.post<{ suggested_themes: SuggestedTheme[] }>(
+      `/pm/cycles/${cycleId}/batches/1/themes`,
+      undefined,
+      { timeout: 120000 },
+    )
+    return data.suggested_themes
+  },
+
+  writeBatchOneStatement: async (cycleId: string, sectionCode: string): Promise<void> => {
+    await apiClient.post(
+      `/pm/cycles/${cycleId}/batches/1/statements/${encodeURIComponent(sectionCode)}`,
+      undefined,
+      { timeout: 120000 },
+    )
+  },
+
+  /** Batch delivery: where each batch stands and whether the next can be made. */
+  getBatches: async (cycleId: string): Promise<BatchesOverview> => {
+    const { data } = await apiClient.get<BatchesOverview>(`/pm/cycles/${cycleId}/batches`)
+    return data
+  },
+
+  /** Batch 2+: the AI's suggested sections for each newly approved department. Nothing is saved. */
+  suggestBatchLinks: async (cycleId: string, batchNo: number): Promise<BatchLinks> => {
+    const { data } = await apiClient.post<BatchLinks>(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/links`,
+      undefined,
+      { timeout: 120000 },
+    )
+    return data
+  },
+
+  /** Batch 2+: the new sections of the batch, each with its style and departments. */
+  setBatch: async (
+    cycleId: string,
+    batchNo: number,
+    sections: { section_code: string; writing_style: WritingStyle; departments: string[] }[],
+  ): Promise<string[]> => {
+    const { data } = await apiClient.put<{ section_codes: string[] }>(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/sections`,
+      { sections },
+    )
+    return data.section_codes
+  },
+
+  /** Batch 2+: move an earlier section into the batch and merge in the new departments' data. */
+  updateIntoBatch: async (
+    cycleId: string,
+    batchNo: number,
+    sectionCode: string,
+    departments: string[],
+  ): Promise<void> => {
+    await apiClient.post(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/sections/${encodeURIComponent(sectionCode)}/update`,
+      { departments },
+      { timeout: 120000 },
+    )
   },
 
   // Whether a cycle is ready to enter the Report Builder.
