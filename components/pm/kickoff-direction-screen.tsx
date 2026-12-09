@@ -41,10 +41,12 @@ import type { ShareRequest, ShareStage } from "@/lib/api/share"
 // Aliased: this screen already has its own canSkipClient, for the areas step.
 import { canSkipClient as neverShared, wentAheadWithoutClient } from "@/lib/shareSkip"
 import {
-  areasMissingPrimaryMessage,
   blankAreaMessages,
+  demotePrimaryOutsideArea,
   isGrouped,
   messagesOfArea,
+  primaryAreaIndexOf,
+  primaryMessageProblem,
   removeAreaMessages,
   setMessageRole,
 } from "@/lib/conceptMessages"
@@ -937,7 +939,9 @@ export function KickoffDirectionScreen({
   // Enough areas to BE a choice — not the choice itself, which the client
   // makes on their own link. Below the minimum they couldn't mark the required
   // number however they picked.
-  const areaSelectionValid = areas.length >= MIN_SELECTED_AREAS
+  // Areas ON THE PAGE, not areas marked used (that minimum is 1 since
+  // 2026-12-09); the page itself still needs at least MIN_AREAS_ON_PAGE.
+  const areaSelectionValid = areas.length >= MIN_AREAS_ON_PAGE
 
   const addArea = () => {
     if (!result || areasShared || areas.length >= maxAreas) return
@@ -1063,8 +1067,9 @@ export function KickoffDirectionScreen({
   const grouped = isGrouped(list)
   // 3 for new cycles; old one-message-per-area cycles keep their cap of 5.
   const maxAreas = maxAreasFor(list, areas.length)
-  // New cycles: every used area needs its leading message before kickoff.
-  const areasMissingLead = grouped ? areasMissingPrimaryMessage(areas, list) : []
+  // New cycles: one Primary message, inside the Primary area, before kickoff.
+  // Everything else is optional. null = fine.
+  const messageProblem = grouped ? primaryMessageProblem(areas, list) : null
 
   const editMessages = (next: ConceptMessage[]) => {
     setMessages(next)
@@ -1748,8 +1753,7 @@ export function KickoffDirectionScreen({
 
               {!areaSelectionValid && areas.length > 0 && (
                 <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700">
-                  Keep at least {MIN_SELECTED_AREAS} areas of focus — the client has to be
-                  able to mark that many.
+                  Keep at least {MIN_AREAS_ON_PAGE} areas of focus on the page.
                 </p>
               )}
 
@@ -1790,6 +1794,7 @@ export function KickoffDirectionScreen({
                     }
                     messageLoading={!messagesLoaded}
                     roleGroup="area-of-focus-primary"
+                    isPrimaryArea={area.role === "primary"}
                     readOnly={areasAwaiting}
                     // Primary/secondary is the client's call, made on their own
                     // link. Shown here, never set here.
@@ -1808,18 +1813,25 @@ export function KickoffDirectionScreen({
                     // would leave a PM clicking a toggle wired to nothing.
                     // One primary across the whole list: marking a new one
                     // demotes the old rather than leaving two.
-                    onRoleChange={(role) =>
-                      commitAreas(
-                        areas.map((a, k) =>
-                          k === i
-                            ? { ...a, role }
-                            : role === "primary" && (a.role ?? "none") === "primary"
-                              ? { ...a, role: "secondary" }
-                              : a,
-                        ),
-                        true,
+                    onRoleChange={(role) => {
+                      const nextAreas: AreaOfFocus[] = areas.map((a, k) =>
+                        k === i
+                          ? { ...a, role }
+                          : role === "primary" && (a.role ?? "none") === "primary"
+                            ? { ...a, role: "secondary" }
+                            : a,
                       )
-                    }
+                      commitAreas(nextAreas, true)
+                      // New cycles: the one Primary message must sit in the
+                      // Primary area. When that area moves (or is un-picked),
+                      // the old Primary message becomes "Use this". Saved as its
+                      // own message save: the server only checks "at most one
+                      // Primary" on save, so the order of the two saves is safe.
+                      if (grouped) {
+                        const demoted = demotePrimaryOutsideArea(list, primaryAreaIndexOf(nextAreas))
+                        if (demoted !== list) editMessages(demoted)
+                      }
+                    }}
                     // Same line as Add: the set is fixed from the first
                     // share, and a delete would clear every concept message
                     // with no regenerate left to rebuild them.
@@ -2044,7 +2056,7 @@ export function KickoffDirectionScreen({
                     kickoffCredits.blocked ||
                     list.length === 0 ||
                     !areaChoiceValid ||
-                    areasMissingLead.length > 0 ||
+                    messageProblem !== null ||
                     (sparkFlow && !(areasApproved || areasNeedsApproval))
                   }
                   onClick={openApprove}
@@ -2054,9 +2066,11 @@ export function KickoffDirectionScreen({
                       : list.length === 0
                         ? "Generate the concept messages first"
                         : !areaChoiceValid
-                          ? `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one leading`
-                          : areasMissingLead.length > 0
-                            ? `Pick a primary concept message for: ${areasMissingLead.join(", ")}`
+                          ? grouped
+                            ? "Mark one area of focus as Primary — the others are optional"
+                            : `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one leading`
+                          : messageProblem
+                            ? messageProblem
                           : !sparkFlow
                             ? undefined
                             : !areasShare

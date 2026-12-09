@@ -13,7 +13,8 @@ export interface AreaOfFocus {
   role: AreaRole
 }
 
-export const MIN_SELECTED_AREAS = 2
+/** 1 since 2026-12-09: only the primary area is required, the rest are optional. */
+export const MIN_SELECTED_AREAS = 1
 export const MAX_SELECTED_AREAS = 5
 
 /** How many areas may sit on the page at all — a separate rule from how many
