@@ -3,37 +3,73 @@
 import { useState } from "react"
 import { Send, X, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { ReportReviewState, ReportShare } from "@/lib/api/reportReview"
+import { useReportReview } from "@/hooks/useReportReview"
+import type { ReportShare } from "@/lib/api/reportReview"
 import { ClientReviewCard } from "./ClientReviewCard"
 import { ShareWithClientDialog } from "./ShareWithClientDialog"
 
 /**
- * Batch delivery: Batch 1's client review in the Builder header.
+ * Batch delivery: each batch's client review in the Builder header, one chip
+ * per batch (mockup "Batches" board).
  *
- * Before Batch 1 is sent: a "Share Batch 1 with client" button (Spark only).
- * After: a status chip that opens a side panel holding the client review
- * card (link, Copy, Resend, the client's note and comments, Share version 2).
- * The panel is placed against the nearest positioned ancestor: the Builder.
+ * A batch not sent yet: a "Share Batch N" button (Spark only).
+ * A sent batch: a status chip that opens a side panel holding its client
+ * review card (link, Copy, Resend, the client's note and comments). One panel
+ * is open at a time. The panel is placed against the nearest positioned
+ * ancestor: the Builder.
  */
 
 const CHIP: Record<ReportShare["status"], { label: string; dot: string; box: string }> = {
   pending: { label: "With the client", dot: "bg-amber-600", box: "border-amber-300 bg-amber-50 text-amber-900" },
   changes_requested: { label: "Changes requested", dot: "bg-red-600", box: "border-red-300 bg-red-50 text-red-900" },
-  approved: { label: "Approved by client", dot: "bg-green-600", box: "border-green-300 bg-green-50 text-green-900" },
+  approved: { label: "Approved", dot: "bg-green-600", box: "border-green-300 bg-green-50 text-green-900" },
   revoked: { label: "Link withdrawn", dot: "bg-slate-400", box: "border-slate-200 bg-white text-slate-700" },
 }
 
 export function BatchShareControls({
   cycleId,
-  state,
+  batchNos,
   isSpark,
 }: {
   cycleId: string
-  state: ReportReviewState
+  /** The batches that have sections, in order. */
+  batchNos: number[]
   isSpark: boolean
 }) {
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [openBatch, setOpenBatch] = useState<number | null>(null)
+  return (
+    <>
+      {batchNos.map((batchNo) => (
+        <BatchChip
+          key={batchNo}
+          cycleId={cycleId}
+          batchNo={batchNo}
+          isSpark={isSpark}
+          panelOpen={openBatch === batchNo}
+          onTogglePanel={() => setOpenBatch(openBatch === batchNo ? null : batchNo)}
+        />
+      ))}
+    </>
+  )
+}
+
+/** One batch: its Share button, or its status chip and side panel. */
+function BatchChip({
+  cycleId,
+  batchNo,
+  isSpark,
+  panelOpen,
+  onTogglePanel,
+}: {
+  cycleId: string
+  batchNo: number
+  isSpark: boolean
+  panelOpen: boolean
+  onTogglePanel: () => void
+}) {
   const [shareOpen, setShareOpen] = useState(false)
+  const state = useReportReview(cycleId, true, false, batchNo).data
+  if (!state) return null
   const share = state.share
   const latest = state.versions[0]
 
@@ -50,14 +86,14 @@ export function BatchShareControls({
           className="shrink-0 bg-indigo-600 text-white hover:bg-indigo-700"
         >
           <Send className="mr-1.5 h-4 w-4" />
-          Share Batch 1 with client
+          Share Batch {batchNo}
         </Button>
         <ShareWithClientDialog
           cycleId={cycleId}
           open={shareOpen}
           onOpenChange={setShareOpen}
-          versionLabel="Batch 1 version 1"
-          batch
+          versionLabel={`Batch ${batchNo} version 1`}
+          batch={batchNo}
         />
       </>
     )
@@ -68,10 +104,11 @@ export function BatchShareControls({
     <>
       <button
         type="button"
-        onClick={() => setPanelOpen((open) => !open)}
+        onClick={onTogglePanel}
         aria-expanded={panelOpen}
-        className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${chip.box}`}
+        className={`flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-semibold ${chip.box}`}
       >
+        <span className="rounded-md bg-white/70 px-1.5 text-xs font-bold">B{batchNo}</span>
         <span className={`h-2.5 w-2.5 rounded-full ${chip.dot}`} />
         {chip.label}
         {latest ? ` · v${latest.version_no}` : ""}
@@ -80,10 +117,10 @@ export function BatchShareControls({
       {panelOpen && (
         <div className="absolute bottom-0 right-0 top-14 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
           <div className="flex shrink-0 items-center justify-between px-4 pt-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Batch 1</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Batch {batchNo}</span>
             <button
               type="button"
-              onClick={() => setPanelOpen(false)}
+              onClick={onTogglePanel}
               aria-label="Close the client review"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
             >
@@ -91,7 +128,7 @@ export function BatchShareControls({
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3 pt-1">
-            <ClientReviewCard cycleId={cycleId} state={state} isSpark={isSpark} locked={false} batch />
+            <ClientReviewCard cycleId={cycleId} state={state} isSpark={isSpark} locked={false} batch={batchNo} />
           </div>
         </div>
       )}

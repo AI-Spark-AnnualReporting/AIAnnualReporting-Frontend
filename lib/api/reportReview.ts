@@ -143,8 +143,10 @@ export interface ClientReviewView {
   company_name?: string | null
   cycle_name: string
   version_no: number
-  /** 1 when the link is Batch 1 (batch delivery); empty for the report. */
+  /** The batch number when the link is a batch (batch delivery); empty for the report. */
   batch_no?: number | null
+  /** Batch delivery: plan sections shown as "Coming in a later batch"; they take no comment. */
+  later_sections?: string[]
   status: ReportShareStatus
   message?: string | null
   /** The version as the PM's report page draws it. Attachments have no file link. */
@@ -164,9 +166,9 @@ function reportParams(arabic: boolean): { report: "english" | "arabic" } {
   return { report: arabic ? "arabic" : "english" }
 }
 
-/** The state, share and resend routes also take Batch 1 (batch delivery). */
-function reviewParams(arabic: boolean, batch: boolean): { report: "english" | "arabic" | "batch_1" } {
-  if (batch) return { report: "batch_1" }
+/** The state, share and resend routes also take a batch number (batch delivery); 0 = not a batch. */
+function reviewParams(arabic: boolean, batch: number): { report: string } {
+  if (batch) return { report: `batch_${batch}` }
   return reportParams(arabic)
 }
 
@@ -203,7 +205,7 @@ async function blobErrorMessage(err: unknown, fallback: string): Promise<string>
 }
 
 export const reportReviewApi = {
-  state: async (cycleId: string, arabic = false, batch = false): Promise<ReportReviewState> => {
+  state: async (cycleId: string, arabic = false, batch = 0): Promise<ReportReviewState> => {
     const { data } = await apiClient.get<ReportReviewState>(
       `/pm/cycles/${cycleId}/report-review`,
       { params: reviewParams(arabic, batch) },
@@ -216,7 +218,7 @@ export const reportReviewApi = {
     cycleId: string,
     body: { email: string; message?: string },
     arabic = false,
-    batch = false,
+    batch = 0,
   ): Promise<ShareWithClientResult> => {
     const { data } = await apiClient.post<ShareWithClientResult>(
       `/pm/cycles/${cycleId}/report-review/share`,
@@ -227,7 +229,7 @@ export const reportReviewApi = {
   },
 
   /** spark_internal only. A new link; the old one stops working. */
-  resend: async (cycleId: string, arabic = false, batch = false): Promise<ShareWithClientResult> => {
+  resend: async (cycleId: string, arabic = false, batch = 0): Promise<ShareWithClientResult> => {
     const { data } = await apiClient.post<ShareWithClientResult>(
       `/pm/cycles/${cycleId}/report-review/resend`,
       undefined,

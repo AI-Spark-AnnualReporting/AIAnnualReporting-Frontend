@@ -5,9 +5,9 @@ import { reportReviewApi } from "@/lib/api/reportReview"
 
 type MutationError = { message?: string }
 
-/** One cache entry per report: the English report, its Arabic translation, and Batch 1. */
-function reviewKey(cycleId: string, arabic: boolean, batch = false) {
-  if (batch) return [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch_1"]
+/** One cache entry per report: the English report, its Arabic translation, and each batch. */
+function reviewKey(cycleId: string, arabic: boolean, batch = 0) {
+  if (batch) return [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), `batch_${batch}`]
   return [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), arabic ? "arabic" : "english"]
 }
 
@@ -15,7 +15,7 @@ function reviewKey(cycleId: string, arabic: boolean, batch = false) {
  *
  *  Re-read on focus and every minute: the client answers from their own
  *  browser, so nothing else would tell this page the report came back. */
-export function useReportReview(cycleId: string, enabled = true, arabic = false, batch = false) {
+export function useReportReview(cycleId: string, enabled = true, arabic = false, batch = 0) {
   return useQuery({
     queryKey: reviewKey(cycleId, arabic, batch),
     queryFn: () => reportReviewApi.state(cycleId, arabic, batch),
@@ -35,15 +35,17 @@ function useRefreshReview(cycleId: string) {
     qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_REPORT_REVIEW(cycleId) })
     qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_REPORT_APPROVAL(cycleId) })
     qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_FINAL_REPORT(cycleId) })
+    // The Report batches card and the Builder's per-batch chips read the share status.
+    qc.invalidateQueries({ queryKey: ["pm", "batches", cycleId] })
   }
 }
 
-/** Batch 1's toast and error wording (batch delivery). */
-function sharedWhat(batch: boolean): string {
-  return batch ? "Batch 1" : "the report"
+/** A batch's toast and error wording (batch delivery). */
+function sharedWhat(batch: number): string {
+  return batch ? `Batch ${batch}` : "the report"
 }
 
-export function useShareReportWithClient(cycleId: string, arabic = false, batch = false) {
+export function useShareReportWithClient(cycleId: string, arabic = false, batch = 0) {
   const refresh = useRefreshReview(cycleId)
   return useMutation({
     mutationFn: (body: { email: string; message?: string }) =>
@@ -62,7 +64,7 @@ export function useShareReportWithClient(cycleId: string, arabic = false, batch 
   })
 }
 
-export function useResendReportLink(cycleId: string, arabic = false, batch = false) {
+export function useResendReportLink(cycleId: string, arabic = false, batch = 0) {
   const refresh = useRefreshReview(cycleId)
   return useMutation({
     mutationFn: () => reportReviewApi.resend(cycleId, arabic, batch),

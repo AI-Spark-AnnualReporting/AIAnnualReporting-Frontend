@@ -32,7 +32,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import { SectionList } from "@/components/report/SectionList"
 import { SectionDetail } from "@/components/report/SectionDetail"
-import type { ContentLanguage } from "@/types"
+import type { ContentLanguage, CycleReportSection } from "@/types"
 import { AssembleEntry } from "@/components/report/AssembleEntry"
 import { SectionOutlineDialog } from "@/components/report/SectionOutlineDialog"
 import {
@@ -71,18 +71,29 @@ function batchLockNote(
   clientCommented: boolean,
 ): string | null {
   if (!batchNo) return null
-  if (status === "changes_requested") {
-    return clientCommented
-      ? "The client asked for changes here. They're made in the next batch: pick this section on that batch's screen."
-      : `The client approved this section in Batch ${batchNo} (they asked for changes elsewhere), so it's read-only.`
-  }
   if (status === "pending") {
     return `Batch ${batchNo} is with the client, so its sections can't change until they answer.`
+  }
+  // The client may comment on it in its own batch's review or a later one's.
+  if (clientCommented) {
+    return "The client asked for changes here. They're made in the next batch: pick this section on that batch's screen."
+  }
+  if (status === "changes_requested") {
+    return `The client approved this section in Batch ${batchNo} (they asked for changes elsewhere), so it's read-only.`
   }
   if (status === "approved") {
     return `The client approved Batch ${batchNo}, so this section is read-only. Put it in a later batch to update it.`
   }
   return null
+}
+
+/** The batches that have sections, in order (batch delivery). */
+function batchNumbers(sections: CycleReportSection[]): number[] {
+  const numbers: number[] = []
+  for (const section of sections) {
+    if (section.batch_no && !numbers.includes(section.batch_no)) numbers.push(section.batch_no)
+  }
+  return numbers.sort((a, b) => a - b)
 }
 
 function BuilderShell({ cycleId }: { cycleId: string }) {
@@ -162,8 +173,6 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   // Executive Summary, Review Plan or Assemble until the full report (Stage 3).
   // Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md
   const batchMode = readiness?.delivery_mode === "batches"
-  // Batch 1 is sent to the client from here (batch delivery).
-  const batchReview = useReportReview(cycleId, batchMode, false, true).data
   // Each batch's client status: its sections are read-only while the client
   // has it, and for good once they approve. The server refuses edits too.
   const batchesQuery = useQuery({
@@ -314,8 +323,8 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           <List className="mr-1.5 h-4 w-4" />
           Outline
         </Button>
-        {batchMode && batchReview && (
-          <BatchShareControls cycleId={cycleId} state={batchReview} isSpark={isSpark} />
+        {batchMode && (
+          <BatchShareControls cycleId={cycleId} batchNos={batchNumbers(sections)} isSpark={isSpark} />
         )}
         {!batchMode && (
           <>

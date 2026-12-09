@@ -32,8 +32,9 @@ const SHARE_TEXT: Record<ReportShare["status"], { label: string; color: string }
 }
 
 /**
- * Batch 1 (batch delivery): sent from the Builder. After changes are asked
- * for, the PM edits the sections and sends it again; no Edit report step.
+ * A batch (batch delivery): sent from the Builder. After changes are asked
+ * for, the changes are made in the next batch (no version 2, user decision
+ * 2026-12-09).
  * `validation_blocker` carries why it can't go yet (an empty section).
  */
 function batchShareAvailability(
@@ -76,7 +77,7 @@ export function ClientReviewCard({
   isSpark,
   locked,
   arabic = false,
-  batch = false,
+  batch = 0,
 }: {
   cycleId: string
   state: ReportReviewState
@@ -85,8 +86,8 @@ export function ClientReviewCard({
   locked: boolean
   /** This card is for the Arabic translation, with its own link and versions. */
   arabic?: boolean
-  /** This card is for Batch 1, in the Builder (batch delivery). No History. */
-  batch?: boolean
+  /** The batch number when this card is for a batch, in the Builder (batch delivery). No History. */
+  batch?: number
 }) {
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -207,8 +208,8 @@ export function ClientReviewCard({
             <button type="button" style={{ ...BTN_PRIMARY, width: "100%" }} onClick={() => setShareOpen(true)}>
               {batch
                 ? latest
-                  ? `Share Batch 1 version ${nextVersionNo} with client`
-                  : "Share Batch 1 with client"
+                  ? `Share Batch ${batch} version ${nextVersionNo} with client`
+                  : `Share Batch ${batch} with client`
                 : latest
                   ? `Share version ${nextVersionNo} with client`
                   : "Share with client"}
@@ -244,7 +245,7 @@ export function ClientReviewCard({
           open={shareOpen}
           onOpenChange={setShareOpen}
           suggestedEmail={share?.client_email}
-          versionLabel={`${batch ? "Batch 1 version" : arabic ? "Arabic version" : "Version"} ${nextVersionNo || 1}`}
+          versionLabel={`${batch ? `Batch ${batch} version` : arabic ? "Arabic version" : "Version"} ${nextVersionNo || 1}`}
           arabic={arabic}
           batch={batch}
         />

@@ -83,10 +83,13 @@ function bannerTitle(view: ClientReviewView): string {
 function bannerSubtitle(view: ClientReviewView): string {
   if (view.status === "approved") return "This version is now final."
   if (view.status === "changes_requested") {
-    return "The team will make the changes and send you a new version."
+    // Batch delivery: the changes come back in the next batch, not as a new version.
+    return view.batch_no
+      ? "The team will make the changes in the next batch."
+      : "The team will make the changes and send you a new version."
   }
   if (view.batch_no) {
-    return `These are the first sections of your report. Read them, write any comments, then approve Batch ${view.batch_no} or ask for changes. You can only send your review once.`
+    return `This is your whole report plan. Sections marked "Coming in a later batch" come later. Read the rest, write any comments, then approve Batch ${view.batch_no} or ask for changes. You can only send your review once.`
   }
   return "Read the report, write any comments in the box, then approve it or ask for changes. You can only send your review once."
 }
@@ -240,9 +243,12 @@ function ReviewScreen({
       // The translated Arabic keeps Western digits, as on the PM's Arabic page.
       westernDigits={view.is_arabic}
       showContents
-      sectionFooter={(code, title) => (
-        <SectionComments sectionCode={code} title={title} open={open} api={comments} />
-      )}
+      sectionFooter={(code, title) =>
+        // A section coming in a later batch has nothing to comment on yet.
+        view.later_sections?.includes(code) ? null : (
+          <SectionComments sectionCode={code} title={title} open={open} api={comments} />
+        )
+      }
     />
   )
 

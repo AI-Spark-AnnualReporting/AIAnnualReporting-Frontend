@@ -32,7 +32,7 @@ export function ShareWithClientDialog({
   suggestedEmail,
   versionLabel,
   arabic = false,
-  batch = false,
+  batch = 0,
 }: {
   cycleId: string
   open: boolean
@@ -44,7 +44,7 @@ export function ShareWithClientDialog({
   /** Share the Arabic translation instead of the English report. */
   arabic?: boolean
   /** Share Batch 1 from the Builder (batch delivery). */
-  batch?: boolean
+  batch?: number
 }) {
   const share = useShareReportWithClient(cycleId, arabic, batch)
   const [email, setEmail] = useState<string | null>(null)
@@ -85,13 +85,13 @@ export function ShareWithClientDialog({
       <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {sentUrl ? "Sent to the client" : batch ? "Share Batch 1 with client" : "Share with client"}
+            {sentUrl ? "Sent to the client" : batch ? `Share Batch ${batch} with client` : "Share with client"}
           </DialogTitle>
           <DialogDescription>
             {sentUrl
               ? "Copy the link now if you want to send it yourself. It can't be shown again; Resend makes a new one."
               : batch
-                ? `${versionLabel} goes to one person by private link, no login needed. While they have it, the Batch 1 sections can't be edited.`
+                ? `${versionLabel} goes to one person by private link, no login needed. While they have it, the Batch ${batch} sections can't be edited.`
                 : arabic
                 ? `${versionLabel} goes to one person by private link, no login needed. While they have it, the Arabic report can't be created again.`
                 : `${versionLabel} goes to one person by private link, no login needed. While they have it, nobody can edit or re-assemble the report.`}
