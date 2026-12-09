@@ -62,6 +62,8 @@ interface PlanSectionGridProps {
   isRtl?: boolean
   /** Batch 1 screen only (batch delivery): which sections are in Batch 1. */
   batchOne?: BatchOneChoice
+  /** Batch 2 … N screen only (batch delivery): which sections are in the batch. */
+  laterBatch?: LaterBatchChoice
 }
 
 /**
@@ -72,6 +74,27 @@ interface PlanSectionGridProps {
 export interface BatchOneChoice {
   codes: string[]
   onToggle: (sectionCode: string) => void
+}
+
+/**
+ * On a Batch 2 … N screen (user decision 2026-12-09: the same grid as the Plan
+ * page). Sections the batch can take carry a Batch N pill:
+ * - "new": not written yet. Its departments are picked here.
+ * - "earlier": written in an earlier batch; the pill reads "Update in Batch N".
+ *   Its departments stay (they can't be removed); new ones can be added.
+ * Every other section is shown as it is.
+ */
+export interface LaterBatchChoice {
+  batchNo: number
+  codes: string[]
+  onToggle: (sectionCode: string) => void
+  /** The sections this batch can take, and how. */
+  kinds: Record<string, "new" | "earlier">
+  /** The departments picked per section: all of a new one's, the added ones of an earlier one. */
+  links: Record<string, string[]>
+  onLinksChange: (sectionCode: string, departmentCodes: string[]) => void
+  /** Sections the client commented on: they need no department. */
+  departmentsOptional: string[]
 }
 
 /**
@@ -99,6 +122,7 @@ export function PlanSectionGrid({
   readOnly,
   isRtl,
   batchOne,
+  laterBatch,
 }: PlanSectionGridProps) {
   const reorder = useReorderSections(cycleId)
   const sensors = useSensors(
@@ -163,6 +187,7 @@ export function PlanSectionGrid({
                 readOnly={readOnly}
                 isRtl={isRtl}
                 batchOne={batchOne}
+                laterBatch={laterBatch}
               />
             )
           })}
@@ -188,6 +213,7 @@ function SectionTile({
   readOnly,
   isRtl,
   batchOne,
+  laterBatch,
 }: {
   index: number
   cycleId: string
@@ -204,6 +230,7 @@ function SectionTile({
   readOnly?: boolean
   isRtl?: boolean
   batchOne?: BatchOneChoice
+  laterBatch?: LaterBatchChoice
 }) {
   const {
     attributes,
@@ -228,8 +255,13 @@ function SectionTile({
   const effectiveMode = isExtract ? "extract" : isAnalyze ? "analyze" : chosenMode
   const layer = SECTION_LAYERS[section.layer]
   // Generate and analyze sections both require department feeders as their source.
-  const onBatchScreen = !!batchOne
+  const onBatchScreen = !!batchOne || !!laterBatch
   const inBatchOne = !!batchOne?.codes.includes(section.section_code)
+  // Batch 2 … N: how this batch can take the section, if at all, and whether it is picked.
+  const laterKind = laterBatch?.kinds[section.section_code]
+  const inLaterBatch = !!laterBatch?.codes.includes(section.section_code)
+  // Earlier batches are added to, never deleted from (user decision 2026-12-09).
+  const writtenInBatch = !!section.batch_no && !!section.content?.trim()
   // On the Batch 1 screen these show "Draft it for me" instead of their mode.
   const statementOnBatchScreen = onBatchScreen && isDraftedForYou(section)
   const needsSource =
@@ -248,7 +280,7 @@ function SectionTile({
   const needsStyle =
     !readOnly &&
     showsStyle &&
-    (!onBatchScreen || inBatchOne) &&
+    (!onBatchScreen || inBatchOne || (inLaterBatch && laterKind === "new")) &&
     !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
   // seconds), so it doesn't look like the click did nothing. The rest of the
@@ -317,7 +349,8 @@ function SectionTile({
                 section={section}
                 pendingStyle={pendingStyle}
                 onPendingChange={onPendingChange}
-                readOnly={readOnly}
+                // On a Batch 2 … N screen only a new section's style is chosen; a written one keeps its own.
+                readOnly={readOnly || (!!laterBatch && laterKind !== "new")}
               />
             )}
             {batchOne && canBeInBatchOne(section) && (
@@ -327,8 +360,42 @@ function SectionTile({
                 onToggle={() => batchOne.onToggle(section.section_code)}
               />
             )}
+            {laterBatch && laterKind && (
+              <BatchOnePill
+                inBatchOne={inLaterBatch}
+                onLabel={laterKind === "earlier" ? `Update in Batch ${laterBatch.batchNo}` : `Batch ${laterBatch.batchNo}`}
+                offLabel={laterKind === "earlier" ? `Batch ${section.batch_no}` : `Not in Batch ${laterBatch.batchNo}`}
+                onToggle={() => laterBatch.onToggle(section.section_code)}
+              />
+            )}
           </div>
-          {onBatchScreen ? (
+          {laterBatch ? (
+            laterKind ? (
+              <BatchDepartments
+                section={section}
+                lockedCodes={laterKind === "earlier" ? (section.feeders ?? []) : []}
+                links={laterBatch.links[section.section_code] ?? []}
+                onLinksChange={laterBatch.onLinksChange}
+                departments={departments}
+                deptByCode={deptByCode}
+                optional={laterKind === "earlier" && laterBatch.departmentsOptional.includes(section.section_code)}
+                needed={inLaterBatch}
+              />
+            ) : (
+              <FeederArea
+                section={section}
+                mode={chosenMode}
+                feederCodes={feederCodes}
+                documentUploaded={documentUploaded}
+                isExtract={isExtract}
+                isAnalyze={isAnalyze}
+                departments={departments}
+                deptByCode={deptByCode}
+                onPendingChange={onPendingChange}
+                readOnly
+              />
+            )
+          ) : onBatchScreen ? (
             inBatchOne && (
               <p className="text-xs italic text-slate-500">
                 {statementOnBatchScreen
@@ -352,7 +419,7 @@ function SectionTile({
           )}
         </div>
 
-        {!readOnly && <RemoveSection cycleId={cycleId} section={section} />}
+        {!readOnly && !writtenInBatch && <RemoveSection cycleId={cycleId} section={section} />}
       </div>
     </div>
   )
@@ -366,14 +433,16 @@ function SectionTile({
 // 'analyze', 'auto' and 'attach' are not offered. Analyze is reached from the source
 // dropdown below (it is a department-feeder configuration, not a source choice), and the
 // other two are set by the system. Those render as a plain badge, as before.
-/** "Batch 1" or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
+/** onLabel ("Batch 1" by default) or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
 function BatchOnePill({
   inBatchOne,
   offLabel,
+  onLabel = "Batch 1",
   onToggle,
 }: {
   inBatchOne: boolean
   offLabel: string
+  onLabel?: string
   onToggle: () => void
 }) {
   return (
@@ -389,7 +458,7 @@ function BatchOnePill({
       )}
     >
       {inBatchOne && <Check className="h-3 w-3" />}
-      {inBatchOne ? "Batch 1" : offLabel}
+      {inBatchOne ? onLabel : offLabel}
     </button>
   )
 }
@@ -791,6 +860,90 @@ function SourcesFeederArea({
         )}
       </button>
     </FeederPicker>
+  )
+}
+
+/**
+ * A Batch 2 … N section's departments. An earlier batch's departments are
+ * shown locked (no remove); departments are added with the picker. A picked
+ * section without a department is flagged amber, unless the client commented
+ * on it (the AI then makes their changes, so no department is needed).
+ */
+function BatchDepartments({
+  section,
+  lockedCodes,
+  links,
+  onLinksChange,
+  departments,
+  deptByCode,
+  optional,
+  needed,
+}: {
+  section: CycleReportSection
+  lockedCodes: string[]
+  links: string[]
+  onLinksChange: (sectionCode: string, departmentCodes: string[]) => void
+  departments: FeederDepartment[]
+  deptByCode: Map<string, string>
+  optional: boolean
+  needed: boolean
+}) {
+  const addable = departments.filter((d) => !lockedCodes.includes(d.department_code))
+  const missing = needed && links.length === 0 && lockedCodes.length === 0 && !optional
+  const missingUpdate = needed && links.length === 0 && lockedCodes.length > 0 && !optional
+  const amber = missing || missingUpdate
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs">
+      {lockedCodes.map((code) => (
+        <span
+          key={code}
+          title="Used in an earlier batch, so it can't be removed"
+          className="inline-flex items-center rounded-sm bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+        >
+          {deptByCode.get(code) ?? code}
+        </span>
+      ))}
+      {addable.length > 0 && (
+        <FeederPicker
+          sectionCode={section.section_code}
+          departments={addable}
+          selected={links}
+          onFeedersChange={onLinksChange}
+        >
+          <button
+            type="button"
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all text-left",
+              amber
+                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "border-input bg-background hover:bg-accent",
+            )}
+          >
+            {links.length > 0 ? (
+              <span className="flex flex-wrap items-center gap-1">
+                {links.map((code) => (
+                  <span
+                    key={code}
+                    className="inline-flex items-center rounded-sm bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700"
+                  >
+                    {deptByCode.get(code) ?? code}
+                  </span>
+                ))}
+                <span className="text-muted-foreground">edit</span>
+              </span>
+            ) : (
+              <>
+                {amber && <AlertCircle className="h-3.5 w-3.5" />}
+                <span className="font-medium">
+                  {lockedCodes.length > 0 ? "Add a department" : "Needs a source"}
+                  {optional ? " (optional)" : ""}
+                </span>
+              </>
+            )}
+          </button>
+        </FeederPicker>
+      )}
+    </div>
   )
 }
 

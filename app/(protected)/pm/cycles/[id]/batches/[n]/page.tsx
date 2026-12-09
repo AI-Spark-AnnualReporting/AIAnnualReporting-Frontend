@@ -4,29 +4,33 @@ import { use, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Sparkles } from "lucide-react"
+import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { PageLoader } from "@/components/ui/spinner"
-import { AiLoadingScreen } from "@/components/report/AiLoadingScreen"
-import { FeederPicker, type FeederDepartment } from "@/components/report/FeederPicker"
+import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
+import { AddSectionPicker } from "@/components/report/AddSectionPicker"
+import { DepartmentCoverage } from "@/components/report/DepartmentCoverage"
+import { type FeederDepartment } from "@/components/report/FeederPicker"
 import { PlanHeader, StepIndicator } from "@/components/report/PlanPageHeader"
-import { StylePicker } from "@/components/report/PlanSectionGrid"
+import { PlanSectionGrid } from "@/components/report/PlanSectionGrid"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { usePMCycleSections } from "@/hooks/useReportBuilder"
 import { pmApi, type BatchesOverview } from "@/lib/api/pm"
 import type { ApiError } from "@/lib/api/client"
 import { mapWithConcurrency } from "@/lib/concurrency"
-import { QUERY_KEYS, SECTION_LAYERS } from "@/lib/constants"
-import { THEME_RATIONALE_CODE } from "@/lib/pendingSectionSources"
+import { QUERY_KEYS } from "@/lib/constants"
+import { THEME_RATIONALE_CODE, type PendingSources } from "@/lib/pendingSectionSources"
 import { isReportGeneratedSection } from "@/lib/section-filters"
-import { cn } from "@/lib/utils"
-import type { CycleReportSection, DeliveryMode, WritingStyle } from "@/types"
+import type { CycleReportSection, DeliveryMode, FeederMapEntry, WritingStyle } from "@/types"
 
-/* Batch delivery, Batch 2, 3 … N (spark_internal only). Step 1: new sections
-   whose departments are approved, and sections written in earlier batches that
-   the new departments' data can update; the PM ticks the Batch N pill on each.
+/* Batch delivery, Batch 2, 3 … N (spark_internal only). Step 1 is the Plan
+   page's section grid with every plan section (user decision 2026-12-09): the PM
+   ticks the Batch N pill on new sections, and "Update in Batch N" on sections
+   written in earlier batches (new departments' data, and the client's changes
+   when they commented on it). Earlier batches' sections and departments can't
+   be removed; new sections can be added.
    Step 2: what is written from what, the concept message rule, then the AI
    writes the new ones and merges the new data into the updated ones.
    Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md */
@@ -44,16 +48,15 @@ interface CycleForBatch {
 
 /** The PM's choices, kept in this browser until "Go ahead" (as on the Batch 1 screen). */
 interface BatchDraft {
-  newTicked: string[]
-  updateTicked: string[]
-  /** Sections the client asked to change, picked to be fixed in this batch. */
-  fixTicked?: string[]
+  /** Sections in this batch: new ones and earlier ones to update. */
+  ticked: string[]
   links: Record<string, string[]>
   styles: Record<string, WritingStyle>
 }
 
+// v2: the grid screen (2026-12-09). A draft from the earlier screen is not read.
 function draftKey(cycleId: string, batchNo: number): string {
-  return `batch-draft:${cycleId}:${batchNo}`
+  return `batch-draft-v2:${cycleId}:${batchNo}`
 }
 
 function readDraft(cycleId: string, batchNo: number): BatchDraft | null {
@@ -91,45 +94,45 @@ function isWritten(s: CycleReportSection): boolean {
   return !!s.content?.trim()
 }
 
-/** Sections not written yet that this batch can write. */
-function newCandidates(sections: CycleReportSection[], batchNo: number): CycleReportSection[] {
-  return sections.filter(
-    (s) =>
-      takesDepartmentData(s) &&
-      !isWritten(s) &&
-      (s.batch_no == null || s.batch_no === batchNo),
-  )
-}
+type BatchKind = "new" | "earlier"
 
-/** Sections written in an earlier batch that this batch can update (not the ones the client commented on). */
-function updateCandidates(
+/**
+ * How this batch can take each section: "new" (not written yet, written from
+ * its departments) or "earlier" (written in an earlier batch, updated). A
+ * section the client commented on can be updated even if it takes no
+ * department data (a statement): the AI, or the PM, makes their changes.
+ */
+function batchKinds(
   sections: CycleReportSection[],
   batchNo: number,
   commented: Set<string>,
-): CycleReportSection[] {
-  return sections.filter(
-    (s) =>
-      takesDepartmentData(s) &&
-      isWritten(s) &&
-      !!s.batch_no &&
-      s.batch_no < batchNo &&
-      !commented.has(s.section_code),
-  )
+): Record<string, BatchKind> {
+  const kinds: Record<string, BatchKind> = {}
+  for (const s of sections) {
+    const inNoOtherBatch = s.batch_no == null || s.batch_no === batchNo
+    const inEarlierBatch = !!s.batch_no && s.batch_no < batchNo
+    if (!isWritten(s) && takesDepartmentData(s) && inNoOtherBatch) {
+      kinds[s.section_code] = "new"
+    } else if (isWritten(s) && inEarlierBatch && (takesDepartmentData(s) || commented.has(s.section_code))) {
+      kinds[s.section_code] = "earlier"
+    }
+  }
+  return kinds
 }
 
-/** The links shown at the start: saved ones for this batch's picks, otherwise the AI's suggestions. */
+/** The links shown at the start: a new section's saved departments, otherwise the AI's suggestions. */
 function startingLinks(
-  newOnes: CycleReportSection[],
-  updates: CycleReportSection[],
+  sections: CycleReportSection[],
+  kinds: Record<string, BatchKind>,
   suggested: Record<string, string[]>,
-  batchNo: number,
 ): Record<string, string[]> {
   const links: Record<string, string[]> = {}
-  for (const s of newOnes) {
-    const saved = s.batch_no === batchNo ? (s.feeders ?? []) : []
+  for (const s of sections) {
+    const kind = kinds[s.section_code]
+    if (!kind) continue
+    const saved = kind === "new" ? (s.feeders ?? []) : []
     links[s.section_code] = saved.length > 0 ? saved : (suggested[s.section_code] ?? [])
   }
-  for (const s of updates) links[s.section_code] = suggested[s.section_code] ?? []
   return links
 }
 
@@ -196,11 +199,10 @@ function BatchSteps({
   const shown = [...sections]
     .filter((s) => !isReportGeneratedSection(s))
     .sort((a, b) => a.display_order - b.display_order)
-  const newOnes = newCandidates(shown, batchNo)
-  const commentsByCode = new Map(overview.client_changes.map((c) => [c.section_code, c]))
-  const updates = updateCandidates(shown, batchNo, new Set(commentsByCode.keys()))
-  // Decision 10 (2026-12-09): the client's changes are made in the next batch.
-  const fixes = shown.filter((s) => commentsByCode.has(s.section_code))
+  // Decision 10 (2026-12-09): a section the client commented on is updated like
+  // any earlier one; the server adds their comments. They are read in the Builder.
+  const commented = new Set(overview.client_changes.map((c) => c.section_code))
+  const kinds = batchKinds(shown, batchNo, commented)
   const departments: FeederDepartment[] = overview.departments.map((d) => ({
     department_code: d.code,
     department_name: d.name,
@@ -221,10 +223,8 @@ function BatchSteps({
   // First visit: start from the saved picks and the AI's suggestions once they arrive.
   if (!draft && linksQuery.data) {
     setDraft({
-      newTicked: newOnes.filter((s) => s.batch_no === batchNo).map((s) => s.section_code),
-      updateTicked: [],
-      fixTicked: [],
-      links: startingLinks(newOnes, [...updates, ...fixes], linksQuery.data.links, batchNo),
+      ticked: shown.filter((s) => kinds[s.section_code] === "new" && s.batch_no === batchNo).map((s) => s.section_code),
+      links: startingLinks(shown, kinds, linksQuery.data.links),
       styles: {},
     })
   }
@@ -255,17 +255,22 @@ function BatchSteps({
     return <LinksLoader />
   }
 
-  const linksOf = (code: string) => draft.links[code] ?? []
+  // A section added on this screen has no entry yet: a new one starts from its own departments.
+  const linksOf = (code: string): string[] => {
+    const saved = draft.links[code]
+    if (saved) return saved
+    if (kinds[code] !== "new") return []
+    return shown.find((s) => s.section_code === code)?.feeders ?? []
+  }
   const styleOf = (s: CycleReportSection): WritingStyle | null =>
     draft.styles[s.section_code] ?? s.writing_style ?? null
-  const pickedNew = newOnes.filter((s) => draft.newTicked.includes(s.section_code))
-  const pickedUpdates = updates.filter((s) => draft.updateTicked.includes(s.section_code))
-  const fixTicked = draft.fixTicked ?? []
-  const pickedFixes = fixes.filter((s) => fixTicked.includes(s.section_code))
+  const picked = shown.filter((s) => kinds[s.section_code] && draft.ticked.includes(s.section_code))
+  const pickedNew = picked.filter((s) => kinds[s.section_code] === "new")
+  const pickedEarlier = picked.filter((s) => kinds[s.section_code] === "earlier")
+  const pickedUpdates = pickedEarlier.filter((s) => !commented.has(s.section_code))
+  const pickedFixes = pickedEarlier.filter((s) => commented.has(s.section_code))
   const problems: string[] = []
-  if (pickedNew.length + pickedUpdates.length + pickedFixes.length === 0) {
-    problems.push(`Put at least one section in Batch ${batchNo} to continue.`)
-  }
+  if (picked.length === 0) problems.push(`Put at least one section in Batch ${batchNo} to continue.`)
   if (pickedNew.some((s) => !styleOf(s))) problems.push("Choose a writing style for every new section.")
   if ([...pickedNew, ...pickedUpdates].some((s) => linksOf(s.section_code).length === 0)) {
     problems.push("Every picked section needs at least one department.")
@@ -273,15 +278,27 @@ function BatchSteps({
   const canContinue = problems.length === 0
   const mustAgree = !overview.client_chose_messages
 
-  const toggle = (list: "newTicked" | "updateTicked" | "fixTicked", code: string) => {
-    const current = draft[list] ?? []
-    const next = current.includes(code) ? current.filter((c) => c !== code) : [...current, code]
-    setDraft({ ...draft, [list]: next })
+  const toggle = (code: string) => {
+    const next = draft.ticked.includes(code) ? draft.ticked.filter((c) => c !== code) : [...draft.ticked, code]
+    setDraft({ ...draft, ticked: next })
   }
   const setLinks = (code: string, codes: string[]) =>
     setDraft({ ...draft, links: { ...draft.links, [code]: codes } })
-  const setStyle = (code: string, style: WritingStyle) =>
-    setDraft({ ...draft, styles: { ...draft.styles, [code]: style } })
+
+  // The grid's inputs, as on the Plan page: each section's departments (saved,
+  // plus those picked here for a section in this batch, so the coverage strip
+  // counts them), and the writing styles picked here.
+  const feeders: FeederMapEntry[] = shown.map((s) => {
+    const codes = [...(s.feeders ?? [])]
+    if (draft.ticked.includes(s.section_code)) {
+      for (const code of linksOf(s.section_code)) if (!codes.includes(code)) codes.push(code)
+    }
+    return { section_code: s.section_code, title: s.title, departments: codes, mode: s.mode }
+  })
+  const pending: PendingSources = {}
+  for (const [code, style] of Object.entries(draft.styles)) pending[code] = { writing_style: style }
+  const linksForGrid: Record<string, string[]> = {}
+  for (const code of Object.keys(kinds)) linksForGrid[code] = linksOf(code)
 
   const writeBatch = async () => {
     if (progress) return
@@ -360,123 +377,62 @@ function BatchSteps({
       />
 
       {step === 1 ? (
-        <section className="space-y-6">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">New sections</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Not written yet. Written from the departments linked to each one, the strategic brief and
-              the concept messages. The AI suggested the departments; add or remove them.
-            </p>
-          </div>
-          {newOnes.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Every AI-written section is already written.</p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {newOnes.map((s, i) => (
-                <BatchTile
-                  key={s.section_code}
-                  index={i}
-                  section={s}
-                  batchNo={batchNo}
-                  picked={draft.newTicked.includes(s.section_code)}
-                  onToggle={() => toggle("newTicked", s.section_code)}
-                  offLabel={`Not in Batch ${batchNo}`}
-                  links={linksOf(s.section_code)}
-                  onLinksChange={setLinks}
-                  departments={departments}
-                  deptName={deptName}
-                  isRtl={isRtl}
-                  style={
-                    <StylePicker
-                      section={s}
-                      pendingStyle={draft.styles[s.section_code]}
-                      onPendingChange={(code, change) => change.writing_style && setStyle(code, change.writing_style)}
-                    />
-                  }
-                />
-              ))}
+        <section className="space-y-5">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Report sections</h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Click the Batch {batchNo} pill on the sections to write now, from their approved departments.
+                On a section from an earlier batch, &quot;Update in Batch {batchNo}&quot; adds the departments you
+                pick (and the client&apos;s changes, if they commented on it). Earlier batches&apos; sections and
+                departments can&apos;t be removed.
+              </p>
             </div>
-          )}
-
-          {fixes.length > 0 && (
-            <>
-              <div className="pt-2">
-                <h2 className="text-lg font-bold text-slate-900">Client asked for changes</h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Pick one to fix it in Batch {batchNo}: the AI makes the client&apos;s changes (and adds any
-                  department you pick). Sections the client didn&apos;t comment on were approved.
-                </p>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                {fixes.map((s, i) => (
-                  <BatchTile
-                    key={s.section_code}
-                    index={i}
-                    section={s}
-                    batchNo={batchNo}
-                    picked={fixTicked.includes(s.section_code)}
-                    onToggle={() => toggle("fixTicked", s.section_code)}
-                    offLabel="Not fixed yet"
-                    onLabel={`Fix in Batch ${batchNo}`}
-                    links={linksOf(s.section_code)}
-                    onLinksChange={setLinks}
-                    departments={
-                      takesDepartmentData(s)
-                        ? departments.filter((d) => !(s.feeders ?? []).includes(d.department_code))
-                        : []
-                    }
-                    deptName={deptName}
-                    isRtl={isRtl}
-                    note={`Batch ${s.batch_no} · ${s.mode === "manual" ? "you make these changes in the Report Builder" : "the AI makes these changes"}`}
-                    comments={commentsByCode.get(s.section_code)?.comments}
-                    departmentsOptional
-                  />
-                ))}
-              </div>
-            </>
-          )}
-          <div className="pt-2">
-            <h2 className="text-lg font-bold text-slate-900">Written in earlier batches</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Pick one to update it with the new departments&apos; data: the AI keeps its text and adds
-              what the data brings. It moves into Batch {batchNo} and the client reviews it there.
-            </p>
-          </div>
-          {updates.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No section written in an earlier batch can take department data.</p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {updates.map((s, i) => (
-                <BatchTile
-                  key={s.section_code}
-                  index={i}
-                  section={s}
-                  batchNo={batchNo}
-                  picked={draft.updateTicked.includes(s.section_code)}
-                  onToggle={() => toggle("updateTicked", s.section_code)}
-                  offLabel="Keep as it is"
-                  onLabel={`Update in Batch ${batchNo}`}
-                  links={linksOf(s.section_code)}
-                  onLinksChange={setLinks}
-                  departments={departments.filter((d) => !(s.feeders ?? []).includes(d.department_code))}
-                  deptName={deptName}
-                  isRtl={isRtl}
-                  note={earlierBatchNote(s, overview)}
-                />
-              ))}
+            <div className="shrink-0 text-sm tabular-nums text-slate-400">
+              {shown.length} total
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                {picked.length} in Batch {batchNo}
+              </span>
             </div>
-          )}
+          </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
-            {!canContinue && <span className="hidden text-xs text-amber-700 sm:block">{problems[0]}</span>}
-            <Button
-              onClick={() => setStep(2)}
-              disabled={!canContinue}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
-            >
-              Continue
-              <ArrowRight className="ml-1.5 h-4 w-4" />
-            </Button>
+          <DepartmentCoverage departments={departments} feeders={feeders} isRtl={isRtl} />
+
+          <PlanSectionGrid
+            cycleId={cycleId}
+            sections={shown}
+            feeders={feeders}
+            departments={departments}
+            onPendingChange={(code, change) => {
+              const style = change.writing_style
+              if (style) setDraft({ ...draft, styles: { ...draft.styles, [code]: style } })
+            }}
+            pending={pending}
+            isRtl={isRtl}
+            laterBatch={{
+              batchNo,
+              codes: draft.ticked,
+              onToggle: toggle,
+              kinds,
+              links: linksForGrid,
+              onLinksChange: setLinks,
+              departmentsOptional: [...commented],
+            }}
+          />
+
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <AddSectionPicker cycleId={cycleId} departments={departments} />
+            <div className="flex items-center gap-3">
+              {!canContinue && <span className="hidden text-xs text-amber-700 sm:block">{problems[0]}</span>}
+              <Button
+                onClick={() => setStep(2)}
+                disabled={!canContinue}
+                className="bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                Continue
+                <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </section>
       ) : (
@@ -524,14 +480,6 @@ function BatchSteps({
   )
 }
 
-/** "In Batch 1 · Approved by client": where an earlier section is now. */
-function earlierBatchNote(s: CycleReportSection, overview: BatchesOverview): string {
-  const batch = overview.batches.find((b) => b.batch_no === s.batch_no)
-  if (batch?.share_status === "approved") return `In Batch ${s.batch_no} · approved by the client, who approves it again`
-  if (batch?.share_status === "pending") return `In Batch ${s.batch_no} · with the client`
-  return `In Batch ${s.batch_no}`
-}
-
 /**
  * Run `fn` on each section, 4 at a time, then once more on the failed ones
  * after a short pause. Returns the sections that still failed.
@@ -557,121 +505,6 @@ async function runEachOnce(
     if (result.status === "rejected") failed.push(sections[index])
   })
   return failed
-}
-
-/** One section tile: number, title, layer, departments, optional style, the batch pill. */
-function BatchTile({
-  index,
-  section,
-  batchNo,
-  picked,
-  onToggle,
-  offLabel,
-  onLabel,
-  links,
-  onLinksChange,
-  departments,
-  deptName,
-  isRtl,
-  style,
-  note,
-  comments,
-  departmentsOptional = false,
-}: {
-  index: number
-  section: CycleReportSection
-  batchNo: number
-  picked: boolean
-  onToggle: () => void
-  offLabel: string
-  onLabel?: string
-  links: string[]
-  onLinksChange: (code: string, codes: string[]) => void
-  departments: FeederDepartment[]
-  deptName: Map<string, string>
-  isRtl: boolean
-  style?: React.ReactNode
-  note?: string
-  /** The client's comments, for a section they asked to change. */
-  comments?: string[]
-  /** A client fix needs no department. */
-  departmentsOptional?: boolean
-}) {
-  const layer = SECTION_LAYERS[section.layer]
-  const needsDepartment = picked && links.length === 0 && !departmentsOptional
-  return (
-    <div
-      className={cn(
-        "relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm",
-        needsDepartment && "border-amber-200",
-      )}
-    >
-      <div dir={isRtl ? "rtl" : "ltr"} className="flex items-start gap-3">
-        <span className="mt-0.5 inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-semibold tabular-nums text-slate-500">
-          {String(index + 1).padStart(2, "0")}
-        </span>
-        <div className="min-w-0 flex-1 space-y-2.5">
-          <h3 className="text-start text-sm font-semibold leading-snug text-slate-900">{section.title}</h3>
-          {note && <p className="text-xs text-slate-500">{note}</p>}
-          {comments && comments.length > 0 && (
-            <ul className="space-y-1 rounded-xl bg-red-50 p-3 text-xs text-red-900">
-              {comments.map((comment, i) => (
-                <li key={i}>“{comment}”</li>
-              ))}
-            </ul>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", layer?.color)}>
-              {layer?.label ?? section.layer}
-            </span>
-            {style}
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-pressed={picked}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                picked
-                  ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
-                  : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50",
-              )}
-            >
-              {picked && <Check className="h-3 w-3" />}
-              {picked ? (onLabel ?? `Batch ${batchNo}`) : offLabel}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {links.map((code) => (
-              <span key={code} className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700">
-                {deptName.get(code) ?? code}
-              </span>
-            ))}
-            {(departments.length > 0 || !departmentsOptional) && (
-            <FeederPicker
-              sectionCode={section.section_code}
-              departments={departments}
-              selected={links}
-              onFeedersChange={onLinksChange}
-            >
-              <button
-                type="button"
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium",
-                  needsDepartment
-                    ? "border-amber-300 bg-amber-50 text-amber-800"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
-                )}
-              >
-                {links.length > 0 ? "Change" : departmentsOptional ? "Add a department (optional)" : "Add a department"}
-                <ChevronDown className="h-3 w-3 opacity-60" />
-              </button>
-            </FeederPicker>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 /** What the batch will write or update, and what it is written from. */
@@ -774,7 +607,7 @@ const BATCH_TIPS = [
 
 function LinksLoader() {
   return (
-    <AiLoadingScreen
+    <AiLoadingOverlay
       title="Linking the new departments"
       subtitle="Finding which sections each newly approved department belongs to."
       milestones={["Reading the department answers", "Matching them to sections"]}
@@ -798,7 +631,7 @@ function WritingLoader({
 }) {
   const percent = total > 0 ? Math.min(99, Math.round((done / total) * 100)) : 0
   return (
-    <AiLoadingScreen
+    <AiLoadingOverlay
       title={`Writing Batch ${batchNo}`}
       subtitle={
         saved

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { PageLoader } from "@/components/ui/spinner"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
-import { AiLoadingScreen } from "@/components/report/AiLoadingScreen"
+import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 import { PlanHeader, StepIndicator } from "@/components/report/PlanPageHeader"
 import { SuggestedThemesEditor } from "@/components/report/SuggestedThemesEditor"
 import {
@@ -676,7 +676,7 @@ const BATCH_ONE_TIPS = [
 /** Shown while the Batch 1 themes are made. */
 function ThemesLoader() {
   return (
-    <AiLoadingScreen
+    <AiLoadingOverlay
       title="Suggesting themes"
       subtitle="Finding the story threads in the brief and the concept messages."
       milestones={["Reading the brief and concept messages", "Finding the themes"]}
@@ -691,7 +691,7 @@ function ThemesLoader() {
 function WritingLoader({ done, total, saved }: { done: number; total: number; saved: boolean }) {
   const percent = total > 0 ? Math.min(99, Math.round((done / total) * 100)) : 0
   return (
-    <AiLoadingScreen
+    <AiLoadingOverlay
       title="Writing Batch 1"
       subtitle={
         saved
