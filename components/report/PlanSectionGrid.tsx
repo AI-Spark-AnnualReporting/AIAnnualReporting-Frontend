@@ -86,6 +86,8 @@ export interface BatchOneChoice {
  */
 export interface LaterBatchChoice {
   batchNo: number
+  /** The screen's name on the pills: "Batch N", or "Draft 1". */
+  label: string
   codes: string[]
   onToggle: (sectionCode: string) => void
   /** The sections this batch can take, and how. */
@@ -385,8 +387,8 @@ function SectionTile({
             {laterBatch && laterKind && (
               <BatchOnePill
                 inBatchOne={inLaterBatch}
-                onLabel={laterKind === "earlier" ? `Update in Batch ${laterBatch.batchNo}` : `Batch ${laterBatch.batchNo}`}
-                offLabel={laterKind === "earlier" ? `Batch ${section.batch_no}` : `Not in Batch ${laterBatch.batchNo}`}
+                onLabel={laterKind === "earlier" ? `Update in ${laterBatch.label}` : laterBatch.label}
+                offLabel={laterKind === "earlier" ? `Batch ${section.batch_no}` : `Not in ${laterBatch.label}`}
                 onToggle={() => laterBatch.onToggle(section.section_code)}
               />
             )}

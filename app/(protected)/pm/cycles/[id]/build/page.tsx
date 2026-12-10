@@ -190,13 +190,18 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   // Batch delivery: the builder holds every section in a batch. There is no
   // Executive Summary, Review Plan or Assemble until the full report (Stage 3).
   // Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md
-  const batchMode = readiness?.delivery_mode === "batches"
+  const batchCycle = readiness?.delivery_mode === "batches"
+  // Draft 1 has started (Stage 3): the builder shows the full report like any
+  // cycle, every section editable, with Assemble and report sharing
+  // (plan batch-delivery-stage-3.md).
+  const fullReport = batchCycle && !!readiness?.plan_locked
+  const batchMode = batchCycle && !fullReport
   // Each batch's client status: its sections are read-only while the client
   // has it, and for good once they approve. The server refuses edits too.
   const batchesQuery = useQuery({
     queryKey: ["pm", "batches", cycleId],
     queryFn: () => pmApi.getBatches(cycleId),
-    enabled: batchMode && isSpark,
+    enabled: batchCycle && isSpark,
   })
   const lockedForAll = signedOff || sentToClient
   // Every section in a batch (all batches): for the share chips.
@@ -415,7 +420,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
             // cycle page: the builder's predecessor is the plan, and landing a
             // step further out than the arrow promises is its own surprise.
             if (window.history.length > 1) router.back()
-            else if (batchMode) router.push(`/pm/cycles/${cycleId}`)
+            else if (batchCycle) router.push(`/pm/cycles/${cycleId}`)
             else router.push(`/pm/cycles/${cycleId}/plan?step=2`)
           }}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
@@ -441,14 +446,27 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           // batch's comments are read on its own tab (user decision 2026-12-10).
           <BatchShareControls cycleId={cycleId} batchNos={viewingBatch ? [viewingBatch] : []} isSpark={isSpark} />
         )}
+        {fullReport && (
+          // The client's last comments on the batches, to work into Draft 1.
+          <BatchShareControls
+            cycleId={cycleId}
+            batchNos={(batchesQuery.data?.batches ?? [])
+              .filter((b) => b.share_status === "changes_requested")
+              .map((b) => b.batch_no)}
+            isSpark={isSpark}
+          />
+        )}
         {!batchMode && (
           <>
-            <Link href={`/pm/cycles/${cycleId}/plan`} className="shrink-0">
-              <Button variant="outline" className="border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
-                <ClipboardList className="mr-1.5 h-4 w-4" />
-                Review Plan
-              </Button>
-            </Link>
+            {/* A batch cycle has no plan screen. */}
+            {!batchCycle && (
+              <Link href={`/pm/cycles/${cycleId}/plan`} className="shrink-0">
+                <Button variant="outline" className="border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                  <ClipboardList className="mr-1.5 h-4 w-4" />
+                  Review Plan
+                </Button>
+              </Link>
+            )}
             <AssembleEntry cycleId={cycleId} />
           </>
         )}

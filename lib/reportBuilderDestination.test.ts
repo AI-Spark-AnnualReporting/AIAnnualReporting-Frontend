@@ -46,4 +46,11 @@ assert.equal(d.label, "View Approved Report")
 d = pickReportBuilderDestination(id, { plan_locked: true, findings_locked: true, report_approved: true })
 assert.equal(d.screen, "build")
 
+// Batch cycle before Draft 1: back to the cycle page; once started, the builder.
+d = pickReportBuilderDestination(id, { delivery_mode: "batches" })
+assert.equal(d.screen, "cycle")
+assert.equal(d.href, "/pm/cycles/c1")
+d = pickReportBuilderDestination(id, { delivery_mode: "batches", plan_locked: true, findings_locked: true })
+assert.equal(d.screen, "build")
+
 console.log("reportBuilderDestination: all checks passed")

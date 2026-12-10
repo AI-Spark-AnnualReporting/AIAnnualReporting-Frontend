@@ -1145,7 +1145,24 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             their own page, which is also the only way into the builder. */}
       </div>
 
-      {sparkBatches && <ReportBatchesCard cycleId={id} />}
+      {sparkBatches && (
+        <ReportBatchesCard
+          cycleId={id}
+          // Same as the normal Analyze button: run it, then open the findings
+          // (also on failure, where Analyze can be tried again). Analysed
+          // already, or no credits: just open the findings.
+          findingsChecked={!!draftFindings?.checked_at}
+          analyzing={checkDrafts.isPending}
+          onAnalyze={() => {
+            const findingsPage = `/pm/cycles/${id}/findings`
+            if (draftFindings?.checked_at || analyzeCredits.blocked) {
+              router.push(findingsPage)
+              return
+            }
+            checkDrafts.mutate(undefined, { onSettled: () => router.push(findingsPage) })
+          }}
+        />
+      )}
 
       {/* ── Kickoff never finished ──
            The brief is saved but POST /pm/kickoff never completed, so no
@@ -1286,7 +1303,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
       {/* ── Completion Banner ── */}
       {/* Follows approval, not just submission: it used to say "waiting for
           approval" even with every department already approved. */}
-      {allApproved ? (
+      {/* Batch cycles: the Report batches card says what comes next (Stage 3). */}
+      {allApproved && sparkBatches ? null : allApproved ? (
         <div className="flex gap-3 rounded-xl border-2 border-green-300 bg-green-50 p-5">
           <Trophy className="h-6 w-6 text-green-600 shrink-0 mt-0.5" />
           <div>

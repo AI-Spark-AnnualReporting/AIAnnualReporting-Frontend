@@ -1,16 +1,18 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { Layers, MessageSquareText } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { StartDraftOneDialog } from "@/components/report/StartDraftOneDialog"
 import { pmApi, type BatchSummary, type BatchesOverview } from "@/lib/api/pm"
 import { cn } from "@/lib/utils"
 
 /* Batch delivery (Spark only): where each part of the report stands, on the
-   cycle page. One row per batch, then the next batch, Draft 1 and Final draft.
-   Draft 1 and Final draft only show their wait text until Stage 3.
-   Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md */
+   cycle page. One row per batch, then the next batch, then the full report
+   (Draft 1, then its later versions: one report, user decision 2026-12-10).
+   Spec: AIAnnualReporting/.claude/plans/batch-delivery-stage-2.md and -stage-3.md */
 
 interface Row {
   key: string
@@ -18,7 +20,8 @@ interface Row {
   title: string
   status: { label: string; tone: string }
   detail: string
-  action?: { label: string; href: string; primary?: boolean }
+  /** A link, or (no href) a button that runs onClick. */
+  action?: { label: string; href?: string; onClick?: () => void; primary?: boolean }
   active?: boolean
 }
 
@@ -131,35 +134,68 @@ function batchesFinished(overview: BatchesOverview): boolean {
   return allApproved && !overview.can_make_next
 }
 
-/** Draft 1 and Final draft: wait text only until Stage 3. */
-function finalRows(overview: BatchesOverview, start: number): Row[] {
+/**
+ * The full report: Draft 1, then its later versions. Analyze the drafts and
+ * Start Draft 1 come first, once every department is in a batch.
+ */
+function fullReportRow(
+  cycleId: string,
+  overview: BatchesOverview,
+  number: number,
+  onStart: () => void,
+  analyze: AnalyzeProps,
+): Row {
   const approved = overview.departments.length
   const total = overview.departments_total
-  const draftOne: Row = batchesFinished(overview)
-    ? {
-        key: "draft-1",
-        number: start,
-        title: "Draft 1",
-        status: { label: "Next", tone: TONES.working },
-        detail: `Every department is approved (${approved} of ${total}). Draft 1 comes next, with the client's last comments.`,
-      }
-    : {
-        key: "draft-1",
-        number: start,
-        title: "Draft 1",
-        status: { label: "Not started", tone: TONES.idle },
-        detail: `Opens when every department is approved (${approved} of ${total} approved)`,
-      }
-  return [
-    draftOne,
-    {
-      key: "final",
-      number: start + 1,
-      title: "Final draft",
-      status: { label: "Not started", tone: TONES.idle },
-      detail: "After client comments on Draft 1",
-    },
-  ]
+  const stage = overview.full_report?.stage ?? (batchesFinished(overview) ? "analyze" : "waiting")
+  const row = { key: "full-report", number, title: "Full report draft" }
+  if (stage === "approved") {
+    return {
+      ...row,
+      status: { label: "Approved by client", tone: TONES.done },
+      detail: "The client approved the full report.",
+      action: { label: "View report", href: `/pm/cycles/${cycleId}/report` },
+    }
+  }
+  if (stage === "draft") {
+    return {
+      ...row,
+      status: { label: overview.full_report?.report_label || "Draft 1 in progress", tone: TONES.working },
+      detail: "Write the sections still empty, then review the whole report, assemble it and share it.",
+      // Once assembled the report has a version label: open the report screen.
+      action: overview.full_report?.report_label
+        ? { label: "Open report", href: `/pm/cycles/${cycleId}/report`, primary: true }
+        : { label: "Continue Draft 1", href: `/pm/cycles/${cycleId}/draft-one`, primary: true },
+      active: true,
+    }
+  }
+  if (stage === "start") {
+    return {
+      ...row,
+      status: { label: "Ready", tone: TONES.working },
+      detail: "The findings are confirmed. Draft 1 writes the sections still empty, with the client's last comments.",
+      action: { label: "Start Draft 1", onClick: onStart, primary: true },
+      active: true,
+    }
+  }
+  if (stage === "analyze") {
+    return {
+      ...row,
+      status: { label: "Next", tone: TONES.working },
+      detail: `Every department is approved (${approved} of ${total}). Analyze the drafts first, then start Draft 1.`,
+      action: {
+        label: analyze.analyzing ? "Analyzing…" : analyze.findingsChecked ? "View findings" : "Analyze the drafts",
+        onClick: analyze.analyzing ? undefined : analyze.onAnalyze,
+        primary: true,
+      },
+      active: true,
+    }
+  }
+  return {
+    ...row,
+    status: { label: "Not started", tone: TONES.idle },
+    detail: `Opens when every department is approved and in a batch (${approved} of ${total} approved)`,
+  }
 }
 
 /**
@@ -187,11 +223,19 @@ function ReviewMessagesStrip({ cycleId }: { cycleId: string }) {
   )
 }
 
-export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
+/** Analyze the drafts, run by the cycle page (its loader and credit check). */
+interface AnalyzeProps {
+  findingsChecked: boolean
+  analyzing: boolean
+  onAnalyze: () => void
+}
+
+export function ReportBatchesCard({ cycleId, ...analyze }: { cycleId: string } & AnalyzeProps) {
   const query = useQuery({
     queryKey: ["pm", "batches", cycleId],
     queryFn: () => pmApi.getBatches(cycleId),
   })
+  const [confirmStart, setConfirmStart] = useState(false)
 
   if (query.isPending) {
     return <div className="h-40 animate-pulse rounded-2xl border border-slate-100 bg-white" />
@@ -211,7 +255,7 @@ export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
   const rows = batchRows(cycleId, overview)
   const next = nextRow(cycleId, overview)
   if (next) rows.push(next)
-  rows.push(...finalRows(overview, rows.length + 1))
+  rows.push(fullReportRow(cycleId, overview, rows.length + 1, () => setConfirmStart(true), analyze))
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
@@ -226,6 +270,7 @@ export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
         <p className="text-xs text-slate-500">Where each part of the report stands and who is holding it</p>
       </div>
       {overview.messages_awaiting_approval && <ReviewMessagesStrip cycleId={cycleId} />}
+      <StartDraftOneDialog cycleId={cycleId} open={confirmStart} onOpenChange={setConfirmStart} />
       <ol>
         {rows.map((row) => (
           <li
@@ -249,7 +294,17 @@ export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
               </div>
               <p className="mt-0.5 text-xs text-slate-500">{row.detail}</p>
             </div>
-            {row.action && (
+            {row.action && !row.action.href && (
+              <Button
+                size="sm"
+                onClick={row.action.onClick}
+                disabled={!row.action.onClick}
+                className="bg-indigo-600 text-white hover:bg-indigo-700"
+              >
+                {row.action.label}
+              </Button>
+            )}
+            {row.action?.href && (
               <Link href={row.action.href}>
                 <Button
                   size="sm"

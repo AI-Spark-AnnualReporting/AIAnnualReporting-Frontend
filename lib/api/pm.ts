@@ -651,6 +651,23 @@ export interface BatchSummary {
   sent_sections: string[]
 }
 
+/** Batch number used for Draft 1's screen (batches start at 1). */
+export const DRAFT_ONE = 0
+
+/** The API path of a batch screen, or of Draft 1's screen (same routes underneath). */
+function batchPath(cycleId: string, batchNo: number): string {
+  if (batchNo === DRAFT_ONE) return `/pm/cycles/${cycleId}/draft-one`
+  return `/pm/cycles/${cycleId}/batches/${batchNo}`
+}
+
+/** Where the full report (Draft 1) stands. */
+export interface FullReportStatus {
+  /** waiting: departments still to come; analyze; start: Start Draft 1; draft: started; approved. */
+  stage: "waiting" | "analyze" | "start" | "draft" | "approved"
+  /** The report's review label, e.g. "v1 · With the client". */
+  report_label?: string | null
+}
+
 export interface BatchesOverview {
   batches: BatchSummary[]
   next_batch_no: number
@@ -664,6 +681,7 @@ export interface BatchesOverview {
   messages_awaiting_approval?: boolean
   /** Sections the client asked to change, waiting for the next batch. */
   client_changes: { batch_no: number; section_code: string; comments: string[] }[]
+  full_report?: FullReportStatus | null
 }
 
 /** The PM's choices on a batch screen before "Go ahead", kept on the server. */
@@ -1382,6 +1400,11 @@ export const pmApi = {
   },
 
   /** Batch delivery: where each batch stands and whether the next can be made. */
+  /** Batch delivery: start Draft 1, the full report. Departments can't be added after it. */
+  startDraftOne: async (cycleId: string): Promise<void> => {
+    await apiClient.post(`/pm/cycles/${cycleId}/draft-one/start`)
+  },
+
   getBatches: async (cycleId: string): Promise<BatchesOverview> => {
     const { data } = await apiClient.get<BatchesOverview>(`/pm/cycles/${cycleId}/batches`)
     return data
@@ -1394,7 +1417,7 @@ export const pmApi = {
    */
   startBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices> => {
     const { data } = await apiClient.post<{ choices: BatchChoices }>(
-      `/pm/cycles/${cycleId}/batches/${batchNo}/links`,
+      `${batchPath(cycleId, batchNo)}/links`,
       undefined,
       { timeout: 120000 },
     )
@@ -1404,7 +1427,7 @@ export const pmApi = {
   /** The saved choices of a batch screen, or null. */
   getBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices | null> => {
     const { data } = await apiClient.get<{ choices: BatchChoices | null }>(
-      `/pm/cycles/${cycleId}/batches/${batchNo}/choices`,
+      `${batchPath(cycleId, batchNo)}/choices`,
     )
     return data.choices
   },
@@ -1416,7 +1439,7 @@ export const pmApi = {
     choices: BatchChoicesInput,
   ): Promise<BatchChoices> => {
     const { data } = await apiClient.put<{ choices: BatchChoices }>(
-      `/pm/cycles/${cycleId}/batches/${batchNo}/choices`,
+      `${batchPath(cycleId, batchNo)}/choices`,
       choices,
     )
     return data.choices
@@ -1430,7 +1453,7 @@ export const pmApi = {
     sections: { section_code: string; writing_style?: WritingStyle; departments?: string[] }[],
   ): Promise<string[]> => {
     const { data } = await apiClient.put<{ section_codes: string[] }>(
-      `/pm/cycles/${cycleId}/batches/${batchNo}/sections`,
+      `${batchPath(cycleId, batchNo)}/sections`,
       { sections },
     )
     return data.section_codes

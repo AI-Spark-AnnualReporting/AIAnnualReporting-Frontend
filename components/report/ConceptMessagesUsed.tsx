@@ -58,7 +58,15 @@ export function ConceptMessagesUsed({
   const groups = groupMessagesByArea(areas, messages)
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-      <h2 className="text-sm font-semibold text-slate-900">Concept messages used</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-slate-900">Concept messages used</h2>
+        {/* The client's choices are approved and used (user request 2026-12-10). */}
+        {clientChose && (
+          <span className="rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700">
+            Client approved
+          </span>
+        )}
+      </div>
       <p className="mt-1 text-xs text-muted-foreground">
         {clientChose
           ? "The messages the client chose, the lead one first. Messages they marked “Not used” are left out."
