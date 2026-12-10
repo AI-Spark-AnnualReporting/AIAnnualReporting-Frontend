@@ -106,11 +106,27 @@ export function isDraftedForYou(section: CycleReportSection): boolean {
   return isAssistedStatement(section.section_code) || section.section_code === "about_company"
 }
 
-/** AI-written sections the AI may write, and the "Draft it for me" ones, can be in Batch 1. */
+/**
+ * Any section can be in a batch except the ones made automatically (the
+ * cover, the Table of Contents). User decision 2026-12-10.
+ */
 export function canBeInBatchOne(section: CycleReportSection): boolean {
+  return section.mode !== "auto"
+}
+
+/** Batch 1: the AI writes AI-written sections and drafts the "Draft it for me" ones; the PM fills the rest. */
+export function aiWritesInBatchOne(section: CycleReportSection): boolean {
   if (isDraftedForYou(section)) return true
   return section.mode === "generate" && section.ai_allowed
 }
+
+/** Batch 2 … N: the AI writes AI-written sections and analyses Analyze ones from departments; the PM fills the rest. */
+export function aiWritesInLaterBatch(section: CycleReportSection): boolean {
+  if (section.mode === "analyze") return true
+  return section.mode === "generate" && section.ai_allowed
+}
+
+const FILLED_BY_PM_TEXT = "You fill this in the Report Builder."
 
 export function PlanSectionGrid({
   cycleId,
@@ -280,12 +296,18 @@ function SectionTile({
   const needsStyle =
     !readOnly &&
     showsStyle &&
-    (!onBatchScreen || inBatchOne || (inLaterBatch && laterKind === "new")) &&
+    (!onBatchScreen ||
+      (inBatchOne && aiWritesInBatchOne(section)) ||
+      (inLaterBatch && laterKind === "new" && aiWritesInLaterBatch(section))) &&
     !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
   // seconds), so it doesn't look like the click did nothing. The rest of the
   // page stays usable.
   const removing = useIsRemoving(cycleId, section.section_code)
+  // On a batch screen a section the PM fills has no writing style to pick.
+  const filledByPm =
+    (!!batchOne && !aiWritesInBatchOne(section)) ||
+    (!!laterBatch && laterKind === "new" && !aiWritesInLaterBatch(section))
 
   return (
     <div
@@ -344,7 +366,7 @@ function SectionTile({
                 readOnly={readOnly || onBatchScreen}
               />
             )}
-            {showsStyle && (
+            {showsStyle && !filledByPm && (
               <StylePicker
                 section={section}
                 pendingStyle={pendingStyle}
@@ -370,7 +392,9 @@ function SectionTile({
             )}
           </div>
           {laterBatch ? (
-            laterKind ? (
+            laterKind === "new" && filledByPm ? (
+              <p className="text-xs italic text-slate-500">{FILLED_BY_PM_TEXT}</p>
+            ) : laterKind ? (
               <BatchDepartments
                 section={section}
                 lockedCodes={laterKind === "earlier" ? (section.feeders ?? []) : []}
@@ -378,27 +402,25 @@ function SectionTile({
                 onLinksChange={laterBatch.onLinksChange}
                 departments={departments}
                 deptByCode={deptByCode}
-                optional={laterKind === "earlier" && laterBatch.departmentsOptional.includes(section.section_code)}
+                optional={
+                  (laterKind === "earlier" && laterBatch.departmentsOptional.includes(section.section_code)) ||
+                  // Theme Rationale is written from the theme; departments only add to it.
+                  (laterKind === "new" && isThemeSection(section.section_code))
+                }
                 needed={inLaterBatch}
               />
             ) : (
-              <FeederArea
-                section={section}
-                mode={chosenMode}
-                feederCodes={feederCodes}
-                documentUploaded={documentUploaded}
-                isExtract={isExtract}
-                isAnalyze={isAnalyze}
-                departments={departments}
-                deptByCode={deptByCode}
-                onPendingChange={onPendingChange}
-                readOnly
-              />
+              // Nothing to pick here (e.g. a section the PM filled in an earlier batch).
+              section.batch_no != null && (
+                <p className="text-xs italic text-slate-500">In Batch {section.batch_no}.</p>
+              )
             )
           ) : onBatchScreen ? (
             inBatchOne && (
               <p className="text-xs italic text-slate-500">
-                {statementOnBatchScreen
+                {!aiWritesInBatchOne(section)
+                  ? FILLED_BY_PM_TEXT
+                  : statementOnBatchScreen
                   ? "Drafted by the AI from the company description, the strategic brief and the concept messages, in the company's tone."
                   : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
               </p>

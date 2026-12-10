@@ -647,6 +647,8 @@ export interface BatchSummary {
   /** pending / changes_requested / approved / revoked; null if never sent. */
   share_status: string | null
   version_no: number | null
+  /** Sections this batch sent the client, including ones updated in a later batch since. */
+  sent_sections: string[]
 }
 
 export interface BatchesOverview {
@@ -662,10 +664,22 @@ export interface BatchesOverview {
   client_changes: { batch_no: number; section_code: string; comments: string[] }[]
 }
 
-export interface BatchLinks {
-  /** Section code → codes of new departments suggested for it. */
+/** The PM's choices on a batch screen before "Go ahead", kept on the server. */
+export interface BatchChoicesInput {
+  /** Section codes put in the batch. */
+  sections: string[]
+  /** Section code → department codes. */
   links: Record<string, string[]>
-  new_departments: string[]
+  /** Section code → writing style. */
+  styles: Record<string, WritingStyle>
+}
+
+export interface BatchChoices extends BatchChoicesInput {
+  batch_no: number
+  /** Departments frozen when the Batch N screen first opened (empty for Batch 1). */
+  departments: string[]
+  saved_by?: string | null
+  saved_at?: string | null
 }
 
 export type { AreaRole, AreaOfFocus } from "@/lib/areasOfFocus"
@@ -1371,20 +1385,46 @@ export const pmApi = {
   },
 
   /** Batch 2+: the AI's suggested sections for each newly approved department. Nothing is saved. */
-  suggestBatchLinks: async (cycleId: string, batchNo: number): Promise<BatchLinks> => {
-    const { data } = await apiClient.post<BatchLinks>(
+  /**
+   * Batch 2+: start the batch screen. The first call freezes the approved
+   * departments and saves the AI's links; later calls return the saved choices.
+   */
+  startBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices> => {
+    const { data } = await apiClient.post<{ choices: BatchChoices }>(
       `/pm/cycles/${cycleId}/batches/${batchNo}/links`,
       undefined,
       { timeout: 120000 },
     )
-    return data
+    return data.choices
+  },
+
+  /** The saved choices of a batch screen, or null. */
+  getBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices | null> => {
+    const { data } = await apiClient.get<{ choices: BatchChoices | null }>(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/choices`,
+    )
+    return data.choices
+  },
+
+  /** Auto-save the choices of a batch screen. */
+  saveBatchChoices: async (
+    cycleId: string,
+    batchNo: number,
+    choices: BatchChoicesInput,
+  ): Promise<BatchChoices> => {
+    const { data } = await apiClient.put<{ choices: BatchChoices }>(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/choices`,
+      choices,
+    )
+    return data.choices
   },
 
   /** Batch 2+: the new sections of the batch, each with its style and departments. */
   setBatch: async (
     cycleId: string,
     batchNo: number,
-    sections: { section_code: string; writing_style: WritingStyle; departments: string[] }[],
+    // Style and departments only for sections the AI writes; the PM fills the rest.
+    sections: { section_code: string; writing_style?: WritingStyle; departments?: string[] }[],
   ): Promise<string[]> => {
     const { data } = await apiClient.put<{ section_codes: string[] }>(
       `/pm/cycles/${cycleId}/batches/${batchNo}/sections`,

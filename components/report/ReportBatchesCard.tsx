@@ -47,9 +47,24 @@ function batchScreen(cycleId: string, batchNo: number): string {
 
 /** One row per batch. A batch with nothing written yet goes back to its screen. */
 function batchRows(cycleId: string, overview: BatchesOverview): Row[] {
+  const latestNo = overview.batches.length
   return overview.batches.map((batch) => {
     const written = batch.written_count > 0
     const version = batch.version_no ? ` · version ${batch.version_no}` : ""
+    // An earlier batch that went to the client: what it sent, and its own
+    // Builder tab to read it (user decision 2026-12-10).
+    if (batch.share_status && batch.batch_no < latestNo) {
+      const sent = batch.sent_sections.length
+      return {
+        key: `batch-${batch.batch_no}`,
+        number: batch.batch_no,
+        title: `Batch ${batch.batch_no}`,
+        status: batchStatus(batch),
+        detail: `${sent} ${sent === 1 ? "section" : "sections"} sent${version}`,
+        action: { label: "View sections", href: `/pm/cycles/${cycleId}/build?batch=${batch.batch_no}` },
+        active: false,
+      }
+    }
     return {
       key: `batch-${batch.batch_no}`,
       number: batch.batch_no,

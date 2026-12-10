@@ -6,14 +6,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PageLoader } from "@/components/ui/spinner"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
+import { BatchHowTo } from "@/components/report/BatchHowTo"
+import { BatchSaveStatus } from "@/components/report/BatchSaveStatus"
+import { useBatchChoicesAutoSave } from "@/hooks/useBatchChoicesAutoSave"
 import { DepartmentCoverage } from "@/components/report/DepartmentCoverage"
 import { type FeederDepartment } from "@/components/report/FeederPicker"
 import { PlanHeader, StepIndicator } from "@/components/report/PlanPageHeader"
-import { PlanSectionGrid, isDraftedForYou } from "@/components/report/PlanSectionGrid"
+import {
+  PlanSectionGrid,
+  aiWritesInLaterBatch,
+  canBeInBatchOne,
+  isDraftedForYou,
+} from "@/components/report/PlanSectionGrid"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { usePMCycleSections } from "@/hooks/useReportBuilder"
@@ -47,48 +55,16 @@ interface CycleForBatch {
   content_language?: string
 }
 
-/** The PM's choices, kept in this browser until "Go ahead" (as on the Batch 1 screen). */
+/**
+ * The PM's choices on this screen. Kept on the server and auto-saved (plan
+ * batch-choices-server-save.md, user decision 2026-12-10); sections only move
+ * into the batch on "Go ahead".
+ */
 interface BatchDraft {
   /** Sections in this batch: new ones and earlier ones to update. */
   ticked: string[]
   links: Record<string, string[]>
   styles: Record<string, WritingStyle>
-}
-
-// v2: the grid screen (2026-12-09). A draft from the earlier screen is not read.
-function draftKey(cycleId: string, batchNo: number): string {
-  return `batch-draft-v2:${cycleId}:${batchNo}`
-}
-
-function readDraft(cycleId: string, batchNo: number): BatchDraft | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(draftKey(cycleId, batchNo))
-    return raw ? (JSON.parse(raw) as BatchDraft) : null
-  } catch {
-    return null
-  }
-}
-
-function saveDraft(cycleId: string, batchNo: number, draft: BatchDraft): void {
-  try {
-    window.localStorage.setItem(draftKey(cycleId, batchNo), JSON.stringify(draft))
-  } catch {
-    // Not kept; the choices still work on screen.
-  }
-}
-
-function clearDraft(cycleId: string, batchNo: number): void {
-  try {
-    window.localStorage.removeItem(draftKey(cycleId, batchNo))
-  } catch {
-    // Nothing to clear.
-  }
-}
-
-/** AI-written and not Theme Rationale: the sections department data can go into. */
-function takesDepartmentData(s: CycleReportSection): boolean {
-  return s.mode === "generate" && s.ai_allowed && s.section_code !== THEME_RATIONALE_CODE
 }
 
 function isWritten(s: CycleReportSection): boolean {
@@ -99,7 +75,8 @@ type BatchKind = "new" | "earlier"
 
 /** An earlier batch's section this batch can update. */
 function canBeUpdated(s: CycleReportSection, commented: Set<string>): boolean {
-  return s.mode === "generate" || isDraftedForYou(s) || commented.has(s.section_code)
+  if (s.mode === "generate" || s.mode === "analyze") return true
+  return isDraftedForYou(s) || commented.has(s.section_code)
 }
 
 /**
@@ -118,7 +95,9 @@ function batchKinds(
   for (const s of sections) {
     const inNoOtherBatch = s.batch_no == null || s.batch_no === batchNo
     const inEarlierBatch = !!s.batch_no && s.batch_no < batchNo
-    if (!isWritten(s) && takesDepartmentData(s) && inNoOtherBatch) {
+    // Any section not written yet can be new in this batch, except the ones
+    // made automatically (user decision 2026-12-10).
+    if (!isWritten(s) && canBeInBatchOne(s) && inNoOtherBatch) {
       kinds[s.section_code] = "new"
     } else if (isWritten(s) && inEarlierBatch && canBeUpdated(s, commented)) {
       kinds[s.section_code] = "earlier"
@@ -211,35 +190,53 @@ function BatchSteps({
   // Builder (the AI never applies them). The comments are read there.
   const commented = new Set(overview.client_changes.map((c) => c.section_code))
   const kinds = batchKinds(shown, batchNo, commented)
-  const departments: FeederDepartment[] = overview.departments.map((d) => ({
-    department_code: d.code,
-    department_name: d.name,
-  }))
-  const deptName = new Map(departments.map((d) => [d.department_code, d.department_name]))
   const isRtl = cycle.content_language === "arabic"
 
-  // The AI's links for the new departments: one call when the screen opens.
+  // The batch's saved choices. The first call for a batch freezes the approved
+  // departments and saves the AI's links; later calls return what was saved
+  // and don't ask the AI again (user decision 2026-12-10).
   const linksQuery = useQuery({
-    queryKey: ["pm", "batch-links", cycleId, batchNo],
-    queryFn: () => pmApi.suggestBatchLinks(cycleId, batchNo),
+    queryKey: ["pm", "batch-choices", cycleId, batchNo],
+    queryFn: () => pmApi.startBatchChoices(cycleId, batchNo),
     retry: false,
     staleTime: Infinity,
+    // Dropped when the screen closes, so coming back always loads the latest
+    // saved choices (a cached copy would be shown, then auto-saved over them).
+    gcTime: 0,
   })
+  const saved = linksQuery.data
+
+  // Departments this batch can use: those frozen when it started, plus any
+  // already used by a section (shown by name). A department approved later
+  // waits for the next batch.
+  const usedCodes = new Set(shown.flatMap((s) => s.feeders ?? []))
+  const departments: FeederDepartment[] = overview.departments
+    .filter((d) => (saved?.departments ?? []).includes(d.code) || usedCodes.has(d.code))
+    .map((d) => ({ department_code: d.code, department_name: d.name }))
+  const deptName = new Map(departments.map((d) => [d.department_code, d.department_name]))
 
   const [step, setStep] = useState<1 | 2>(1)
-  const [draft, setDraft] = useState<BatchDraft | null>(() => readDraft(cycleId, batchNo))
-  // First visit: start from the saved picks and the AI's suggestions once they arrive.
-  if (!draft && linksQuery.data) {
+  const [draft, setDraft] = useState<BatchDraft | null>(null)
+  // Once loaded: start from the saved choices (the AI's links the first time).
+  if (!draft && saved) {
     setDraft({
-      ticked: shown.filter((s) => kinds[s.section_code] === "new" && s.batch_no === batchNo).map((s) => s.section_code),
-      links: startingLinks(shown, kinds, linksQuery.data.links),
-      styles: {},
+      ticked:
+        saved.sections.length > 0
+          ? saved.sections
+          : shown.filter((s) => kinds[s.section_code] === "new" && s.batch_no === batchNo).map((s) => s.section_code),
+      links: startingLinks(shown, kinds, saved.links),
+      styles: saved.styles,
     })
   }
-  useEffect(() => {
-    if (draft) saveDraft(cycleId, batchNo, draft)
-  }, [cycleId, batchNo, draft])
-  const [agreed, setAgreed] = useState(false)
+  const save = useBatchChoicesAutoSave(
+    cycleId,
+    batchNo,
+    draft ? { sections: draft.ticked, links: draft.links, styles: draft.styles } : null,
+  )
+  // Nothing moves forward half-saved (user decision 2026-12-10).
+  const allSaved = save.status === "saved"
+  // The consent pop-up on "Go ahead" (user 2026-12-10: a pop-up, not a checkbox).
+  const [confirming, setConfirming] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number; saved: boolean } | null>(null)
 
   if (progress) {
@@ -274,16 +271,21 @@ function BatchSteps({
     draft.styles[s.section_code] ?? s.writing_style ?? null
   const picked = shown.filter((s) => kinds[s.section_code] && draft.ticked.includes(s.section_code))
   const pickedNew = picked.filter((s) => kinds[s.section_code] === "new")
+  // New sections the AI writes (or analyses); the PM fills the rest in the Builder.
+  const pickedAi = pickedNew.filter(aiWritesInLaterBatch)
+  const pickedByPm = pickedNew.filter((s) => !aiWritesInLaterBatch(s))
   const pickedEarlier = picked.filter((s) => kinds[s.section_code] === "earlier")
   const pickedUpdates = pickedEarlier.filter((s) => !commented.has(s.section_code))
   const pickedFixes = pickedEarlier.filter((s) => commented.has(s.section_code))
   const problems: string[] = []
   if (picked.length === 0) problems.push(`Put at least one section in Batch ${batchNo} to continue.`)
-  if (pickedNew.some((s) => !styleOf(s))) problems.push("Choose a writing style for every new section.")
-  if ([...pickedNew, ...pickedUpdates].some((s) => linksOf(s.section_code).length === 0)) {
+  if (pickedAi.some((s) => !styleOf(s))) problems.push("Choose a writing style for every new section.")
+  // Theme Rationale is written from the theme, so it needs no department.
+  const needDepartment = [...pickedAi.filter((s) => s.section_code !== THEME_RATIONALE_CODE), ...pickedUpdates]
+  if (needDepartment.some((s) => linksOf(s.section_code).length === 0)) {
     problems.push("Every picked section needs at least one department.")
   }
-  const canContinue = problems.length === 0
+  const canContinue = problems.length === 0 && allSaved
   const mustAgree = !overview.client_chose_messages
 
   const toggle = (code: string) => {
@@ -305,6 +307,12 @@ function BatchSteps({
   })
   const pending: PendingSources = {}
   for (const [code, style] of Object.entries(draft.styles)) pending[code] = { writing_style: style }
+  // New departments the AI linked to no section: told on the page (user 2026-12-10).
+  // New = frozen for this batch and used by no section yet.
+  const newCodes = (saved?.departments ?? []).filter((code) => !usedCodes.has(code))
+  const unlinkedNames = newCodes
+    .filter((code) => !Object.values(saved?.links ?? {}).some((codes) => codes.includes(code)))
+    .map((code) => deptName.get(code) ?? code)
   const linksForGrid: Record<string, string[]> = {}
   for (const code of Object.keys(kinds)) linksForGrid[code] = linksOf(code)
 
@@ -312,18 +320,18 @@ function BatchSteps({
     if (progress) return
     // Fixes go through the same update call: the server adds the client's comments.
     const moved = [...pickedUpdates, ...pickedFixes]
-    const total = pickedNew.length + moved.length
+    const total = pickedAi.length + moved.length
     setProgress({ done: 0, total, saved: false })
     onWritingChange(true)
     try {
       await pmApi.setBatch(
         cycleId,
         batchNo,
-        pickedNew.map((s) => ({
-          section_code: s.section_code,
-          writing_style: styleOf(s)!,
-          departments: linksOf(s.section_code),
-        })),
+        pickedNew.map((s) =>
+          aiWritesInLaterBatch(s)
+            ? { section_code: s.section_code, writing_style: styleOf(s)!, departments: linksOf(s.section_code) }
+            : { section_code: s.section_code },
+        ),
       )
     } catch (err) {
       toast.error((err as ApiError)?.message || `Couldn't save Batch ${batchNo}. Try again.`)
@@ -331,7 +339,6 @@ function BatchSteps({
       onWritingChange(false)
       return
     }
-    clearDraft(cycleId, batchNo)
     setProgress({ done: 0, total, saved: true })
 
     let done = 0
@@ -339,8 +346,10 @@ function BatchSteps({
       done += 1
       setProgress({ done, total, saved: true })
     }
-    const failedNew = await withOneRetry(pickedNew, async (s) => {
-      await pmApi.generateSection(cycleId, s.section_code)
+    const failedNew = await withOneRetry(pickedAi, async (s) => {
+      // An Analyze section is analysed from its departments, as "Re-analyse" does in the Builder.
+      if (s.mode === "analyze") await pmApi.runAnalysis(cycleId, s.section_code)
+      else await pmApi.generateSection(cycleId, s.section_code)
       onWritten()
     })
     const failedUpdates = await withOneRetry(moved, async (s) => {
@@ -389,21 +398,37 @@ function BatchSteps({
           <div className="flex items-end justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Report sections</h2>
-              <p className="mt-0.5 text-sm text-slate-500">
-                Click the Batch {batchNo} pill on the sections to write now, from their approved departments.
-                On a section from an earlier batch, &quot;Update in Batch {batchNo}&quot; adds the departments you
-                pick. A section the client commented on needs no department: it moves into Batch {batchNo} and you
-                make their changes in the Report Builder. Earlier batches&apos; sections and departments can&apos;t be
-                removed.
-              </p>
             </div>
             <div className="shrink-0 text-sm tabular-nums text-slate-400">
               {shown.length} total
               <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
                 {picked.length} in Batch {batchNo}
               </span>
+              <span className="ml-3">
+                <BatchSaveStatus save={save} />
+              </span>
             </div>
           </div>
+
+          <BatchHowTo
+            title={`How to fill Batch ${batchNo}`}
+            steps={[
+              <>Click <b>&quot;Not in Batch {batchNo}&quot;</b> on a section to put it in this batch.</>,
+              <>AI-written and Analyze sections: pick a department (<b>&quot;Needs a source&quot;</b>) and a writing style.</>,
+              <>Other sections need no picks: you fill them in the Report Builder.</>,
+              <>
+                A section from an earlier batch: click <b>&quot;Update in Batch {batchNo}&quot;</b> to add new
+                department data. If the client commented on it, no department is needed: you make their changes in
+                the Report Builder. Earlier batches&apos; sections and departments can&apos;t be removed.
+              </>,
+            ]}
+          />
+          {unlinkedNames.length > 0 && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              The AI didn&apos;t find a section for {unlinkedNames.join(", ")}. Pick its sections yourself: click
+              &quot;Needs a source&quot; on a section and choose the department.
+            </p>
+          )}
 
           <DepartmentCoverage departments={departments} feeders={feeders} isRtl={isRtl} />
 
@@ -432,7 +457,11 @@ function BatchSteps({
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <AddSectionPicker cycleId={cycleId} departments={departments} />
             <div className="flex items-center gap-3">
-              {!canContinue && <span className="hidden text-xs text-amber-700 sm:block">{problems[0]}</span>}
+              {problems.length > 0 ? (
+                <span className="hidden text-xs text-amber-700 sm:block">{problems[0]}</span>
+              ) : (
+                !allSaved && <BatchSaveStatus save={save} />
+              )}
               <Button
                 onClick={() => setStep(2)}
                 disabled={!canContinue}
@@ -448,23 +477,28 @@ function BatchSteps({
         <section className="space-y-5">
           <BatchSummaryCard
             batchNo={batchNo}
-            pickedNew={pickedNew}
-            pickedUpdates={pickedUpdates}
-            pickedFixes={pickedFixes}
+            pickedNew={pickedAi}
+            pickedByPm={pickedByPm}
+            // Commented sections are listed with the updates (no separate group, user 2026-12-10).
+            pickedUpdates={pickedEarlier}
             linksOf={linksOf}
             deptName={deptName}
             clientChose={overview.client_chose_messages}
             messageCount={(cycle.concept_messages ?? []).length}
             isRtl={isRtl}
           />
-          {mustAgree && (
-            <Checkbox
-              id="batch-consent"
-              checked={agreed}
-              onCheckedChange={setAgreed}
-              label={`I understand: the client hasn't chosen their concept messages yet, so Batch ${batchNo} uses all concept messages with equal weight.`}
-            />
-          )}
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title={`Write Batch ${batchNo}?`}
+            description={`The client hasn't chosen their concept messages yet, so Batch ${batchNo} uses all concept messages with equal weight.`}
+            confirmLabel={`Yes, write Batch ${batchNo}`}
+            variant="default"
+            onConfirm={() => {
+              setConfirming(false)
+              writeBatch()
+            }}
+          />
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <Button
               variant="outline"
@@ -475,8 +509,9 @@ function BatchSteps({
               Back to sections
             </Button>
             <Button
-              onClick={writeBatch}
-              disabled={mustAgree && !agreed}
+              // Once the client chose their messages there is nothing to agree to.
+              onClick={() => (mustAgree ? setConfirming(true) : writeBatch())}
+              disabled={!allSaved}
               className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               <Sparkles className="mr-1.5 h-4 w-4" />
@@ -520,8 +555,8 @@ async function runEachOnce(
 function BatchSummaryCard({
   batchNo,
   pickedNew,
+  pickedByPm,
   pickedUpdates,
-  pickedFixes,
   linksOf,
   deptName,
   clientChose,
@@ -530,8 +565,8 @@ function BatchSummaryCard({
 }: {
   batchNo: number
   pickedNew: CycleReportSection[]
+  pickedByPm: CycleReportSection[]
   pickedUpdates: CycleReportSection[]
-  pickedFixes: CycleReportSection[]
   linksOf: (code: string) => string[]
   deptName: Map<string, string>
   clientChose: boolean
@@ -544,7 +579,7 @@ function BatchSummaryCard({
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-slate-900">What Batch {batchNo} will write</h2>
         <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-          {pickedNew.length + pickedUpdates.length + pickedFixes.length} sections
+          {pickedNew.length + pickedByPm.length + pickedUpdates.length} sections
         </span>
       </div>
 
@@ -563,20 +598,20 @@ function BatchSummaryCard({
           <SummaryList sections={pickedNew} detail={names} isRtl={isRtl} />
         </>
       )}
+      {pickedByPm.length > 0 && (
+        <>
+          <p className="mt-5 text-xs font-medium uppercase tracking-wider text-slate-500">
+            You fill these in the Report Builder
+          </p>
+          <SummaryList sections={pickedByPm} detail={() => ""} isRtl={isRtl} />
+        </>
+      )}
       {pickedUpdates.length > 0 && (
         <>
           <p className="mt-5 text-xs font-medium uppercase tracking-wider text-slate-500">
             Updated with new department data (their text is kept)
           </p>
           <SummaryList sections={pickedUpdates} detail={names} isRtl={isRtl} />
-        </>
-      )}
-      {pickedFixes.length > 0 && (
-        <>
-          <p className="mt-5 text-xs font-medium uppercase tracking-wider text-slate-500">
-            Client asked for changes (you make them in the Report Builder)
-          </p>
-          <SummaryList sections={pickedFixes} detail={names} isRtl={isRtl} />
         </>
       )}
     </div>

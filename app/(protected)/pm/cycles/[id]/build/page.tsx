@@ -3,9 +3,11 @@
 import { Suspense, use, useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { pmApi } from "@/lib/api/pm"
+import { reportReviewApi } from "@/lib/api/reportReview"
+import { QUERY_KEYS } from "@/lib/constants"
 import { RouteGuard } from "@/components/auth/RouteGuard"
 import {
   useBuildReadiness,
@@ -32,6 +34,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import { SectionList } from "@/components/report/SectionList"
 import { SectionDetail } from "@/components/report/SectionDetail"
+import type { ApiError } from "@/lib/api/client"
 import type { ContentLanguage, CycleReportSection } from "@/types"
 import { AssembleEntry } from "@/components/report/AssembleEntry"
 import { SectionOutlineDialog } from "@/components/report/SectionOutlineDialog"
@@ -85,6 +88,21 @@ function batchLockNote(
     return `The client approved Batch ${batchNo}, so this section is read-only. Put it in a later batch to update it.`
   }
   return null
+}
+
+/**
+ * A section the client commented on, in an earlier batch, can move into the
+ * latest batch while that batch hasn't gone to the client yet (user decision
+ * 2026-12-10). Then the PM makes the client's changes there; no AI runs.
+ */
+function canMoveIntoLatest(
+  batchNo: number | null | undefined,
+  latestBatch: number,
+  latestStatus: string | null | undefined,
+  clientCommented: boolean,
+): boolean {
+  if (!clientCommented || !batchNo || batchNo >= latestBatch) return false
+  return !latestStatus
 }
 
 /** The batches that have sections, in order (batch delivery). */
@@ -181,9 +199,62 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
     enabled: batchMode && isSpark,
   })
   const lockedForAll = signedOff || sentToClient
+  // Every section in a batch (all batches): for the share chips.
   const sections = (sectionsQuery.data ?? []).filter(
     (s) => !isReportGeneratedSection(s) && (!batchMode || !!s.batch_no),
   )
+  // Batch delivery: the list shows one batch at a time, the latest by default
+  // (user decision 2026-12-10). Tabs switch to an earlier batch to read it.
+  // A batch whose sections all moved on (updated in a later batch) still has a
+  // tab: it was sent to the client.
+  const batchSummaries = batchesQuery.data?.batches ?? []
+  const allBatchNos = batchNumbers(sections)
+  for (const summary of batchSummaries) {
+    if (summary.share_status && !allBatchNos.includes(summary.batch_no)) allBatchNos.push(summary.batch_no)
+  }
+  allBatchNos.sort((a, b) => a - b)
+  const latestBatch = allBatchNos[allBatchNos.length - 1] ?? 0
+  // "View sections" on the cycle page opens a batch's own tab (?batch=1).
+  const [pickedBatch, setPickedBatch] = useState<number | null>(() => {
+    const asked = Number(searchParams.get("batch"))
+    return Number.isInteger(asked) && asked > 0 ? asked : null
+  })
+  const viewingBatch = pickedBatch && allBatchNos.includes(pickedBatch) ? pickedBatch : latestBatch
+  // An earlier batch that went to the client is shown as the client read it
+  // (user decision 2026-12-10): every section it had, with that text,
+  // read-only, including sections updated in a later batch since.
+  const viewingSummary = batchSummaries.find((b) => b.batch_no === viewingBatch)
+  const showSentCopy =
+    batchMode && viewingBatch < latestBatch && !!viewingSummary?.share_status && !!viewingSummary.version_no
+  const sentQuery = useQuery({
+    queryKey: ["pm", "batch-sent", cycleId, viewingBatch, viewingSummary?.version_no],
+    queryFn: () => reportReviewApi.batchSentSections(cycleId, viewingBatch, viewingSummary?.version_no ?? 0),
+    enabled: showSentCopy && isSpark,
+  })
+  // Section code → the later batch it was updated in (shown as its sent text).
+  const movedOn = new Map<string, number>()
+  let shownSections = batchMode ? sections.filter((s) => s.batch_no === viewingBatch) : sections
+  if (showSentCopy && sentQuery.data) {
+    const allRows = sectionsQuery.data ?? []
+    const fromCopy: CycleReportSection[] = []
+    // Only the sections this batch sent (a later batch's copy also repeats
+    // earlier batches' sections; the server tells which ones are its own).
+    const ownCodes = viewingSummary?.sent_sections ?? []
+    for (const sent of sentQuery.data) {
+      if (!ownCodes.includes(sent.section_code)) continue
+      const live = allRows.find((s) => s.section_code === sent.section_code)
+      if (!live) continue
+      if (live.batch_no === viewingBatch) {
+        fromCopy.push(live)
+      } else {
+        if (live.batch_no) movedOn.set(live.section_code, live.batch_no)
+        fromCopy.push({ ...live, content: sent.content ?? "", batch_no: viewingBatch })
+      }
+    }
+    shownSections = fromCopy
+  }
+  const qc = useQueryClient()
+  const [moving, setMoving] = useState(false)
 
   // Scroll to the clicked subsection once its section's body has rendered.
   //
@@ -242,26 +313,68 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   // Redirect effect above handles this — render a skeleton meanwhile.
   if (readiness && !readiness.can_build) return <PageLoader />
 
-  const ordered = [...sections].sort((a, b) => a.display_order - b.display_order)
-  const total = sections.length
+  const ordered = [...shownSections].sort((a, b) => a.display_order - b.display_order)
+  const total = shownSections.length
   // How much of the report has something in it. Auto sections are rendered at
   // assembly time, so they count as done. The Executive Summary is not in this
   // list at all: it is synthetic, so it can't move the counter.
-  const written = sections.filter(isSectionReady).length
+  const written = shownSections.filter(isSectionReady).length
   const writtenPct = total > 0 ? Math.round((written / total) * 100) : 0
   // Default to the first section until the PM picks one — derived during render
   // (no effect) so the initial selection never causes a cascading re-render.
   const effectiveCode = selectedCode ?? ordered[0]?.section_code ?? null
   const selected =
-    sections.find((s) => s.section_code === effectiveCode) ?? null
+    shownSections.find((s) => s.section_code === effectiveCode) ??
+    sections.find((s) => s.section_code === effectiveCode) ??
+    null
+  const selectedMovedTo = selected ? movedOn.get(selected.section_code) : undefined
   const selectedBatch = batchesQuery.data?.batches.find((b) => b.batch_no === selected?.batch_no)
   const clientCommented = !!batchesQuery.data?.client_changes.some(
     (c) => c.section_code === selected?.section_code,
   )
-  const batchNote = batchMode
-    ? batchLockNote(selected?.batch_no, selectedBatch?.share_status, clientCommented)
-    : null
+  const latestStatus = batchesQuery.data?.batches.find((b) => b.batch_no === latestBatch)?.share_status
+  const canMove =
+    !selectedMovedTo && canMoveIntoLatest(selected?.batch_no, latestBatch, latestStatus, clientCommented)
+  const moveIntoLatest = async () => {
+    if (!selected || moving) return
+    setMoving(true)
+    try {
+      // No departments: it only moves; the PM makes the client's changes.
+      await pmApi.updateIntoBatch(cycleId, latestBatch, selected.section_code, [])
+      await qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
+      await qc.invalidateQueries({ queryKey: ["pm", "batches", cycleId] })
+      setPickedBatch(latestBatch)
+      toast.success(`Moved into Batch ${latestBatch}. Make the client's changes now.`)
+    } catch (err) {
+      toast.error((err as ApiError)?.message || "Couldn't move this section. Try again.")
+    } finally {
+      setMoving(false)
+    }
+  }
+  const batchNoteText = !batchMode
+    ? null
+    : selectedMovedTo
+      ? `Updated in Batch ${selectedMovedTo}. This is the text the client saw in Batch ${viewingBatch}. The current text is in the Batch ${selectedMovedTo} tab.`
+      : batchLockNote(selected?.batch_no, selectedBatch?.share_status, clientCommented)
+  const batchNote = canMove ? (
+    <span className="flex flex-wrap items-center gap-3">
+      <span>The client asked for changes here. Move it into Batch {latestBatch} to make them.</span>
+      <Button size="sm" onClick={moveIntoLatest} disabled={moving} className="bg-indigo-600 text-white hover:bg-indigo-700">
+        {moving ? "Moving…" : `Move into Batch ${latestBatch}`}
+      </Button>
+    </span>
+  ) : batchNoteText
   const reportLocked = lockedForAll || !!batchNote
+  const commentedCodes = new Set((batchesQuery.data?.client_changes ?? []).map((c) => c.section_code))
+  const lockedCodes = batchMode
+    ? ordered
+        .filter((s) => {
+          if (movedOn.has(s.section_code)) return true
+          const status = batchesQuery.data?.batches.find((b) => b.batch_no === s.batch_no)?.share_status
+          return !!batchLockNote(s.batch_no, status, commentedCodes.has(s.section_code))
+        })
+        .map((s) => s.section_code)
+    : []
   // The Executive Summary has no section row — the rail selects it by its
   // synthetic code and the right pane swaps in its own read-only panel.
   const execSummarySelected = effectiveCode === EXECUTIVE_SUMMARY_CODE
@@ -324,7 +437,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           Outline
         </Button>
         {batchMode && (
-          <BatchShareControls cycleId={cycleId} batchNos={batchNumbers(sections)} isSpark={isSpark} />
+          <BatchShareControls cycleId={cycleId} batchNos={allBatchNos} isSpark={isSpark} />
         )}
         {!batchMode && (
           <>
@@ -360,6 +473,29 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
         <div
           className={`${listFolded ? "hidden" : "flex"} w-[360px] shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm`}
         >
+          {batchMode && allBatchNos.length > 1 && (
+            <div className="flex shrink-0 gap-1 border-b border-slate-100 px-3 pt-3" role="tablist">
+              {allBatchNos.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="tab"
+                  aria-selected={n === viewingBatch}
+                  onClick={() => {
+                    setPickedBatch(n)
+                    setSelectedCode(null)
+                  }}
+                  className={
+                    n === viewingBatch
+                      ? "rounded-t-lg border-b-2 border-indigo-600 px-3 py-2 text-sm font-semibold text-indigo-700"
+                      : "rounded-t-lg px-3 py-2 text-sm font-medium text-slate-500 hover:text-slate-800"
+                  }
+                >
+                  Batch {n}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="shrink-0 border-b border-slate-100 px-5 py-4">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
@@ -447,6 +583,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
         onOpenChange={setOutlineOpen}
         onSelect={setSelectedCode}
         reportLocked={lockedForAll}
+        lockedCodes={lockedCodes}
         isRtl={isRtl}
       />
     </div>

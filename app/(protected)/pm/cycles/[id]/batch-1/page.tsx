@@ -6,22 +6,26 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PageLoader } from "@/components/ui/spinner"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
+import { BatchHowTo } from "@/components/report/BatchHowTo"
+import { BatchSaveStatus } from "@/components/report/BatchSaveStatus"
+import { useBatchChoicesAutoSave } from "@/hooks/useBatchChoicesAutoSave"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 import { PlanHeader, StepIndicator } from "@/components/report/PlanPageHeader"
 import { SuggestedThemesEditor } from "@/components/report/SuggestedThemesEditor"
 import {
   PlanSectionGrid,
   WRITING_STYLES,
+  aiWritesInBatchOne,
   canBeInBatchOne,
   isDraftedForYou,
 } from "@/components/report/PlanSectionGrid"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { usePMCycleSections } from "@/hooks/useReportBuilder"
-import { pmApi, type ConceptMessage, type SuggestedTheme } from "@/lib/api/pm"
+import { pmApi, type BatchChoices, type ConceptMessage, type SuggestedTheme } from "@/lib/api/pm"
 import type { ApiError } from "@/lib/api/client"
 import type { AreaOfFocus } from "@/lib/areasOfFocus"
 import { mapWithConcurrency } from "@/lib/concurrency"
@@ -67,48 +71,6 @@ function batchOneStarted(sections: CycleReportSection[]): boolean {
   return sections.some((s) => s.batch_no === 1 && !!s.content?.trim())
 }
 
-/**
- * The PM's Batch 1 choices are only sent on "Go ahead". Until then they are
- * kept in this browser, so a reload (or coming back later) does not lose them.
- */
-interface BatchOneDraft {
-  ticked: string[]
-  styles: Record<string, WritingStyle>
-}
-
-function draftKey(cycleId: string): string {
-  return `batch-one-draft:${cycleId}`
-}
-
-/** The choices kept in this browser for this cycle, or null when there are none. */
-function readDraft(cycleId: string): BatchOneDraft | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(draftKey(cycleId))
-    return raw ? (JSON.parse(raw) as BatchOneDraft) : null
-  } catch {
-    return null
-  }
-}
-
-/** Keep the choices in this browser (best effort: private mode may refuse). */
-function saveDraft(cycleId: string, draft: BatchOneDraft): void {
-  try {
-    window.localStorage.setItem(draftKey(cycleId), JSON.stringify(draft))
-  } catch {
-    // Not kept; the choices still work on screen.
-  }
-}
-
-/** Forget the kept choices once Batch 1 is saved on the server. */
-function clearDraft(cycleId: string): void {
-  try {
-    window.localStorage.removeItem(draftKey(cycleId))
-  } catch {
-    // Nothing to clear.
-  }
-}
-
 /** Ticked at the start: what was saved before, or Theme Rationale. */
 function initialTicks(candidates: CycleReportSection[]): string[] {
   const saved = candidates.filter((s) => s.batch_no === 1).map((s) => s.section_code)
@@ -132,7 +94,19 @@ export default function BatchOnePage({ params }: { params: Promise<{ id: string 
   const dashboardData = dashboard.data as DashboardForBatchOne | undefined
   const cycle = dashboardData?.cycle
   const sections = sectionsQuery.data ?? []
-  const loaded = !!cycle && !!sectionsQuery.data
+  // The PM's choices saved on the server (plan batch-choices-server-save.md);
+  // null before the first change. An error (e.g. not a batches cycle) counts as none.
+  const choicesQuery = useQuery({
+    queryKey: ["pm", "batch-choices", id, 1],
+    queryFn: () => pmApi.getBatchChoices(id, 1),
+    enabled: isSpark,
+    retry: false,
+    staleTime: Infinity,
+    // Dropped when the screen closes, so coming back always loads the latest
+    // saved choices (a cached copy would be shown, then auto-saved over them).
+    gcTime: 0,
+  })
+  const loaded = !!cycle && !!sectionsQuery.data && choicesQuery.isFetched
   const notBatches = loaded && !writing && cycle?.delivery_mode !== "batches"
   const alreadyWritten = loaded && !writing && batchOneStarted(sections)
 
@@ -149,6 +123,7 @@ export default function BatchOnePage({ params }: { params: Promise<{ id: string 
       cycleId={id}
       cycle={cycle}
       sections={sections}
+      savedChoices={choicesQuery.data ?? null}
       departments={dashboardData?.departments ?? []}
       onWritingChange={setWriting}
     />
@@ -159,12 +134,14 @@ function BatchOneSteps({
   cycleId,
   cycle,
   sections,
+  savedChoices,
   departments,
   onWritingChange,
 }: {
   cycleId: string
   cycle: CycleForBatchOne
   sections: CycleReportSection[]
+  savedChoices: BatchChoices | null
   departments: Array<{ department_code: string; department_name: string }>
   onWritingChange: (writing: boolean) => void
 }) {
@@ -174,7 +151,7 @@ function BatchOneSteps({
   const candidates = shown.filter(canBeInBatchOne)
   const [step, setStep] = useState<1 | 2>(1)
   const [ticked, setTicked] = useState<string[]>(
-    () => readDraft(cycleId)?.ticked ?? initialTicks(candidates),
+    () => savedChoices?.sections ?? initialTicks(candidates),
   )
 
   // A section the PM adds on this screen goes straight into Batch 1. Done while
@@ -188,14 +165,15 @@ function BatchOneSteps({
     setTicked((prev) => [...prev, ...addedCodes.filter((code) => !prev.includes(code))])
   }
   const [styles, setStyles] = useState<Record<string, WritingStyle>>(
-    () => readDraft(cycleId)?.styles ?? {},
+    () => savedChoices?.styles ?? {},
   )
-  useEffect(() => {
-    saveDraft(cycleId, { ticked, styles })
-  }, [cycleId, ticked, styles])
+  // Auto-saved on the server; nothing moves forward half-saved (user decision 2026-12-10).
+  const save = useBatchChoicesAutoSave(cycleId, 1, { sections: ticked, links: {}, styles })
+  const allSaved = save.status === "saved"
   // The consent box before "Go ahead" (Stage 1 wording: the client has not
   // chosen its concept messages yet).
-  const [agreed, setAgreed] = useState(false)
+  // The consent pop-up on "Go ahead" (user 2026-12-10: a pop-up, not a checkbox).
+  const [confirming, setConfirming] = useState(false)
   // True while a theme edit is saving (or failed), so "Go ahead" waits for it.
   const [themesBusy, setThemesBusy] = useState(false)
 
@@ -225,10 +203,13 @@ function BatchOneSteps({
   const styleOf = (s: CycleReportSection): WritingStyle | null =>
     styles[s.section_code] ?? s.writing_style ?? null
   const tickedSections = candidates.filter((s) => ticked.includes(s.section_code))
+  // Only these are written by the AI; the PM fills the rest in the Builder
+  // (user decision 2026-12-10).
+  const aiSections = tickedSections.filter(aiWritesInBatchOne)
   // The "Draft it for me" sections (statements, About the Company) have no writing style.
-  const needingStyle = tickedSections.filter((s) => !isDraftedForYou(s) && !styleOf(s))
+  const needingStyle = aiSections.filter((s) => !isDraftedForYou(s) && !styleOf(s))
   const missingStyle = needingStyle.length > 0
-  const canContinue = tickedSections.length > 0 && !missingStyle
+  const canContinue = tickedSections.length > 0 && !missingStyle && allSaved
   const isRtl = cycle.content_language === "arabic"
 
   const toggle = (code: string) => {
@@ -237,14 +218,14 @@ function BatchOneSteps({
 
   const writeBatchOne = async () => {
     if (progress) return
-    setProgress({ done: 0, total: tickedSections.length, saved: false })
+    setProgress({ done: 0, total: aiSections.length, saved: false })
     onWritingChange(true)
     try {
       await pmApi.setBatchOne(
         cycleId,
         tickedSections.map((s) => ({
           section_code: s.section_code,
-          writing_style: isDraftedForYou(s) ? undefined : styleOf(s)!,
+          writing_style: aiWritesInBatchOne(s) && !isDraftedForYou(s) ? styleOf(s)! : undefined,
         })),
       )
     } catch (err) {
@@ -254,11 +235,10 @@ function BatchOneSteps({
       return
     }
     // The server holds the choices now.
-    clearDraft(cycleId)
-    setProgress({ done: 0, total: tickedSections.length, saved: true })
+    setProgress({ done: 0, total: aiSections.length, saved: true })
 
-    const failed = await writeSections(cycleId, tickedSections, (done) =>
-      setProgress({ done, total: tickedSections.length, saved: true }),
+    const failed = await writeSections(cycleId, aiSections, (done) =>
+      setProgress({ done, total: aiSections.length, saved: true }),
     )
     // The Builder reads build-readiness first; a cached "not ready" from an
     // earlier visit would send the PM straight back to the cycle page.
@@ -309,16 +289,14 @@ function BatchOneSteps({
           <div className="flex items-end justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Report sections</h2>
-              <p className="mt-0.5 text-sm text-slate-500">
-                Click the Batch 1 pill on the sections to write now. They are written from the company
-                description, the strategic brief and the concept messages, in the company&apos;s tone; no
-                department is needed.
-              </p>
             </div>
             <div className="shrink-0 text-sm tabular-nums text-slate-400">
               {shown.length} total
               <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
                 {tickedSections.length} in Batch 1
+              </span>
+              <span className="ml-3">
+                <BatchSaveStatus save={save} />
               </span>
               {missingStyle && (
                 <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
@@ -327,6 +305,18 @@ function BatchOneSteps({
               )}
             </div>
           </div>
+
+          <BatchHowTo
+            title="How to fill Batch 1"
+            steps={[
+              <>Click <b>&quot;Not in Batch 1&quot;</b> on a section to put it in this batch.</>,
+              <>
+                AI-written sections: pick a writing style. The AI writes them from the company description, the
+                strategic brief and the concept messages; no department is needed.
+              </>,
+              <>Other sections need no picks: you fill them in the Report Builder.</>,
+            ]}
+          />
 
           <PlanSectionGrid
             cycleId={cycleId}
@@ -345,12 +335,14 @@ function BatchOneSteps({
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <AddSectionPicker cycleId={cycleId} departments={departments} batchOneScreen />
             <div className="flex items-center gap-3">
-              {!canContinue && (
+              {tickedSections.length === 0 || missingStyle ? (
                 <span className="hidden text-xs text-amber-700 sm:block">
                   {tickedSections.length === 0
                     ? "Put at least one section in Batch 1 to continue."
                     : "Choose a writing style for every Batch 1 section to continue."}
                 </span>
+              ) : (
+                !allSaved && <BatchSaveStatus save={save} />
               )}
               <Button
                 onClick={() => setStep(2)}
@@ -400,11 +392,17 @@ function BatchOneSteps({
               )}
             </div>
           </div>
-          <Checkbox
-            id="batch-one-consent"
-            checked={agreed}
-            onCheckedChange={setAgreed}
-            label="I understand: the client hasn't chosen their concept messages yet, so Batch 1 uses all concept messages with equal weight."
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title="Write Batch 1?"
+            description="The client hasn't chosen their concept messages yet, so Batch 1 uses all concept messages with equal weight."
+            confirmLabel="Yes, write Batch 1"
+            variant="default"
+            onConfirm={() => {
+              setConfirming(false)
+              writeBatchOne()
+            }}
           />
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <Button
@@ -416,8 +414,8 @@ function BatchOneSteps({
               Back to sections
             </Button>
             <Button
-              onClick={writeBatchOne}
-              disabled={!agreed || themesBusy}
+              onClick={() => setConfirming(true)}
+              disabled={themesBusy || !allSaved}
               className="bg-indigo-600 text-white hover:bg-indigo-700"
             >
               <Sparkles className="mr-1.5 h-4 w-4" />
@@ -625,6 +623,13 @@ function SectionWayBadge({
     return (
       <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
         Drafted for you
+      </span>
+    )
+  }
+  if (!aiWritesInBatchOne(section)) {
+    return (
+      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+        You fill it in
       </span>
     )
   }

@@ -204,7 +204,41 @@ async function blobErrorMessage(err: unknown, fallback: string): Promise<string>
   return fallback
 }
 
+/** One section of a batch as the client read it (from the batch's saved version). */
+export interface BatchSentSection {
+  section_code: string
+  title: string
+  type?: string
+  content?: string | null
+}
+
+/** The text the server puts on plan sections not shared yet (review.LATER_BATCH_TEXT). */
+const LATER_BATCH_TEXT = "Coming in a later batch."
+
 export const reportReviewApi = {
+  /**
+   * Batch delivery: the sections of a batch's latest saved version, as the
+   * client read them (the Builder's tab for an earlier batch). Leaves out the
+   * plan sections the client saw as "Coming in a later batch".
+   */
+  batchSentSections: async (
+    cycleId: string,
+    batch: number,
+    versionNo: number,
+  ): Promise<BatchSentSection[]> => {
+    const { data } = await apiClient.get<{ structured_content: BatchSentSection[] }>(
+      `/pm/cycles/${cycleId}/report-review/versions/${versionNo}`,
+      { params: { report: `batch_${batch}` } },
+    )
+    const sent: BatchSentSection[] = []
+    for (const section of data.structured_content ?? []) {
+      const text = (section.content ?? "").trim()
+      if (section.type === "auto" || !text || text === LATER_BATCH_TEXT) continue
+      sent.push(section)
+    }
+    return sent
+  },
+
   state: async (cycleId: string, arabic = false, batch = 0): Promise<ReportReviewState> => {
     const { data } = await apiClient.get<ReportReviewState>(
       `/pm/cycles/${cycleId}/report-review`,

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { ContentLanguage, CycleReportSection } from "@/types"
 import { SECTION_MODES, SECTION_LAYERS } from "@/lib/constants"
@@ -232,8 +232,8 @@ function AssembledView({
   isRtl?: boolean
   /** Read-only because the client has the review link, not because it is signed off. */
   withClient?: boolean
-  /** Says why instead, e.g. Batch 1 is with the client (batch delivery). */
-  lockedNote?: string
+  /** Says why instead, e.g. Batch 1 is with the client (batch delivery). May hold a button. */
+  lockedNote?: ReactNode
 }) {
   const content = section.content ?? ""
   const attachment = section.attachment
@@ -311,8 +311,8 @@ export function SectionDetail({
   hasFindings?: boolean
   contentLanguage?: ContentLanguage
   isRtl?: boolean
-  /** Why it is read-only, when the default wording doesn't fit (Batch 1). */
-  lockedNote?: string
+  /** Why it is read-only, when the default wording doesn't fit (Batch 1). May hold a button. */
+  lockedNote?: ReactNode
   /** The cycle is built in batches (no Builder "Draft it for me"). */
   batchMode?: boolean
 }) {
