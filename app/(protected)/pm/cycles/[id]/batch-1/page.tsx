@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PageLoader } from "@/components/ui/spinner"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
 import { BatchHowTo } from "@/components/report/BatchHowTo"
+import { ConceptMessagesUsed } from "@/components/report/ConceptMessagesUsed"
 import { BatchSaveStatus } from "@/components/report/BatchSaveStatus"
 import { useBatchChoicesAutoSave } from "@/hooks/useBatchChoicesAutoSave"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
@@ -66,9 +67,13 @@ function reportSections(sections: CycleReportSection[]): CycleReportSection[] {
   return [...shown].sort((a, b) => a.display_order - b.display_order)
 }
 
-/** True once a Batch 1 section has text, i.e. Batch 1 has already been written. */
+/**
+ * True once Batch 1 has been written: a section in any batch has text. Any
+ * batch, because every Batch 1 section may since have moved into a later
+ * batch (bug found 2026-12-10). Same rule as the server.
+ */
 function batchOneStarted(sections: CycleReportSection[]): boolean {
-  return sections.some((s) => s.batch_no === 1 && !!s.content?.trim())
+  return sections.some((s) => !!s.batch_no && !!s.content?.trim())
 }
 
 /** Ticked at the start: what was saved before, or Theme Rationale. */
@@ -470,22 +475,6 @@ async function writeEachOnce(
   return failed
 }
 
-/** The messages under each area, by area_index; messages with no area go last. */
-function groupMessagesByArea(
-  areas: AreaOfFocus[],
-  messages: ConceptMessage[],
-): { name: string; messages: ConceptMessage[] }[] {
-  const groups = areas.map((area) => ({ name: area.slogan, messages: [] as ConceptMessage[] }))
-  const other: ConceptMessage[] = []
-  for (const message of messages) {
-    const index = message.area_index
-    if (typeof index === "number" && groups[index]) groups[index].messages.push(message)
-    else other.push(message)
-  }
-  if (other.length > 0) groups.push({ name: "Other concept messages", messages: other })
-  return groups
-}
-
 function ConsentStep({
   cycle,
   sections,
@@ -499,7 +488,6 @@ function ConsentStep({
 }) {
   const [showFullBrief, setShowFullBrief] = useState(false)
   const brief = (cycle.kickoff_brief ?? "").trim()
-  const groups = groupMessagesByArea(cycle.areas_of_focus ?? [], cycle.concept_messages ?? [])
   const messageCount = (cycle.concept_messages ?? []).length
 
   return (
@@ -529,29 +517,12 @@ function ConsentStep({
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-        <h2 className="text-sm font-semibold text-slate-900">Concept messages used</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Every concept message generated for this cycle, all with the same weight.
-        </p>
-        <div className="mt-4 space-y-5">
-          {groups.map((group) => (
-            <div key={group.name}>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500" dir={isRtl ? "rtl" : undefined}>
-                {group.name}
-              </p>
-              <div className="mt-2 space-y-2">
-                {group.messages.map((message, i) => (
-                  <ConceptMessageCard key={`${group.name}-${i}`} message={message} isRtl={isRtl} />
-                ))}
-                {group.messages.length === 0 && (
-                  <p className="text-xs text-muted-foreground">No concept messages for this area.</p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <ConceptMessagesUsed
+        areas={cycle.areas_of_focus ?? []}
+        messages={cycle.concept_messages ?? []}
+        clientChose={false}
+        isRtl={isRtl}
+      />
     </div>
   )
 }
@@ -639,33 +610,6 @@ function SectionWayBadge({
     <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-700">
       {label}
     </span>
-  )
-}
-
-// Longer messages open on "View full message", like the brief above them.
-const MESSAGE_PREVIEW_CHARS = 300
-
-/** One concept message: its first few lines, the rest behind "View full message". */
-function ConceptMessageCard({ message, isRtl }: { message: ConceptMessage; isRtl: boolean }) {
-  const [open, setOpen] = useState(false)
-  const text = (message.description ?? "").trim()
-  const long = text.length > MESSAGE_PREVIEW_CHARS
-  return (
-    <div className="rounded-xl bg-slate-50 p-3" dir={isRtl ? "rtl" : undefined}>
-      <p className="text-sm font-medium text-slate-900">{message.title}</p>
-      <p className="mt-1 whitespace-pre-line text-xs text-slate-600">
-        {open || !long ? text : `${text.slice(0, MESSAGE_PREVIEW_CHARS)}…`}
-      </p>
-      {long && (
-        <button
-          type="button"
-          className="mt-1.5 text-xs font-medium text-indigo-600 hover:underline"
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? "Show less" : "View full message"}
-        </button>
-      )}
-    </div>
   )
 }
 

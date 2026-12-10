@@ -437,7 +437,9 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           Outline
         </Button>
         {batchMode && (
-          <BatchShareControls cycleId={cycleId} batchNos={allBatchNos} isSpark={isSpark} />
+          // Only the open tab's batch: its own share and comments. An earlier
+          // batch's comments are read on its own tab (user decision 2026-12-10).
+          <BatchShareControls cycleId={cycleId} batchNos={viewingBatch ? [viewingBatch] : []} isSpark={isSpark} />
         )}
         {!batchMode && (
           <>

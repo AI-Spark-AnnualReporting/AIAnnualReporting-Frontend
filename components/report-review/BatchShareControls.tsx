@@ -32,7 +32,7 @@ export function BatchShareControls({
   isSpark,
 }: {
   cycleId: string
-  /** The batches that have sections, in order. */
+  /** The batches to show, in order (the Builder passes the open tab's batch only). */
   batchNos: number[]
   isSpark: boolean
 }) {

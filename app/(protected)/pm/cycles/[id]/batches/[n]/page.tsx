@@ -11,6 +11,7 @@ import { PageLoader } from "@/components/ui/spinner"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
 import { BatchHowTo } from "@/components/report/BatchHowTo"
+import { ConceptMessagesUsed } from "@/components/report/ConceptMessagesUsed"
 import { BatchSaveStatus } from "@/components/report/BatchSaveStatus"
 import { useBatchChoicesAutoSave } from "@/hooks/useBatchChoicesAutoSave"
 import { DepartmentCoverage } from "@/components/report/DepartmentCoverage"
@@ -25,7 +26,8 @@ import {
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { usePMCycleSections } from "@/hooks/useReportBuilder"
-import { pmApi, type BatchesOverview } from "@/lib/api/pm"
+import { pmApi, type BatchesOverview, type ConceptMessage } from "@/lib/api/pm"
+import type { AreaOfFocus } from "@/lib/areasOfFocus"
 import type { ApiError } from "@/lib/api/client"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { QUERY_KEYS } from "@/lib/constants"
@@ -51,7 +53,8 @@ const RETRY_PAUSE_MS = 5_000
 interface CycleForBatch {
   cycle_name?: string
   delivery_mode?: DeliveryMode | null
-  concept_messages?: unknown[]
+  concept_messages?: ConceptMessage[]
+  areas_of_focus?: AreaOfFocus[]
   content_language?: string
 }
 
@@ -485,6 +488,12 @@ function BatchSteps({
             deptName={deptName}
             clientChose={overview.client_chose_messages}
             messageCount={(cycle.concept_messages ?? []).length}
+            isRtl={isRtl}
+          />
+          <ConceptMessagesUsed
+            areas={cycle.areas_of_focus ?? []}
+            messages={cycle.concept_messages ?? []}
+            clientChose={overview.client_chose_messages}
             isRtl={isRtl}
           />
           <ConfirmDialog
