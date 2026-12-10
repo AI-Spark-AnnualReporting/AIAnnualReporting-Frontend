@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
-import { Layers } from "lucide-react"
+import { Layers, MessageSquareText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { pmApi, type BatchSummary, type BatchesOverview } from "@/lib/api/pm"
 import { cn } from "@/lib/utils"
@@ -140,6 +140,31 @@ function finalRows(overview: BatchesOverview, start: number): Row[] {
   ]
 }
 
+/**
+ * The client sent their concept message choices and Spark hasn't approved
+ * them: a way back to the kickoff screen to approve (user decision 2026-12-10).
+ */
+function ReviewMessagesStrip({ cycleId }: { cycleId: string }) {
+  return (
+    <div className="mx-5 mb-1 mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white">
+        <MessageSquareText className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-indigo-950">The client sent their concept message choices</p>
+        <p className="mt-0.5 text-xs text-indigo-800">
+          Approve them so the next batch uses their lead message. Until then every message has the same weight.
+        </p>
+      </div>
+      <Link href={`/pm/cycles/${cycleId}/kickoff/concept`}>
+        <Button size="sm" className="bg-indigo-600 text-white hover:bg-indigo-700">
+          Review the client&apos;s response
+        </Button>
+      </Link>
+    </div>
+  )
+}
+
 export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
   const query = useQuery({
     queryKey: ["pm", "batches", cycleId],
@@ -178,6 +203,7 @@ export function ReportBatchesCard({ cycleId }: { cycleId: string }) {
         </div>
         <p className="text-xs text-slate-500">Where each part of the report stands and who is holding it</p>
       </div>
+      {overview.messages_awaiting_approval && <ReviewMessagesStrip cycleId={cycleId} />}
       <ol>
         {rows.map((row) => (
           <li

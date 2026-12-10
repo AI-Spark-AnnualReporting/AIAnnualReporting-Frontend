@@ -660,6 +660,8 @@ export interface BatchesOverview {
   departments_total: number
   /** The client signed off the areas of focus, so their chosen messages are used. */
   client_chose_messages: boolean
+  /** The client sent their concept message choices; Spark hasn't approved them yet. */
+  messages_awaiting_approval?: boolean
   /** Sections the client asked to change, waiting for the next batch. */
   client_changes: { batch_no: number; section_code: string; comments: string[] }[]
 }
@@ -855,6 +857,7 @@ export interface CycleBriefFields {
   areas_of_focus?: AreaOfFocus[] | null
   suggested_themes?: SuggestedTheme[] | null
   questions_deadline?: string | null
+  delivery_mode?: string | null
 }
 
 // PM kickoff brief — submitted after cycle is active

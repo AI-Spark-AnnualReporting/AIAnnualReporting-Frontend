@@ -1,6 +1,7 @@
 "use client"
 
 import { use, useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -198,9 +199,17 @@ function BatchSteps({
   // The batch's saved choices. The first call for a batch freezes the approved
   // departments and saves the AI's links; later calls return what was saved
   // and don't ask the AI again (user decision 2026-12-10).
+  // Saved choices are read first, so the AI loader shows only when the AI
+  // really links (the first visit), not on every reopen (bug 2026-12-10).
+  const [askingAi, setAskingAi] = useState(false)
   const linksQuery = useQuery({
     queryKey: ["pm", "batch-choices", cycleId, batchNo],
-    queryFn: () => pmApi.startBatchChoices(cycleId, batchNo),
+    queryFn: async () => {
+      const savedChoices = await pmApi.getBatchChoices(cycleId, batchNo)
+      if (savedChoices) return savedChoices
+      setAskingAi(true)
+      return pmApi.startBatchChoices(cycleId, batchNo)
+    },
     retry: false,
     staleTime: Infinity,
     // Dropped when the screen closes, so coming back always loads the latest
@@ -260,7 +269,7 @@ function BatchSteps({
         </div>
       )
     }
-    return <LinksLoader />
+    return askingAi ? <LinksLoader /> : <PageLoader />
   }
 
   // A section added on this screen has no entry yet: a new one starts from its own departments.
@@ -487,6 +496,8 @@ function BatchSteps({
             linksOf={linksOf}
             deptName={deptName}
             clientChose={overview.client_chose_messages}
+            awaitingApproval={!!overview.messages_awaiting_approval}
+            cycleId={cycleId}
             messageCount={(cycle.concept_messages ?? []).length}
             isRtl={isRtl}
           />
@@ -500,7 +511,7 @@ function BatchSteps({
             open={confirming}
             onOpenChange={setConfirming}
             title={`Write Batch ${batchNo}?`}
-            description={`The client hasn't chosen their concept messages yet, so Batch ${batchNo} uses all concept messages with equal weight.`}
+            description={messagesConsentText(batchNo, overview)}
             confirmLabel={`Yes, write Batch ${batchNo}`}
             variant="default"
             onConfirm={() => {
@@ -570,6 +581,8 @@ function BatchSummaryCard({
   deptName,
   clientChose,
   messageCount,
+  awaitingApproval,
+  cycleId,
   isRtl,
 }: {
   batchNo: number
@@ -580,6 +593,9 @@ function BatchSummaryCard({
   deptName: Map<string, string>
   clientChose: boolean
   messageCount: number
+  /** The client sent their choices; Spark hasn't approved them yet. */
+  awaitingApproval: boolean
+  cycleId: string
   isRtl: boolean
 }) {
   const names = (code: string) => linksOf(code).map((c) => deptName.get(c) ?? c).join(", ")
@@ -600,6 +616,20 @@ function BatchSummaryCard({
           : `all ${messageCount} concept messages with equal weight (the client hasn't chosen yet)`}
         , in the company&apos;s tone.
       </p>
+      {awaitingApproval && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5">
+          <p className="min-w-0 flex-1 text-xs text-indigo-900">
+            The client sent their concept message choices, but they aren&apos;t approved yet. Approve them first
+            if Batch {batchNo} should use their lead message.
+          </p>
+          <Link
+            href={`/pm/cycles/${cycleId}/kickoff/concept`}
+            className="whitespace-nowrap text-xs font-semibold text-indigo-700 hover:underline"
+          >
+            Review the client&apos;s response →
+          </Link>
+        </div>
+      )}
 
       {pickedNew.length > 0 && (
         <>
@@ -657,6 +687,17 @@ const BATCH_TIPS = [
   "Updated sections keep their text; the AI adds only what the new department data brings.",
   "Every section can still be edited and refined in the Report Builder.",
 ]
+
+/** The Go ahead pop-up's line on concept messages: what Batch N really uses. */
+function messagesConsentText(batchNo: number, overview: BatchesOverview): string {
+  if (overview.client_chose_messages) {
+    return `Batch ${batchNo} uses the concept messages the client chose, with their lead message first.`
+  }
+  if (overview.messages_awaiting_approval) {
+    return `The client sent their concept message choices, but they aren't approved yet, so Batch ${batchNo} uses all concept messages with equal weight. To use their choices, cancel and approve them first.`
+  }
+  return `The client hasn't chosen their concept messages yet, so Batch ${batchNo} uses all concept messages with equal weight.`
+}
 
 function LinksLoader() {
   return (
