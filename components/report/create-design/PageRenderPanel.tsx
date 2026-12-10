@@ -11,6 +11,9 @@
  * template you already looked at costs nothing. Every render is a cold
  * browser launch on the server, which is why that matters.
  *
+ * With no template on screen it shows the section's own text instead
+ * (SectionTextView), so there is never an empty box to design against.
+ *
  * A custom template can be adjusted here too: "Adjust" swaps the panel for
  * the Adjust view (CustomAdjustView), and once a template has been adjusted
  * its result, Before | After and Undo sit under its name.
@@ -41,6 +44,7 @@ import {
 } from "@/lib/orientation"
 
 import { AdjustResult, CustomAdjustView, TemplateVersions, type AdjustNotes } from "./CustomAdjustView"
+import { SectionTextView } from "./SectionTextView"
 import { TEMPLATE_NAMES } from "./TemplateMini"
 
 /**
@@ -79,54 +83,6 @@ function placementLine(
     return "Every figure, paragraph, quote and table prints — nothing is dropped"
   }
   return placementText(option?.counts)
-}
-
-/**
- * What stands in for the page when a landscape section has no landscape pick.
- * Drawn the shape of the sideways sheet, so the panel does not change size
- * the moment a template is picked.
- */
-function NoLandscapePickCard({ format }: { format: LandscapeFormat }) {
-  const { width, height } = pageSize("landscape", format)
-  return (
-    <div className="flex h-full items-start justify-center overflow-y-auto bg-slate-100 p-5">
-      <div
-        className="flex w-full flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-slate-300 bg-white p-8 text-center"
-        style={{ maxWidth: maxPageWidth("landscape", format), aspectRatio: `${width} / ${height}` }}
-      >
-        <p className="text-sm font-medium text-slate-700">No landscape template yet</p>
-        <p className="max-w-md text-[12px] leading-relaxed text-slate-500">
-          This section prints in the plain two-column landscape layout. Pick a
-          landscape template on the left, or use it for all sections from there.
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/**
- * What a portrait page with no template and no recommendation shows.
- *
- * Such a page (a section with a real table, for one) prints in the plain
- * layout, so no template is drawn and nothing is sent to render-page.
- * Drawn the shape of the portrait sheet, so the panel does not change size
- * the moment a template is picked.
- */
-function PlainLayoutCard() {
-  const { width, height } = pageSize("portrait")
-  return (
-    <div className="flex h-full items-start justify-center overflow-y-auto bg-slate-100 p-5">
-      <div
-        className="flex w-full flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-slate-300 bg-white p-8 text-center"
-        style={{ maxWidth: maxPageWidth("portrait"), aspectRatio: `${width} / ${height}` }}
-      >
-        <p className="text-sm font-medium text-slate-700">Plain layout</p>
-        <p className="max-w-md text-[12px] leading-relaxed text-slate-500">
-          This section prints in the plain layout. Pick a template to design it.
-        </p>
-      </div>
-    </div>
-  )
 }
 
 /** An open Adjust view: the page it is for, and its notes so far. */
@@ -195,8 +151,8 @@ export function PageRenderPanel({
   const pageId = `${sectionCode}|${unit.index}|${customPaper}`
   const adjustOpen = Boolean(custom && adjusting?.id === pageId)
 
-  // Re-attached whenever the page box comes back. A landscape section with no
-  // pick renders the placeholder card INSTEAD of that box, and the Adjust view
+  // Re-attached whenever the page box comes back. A section with no template
+  // on screen renders its text INSTEAD of that box, and the Adjust view
   // replaces it too, so observing only on mount would leave the box measuring
   // nothing and drawn at 320px.
   const hasPage = Boolean(templateKey)
@@ -263,12 +219,19 @@ export function PageRenderPanel({
   const paper = pageSize(orientation, format)
   const height = width ? (paper.height / paper.width) * width : 0
 
-  if (!templateKey && orientation === "landscape") {
-    return <NoLandscapePickCard format={format} />
-  }
-
+  // No template chosen and none being looked at: show the section's own text,
+  // so the PM sees what there is to design instead of an empty box. It also
+  // says how the section prints until a template is picked.
   if (!templateKey) {
-    return <PlainLayoutCard />
+    return (
+      <SectionTextView
+        sectionTitle={sectionTitle}
+        pageTitle={unit.title}
+        blocks={unit.blocks}
+        orientation={orientation}
+        maxWidth={maxPageWidth(orientation, format)}
+      />
+    )
   }
 
   const chosen = pickedKey(unit, orientation) === templateKey

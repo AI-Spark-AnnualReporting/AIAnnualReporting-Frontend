@@ -33,7 +33,7 @@ import {
 import { cacheKey, has, prime } from "@/lib/createDesignCache"
 import type { DesignSection, DesignUnit } from "@/lib/api/createDesign"
 import {
-  keyUnlessRetired, RETIRED_TEMPLATES, type LandscapeFormat, type Orientation,
+  keyUnlessRetired, type LandscapeFormat, type Orientation,
 } from "@/lib/orientation"
 
 // How many pages go in one request. Large enough that browser startup is
@@ -74,12 +74,10 @@ interface Job {
 /**
  * Which template to pre-draw for one page, or null to skip the page.
  *
- * Portrait draws the pick, else the art director's recommendation — what the
- * panel will show when the page is opened. A page with neither (a section
- * with a real table) shows the plain-layout card, so nothing is drawn. Landscape draws only a real pick:
- * the art director never recommends landscape, and a page with no landscape
- * pick shows a "no landscape template" card rather than a picture, so drawing
- * one would spend a render on something nobody will see.
+ * The pick only, in either orientation — what the panel will show when the
+ * page is opened. A page with no pick shows the section's own text rather
+ * than a picture (the export never prints the art director's recommendation),
+ * so drawing one would spend a render on something nobody will see.
  */
 function templateToDraw(unit: DesignUnit, orientation: Orientation): string | null {
   // A retired key (an old Data tables pick) is skipped like no pick: the
@@ -87,8 +85,7 @@ function templateToDraw(unit: DesignUnit, orientation: Orientation): string | nu
   if (orientation === "landscape") {
     return keyUnlessRetired(unit.landscape_template_key)
   }
-  const recommended = unit.options.find((o) => o.recommended && !RETIRED_TEMPLATES.has(o.key))
-  return keyUnlessRetired(unit.template_key) ?? recommended?.key ?? null
+  return keyUnlessRetired(unit.template_key)
 }
 
 /**

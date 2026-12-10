@@ -69,10 +69,12 @@ import { CustomTemplatePanel } from "./CustomTemplatePanel"
 import { OrientationToggle } from "./OrientationToggle"
 import { DesignDownloadButton } from "./DesignDownloadButton"
 import { designDownloadGaps, type DesignGap } from "@/lib/designDownload"
+import { cardClickAction } from "@/lib/sectionText"
 import { PageRenderPanel } from "./PageRenderPanel"
 import { PreviewAllPanel } from "./PreviewAllPanel"
 import { SectionTitlePagePicker } from "./SectionTitlePagePicker"
 import { TemplateCardGrid } from "./TemplateCardGrid"
+import { TEMPLATE_NAMES } from "./TemplateMini"
 import { CoverDesignPanel } from "./CoverDesignPanel"
 import { TocDesignPanel } from "./TocDesignPanel"
 import { UnitJsonPanel } from "./UnitJsonPanel"
@@ -161,16 +163,15 @@ function cardsFor(
 /**
  * The template the right-hand panel draws for a page.
  *
- * Portrait: the card being looked at, else the pick, else the art director's
- * recommendation, else nothing. A page with no pick and no recommendation
- * (a section with a real table, or a failed lookup) prints in the plain
- * layout, so drawing some other template there would show a page the export
- * never prints; null shows the "Plain layout" card instead. Landscape: the
- * card being looked at, else the landscape pick, and nothing else. Falling
- * back to a portrait key or a recommendation would draw a page the landscape
- * export will never print; null shows the "no landscape template" card.
+ * The card being looked at, else the pick, and nothing else. A page with no
+ * pick prints in the plain layout (the export reads the pick only, never the
+ * art director's recommendation), so drawing some template there would show a
+ * page the export never prints; null shows the section's own text instead
+ * (SectionTextView). The recommendation is still starred in the card grid.
+ * Landscape reads the landscape pick only: falling back to a portrait key
+ * would draw a page the landscape export will never print.
  *
- * @returns a template key, or null when there is nothing to draw
+ * @returns a template key, or null to show the section's text
  */
 function templateToShow(
   unit: DesignUnit | null,
@@ -189,13 +190,12 @@ function templateToShow(
       : picked
     return previewKey ?? usable
   }
-  // While custom templates are hidden, a saved custom pick falls through to
-  // the recommendation like a page with no pick.
+  // While custom templates are hidden, a saved custom pick reads like a page
+  // with no pick.
   const portraitPick = unit?.template_key === CUSTOM_TEMPLATE_KEY && !SHOW_CUSTOM_TEMPLATES
     ? null
     : keyUnlessRetired(unit?.template_key)
-  const recommended = unit?.options.find((o) => o.recommended && !RETIRED_TEMPLATES.has(o.key))
-  return previewKey ?? portraitPick ?? recommended?.key ?? null
+  return previewKey ?? portraitPick ?? null
 }
 
 /** The card behind the template being drawn, for its counts and losses. */
@@ -591,6 +591,40 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
   // "Use for all sections" applies the landscape card on screen, and says so.
   const keyToApply = landscapeKeyToApply(previewKey, unit)
   const nameToApply = LANDSCAPE_TEMPLATE_SHORT_NAMES[keyToApply] ?? keyToApply
+
+  // What a click on a template card does (see cardClickAction): show it, or,
+  // when it is the card on screen, take it off. Taking off the CHOSEN template
+  // clears the saved choice, so the section's text shows again; the toast
+  // offers Undo, which saves the same template back.
+  const clickTemplateCard = (key: string) => {
+    if (!section || !unit) return
+    const chosenKey = pickedKey(unit, orientation)
+    const onScreenKey = customOpen ? null : effectivePreview
+    const action = cardClickAction(key, onScreenKey, chosenKey)
+    if (action === "preview") {
+      setPreviewKey(key)
+      return
+    }
+    setPreviewKey(null)
+    if (action === "stop_preview") return
+
+    const pick = { sectionCode: section.section_code, unitIndex: unit.index, orientation }
+    const name = key === CUSTOM_TEMPLATE_KEY ? "Custom template" : TEMPLATE_NAMES[key] ?? key
+    setTemplate.mutate(
+      { ...pick, templateKey: null },
+      {
+        onSuccess: () => {
+          toast(`${name} unselected`, {
+            description: "This section shows its text again and prints in the plain layout until you pick a template.",
+            action: {
+              label: "Undo",
+              onClick: () => setTemplate.mutate({ ...pick, templateKey: key }),
+            },
+          })
+        },
+      },
+    )
+  }
 
   const reExtract = (sectionCode: string) => {
     revokeSection(cycleId, sectionCode)
@@ -1014,7 +1048,7 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                     chosenKey={pickedKey(unit, orientation)}
                     onPreview={(key) => {
                       setCustomOpen(false)
-                      setPreviewKey(key)
+                      clickTemplateCard(key)
                     }}
                     disabled={setTemplate.isPending}
                     presentation={format === "presentation"}

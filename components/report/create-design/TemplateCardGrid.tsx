@@ -8,6 +8,9 @@
  * content says what it loses, so a PM choosing an imperfect fit is doing it
  * knowingly.
  *
+ * Clicking the card already on screen takes it off again (the parent decides
+ * what that means, see cardClickAction); its tooltip says so.
+ *
  * Card chrome is copied from DesignDialog.tsx:333-376 so the two pickers
  * match, including the literal hexes and radii — see the note there about
  * Tailwind v3/v4 drift.
@@ -18,6 +21,7 @@ import { Check, Sparkles, Star, TriangleAlert } from "lucide-react"
 import type { DesignOption } from "@/lib/api/createDesign"
 import { losesContent, lossText, placedText } from "@/lib/createDesignLoss"
 import { CUSTOM_TEMPLATE_KEY } from "@/lib/customTemplate"
+import { cardClickHint } from "@/lib/sectionText"
 import { isLandscapeTemplateKey } from "@/lib/orientation"
 
 import { TEMPLATE_NAMES, TemplateMini } from "./TemplateMini"
@@ -93,6 +97,7 @@ export function TemplateCardGrid({
   previewKey: string | null
   chosenKey: string | null
   accent?: string
+  /** A card was clicked: show it, or take it off when it is the one on screen. */
   onPreview: (key: string) => void
   disabled?: boolean
   /** Draw the landscape thumbnails the 16:9 presentation shape. */
@@ -131,6 +136,7 @@ export function TemplateCardGrid({
             type="button"
             onClick={() => onPreview(option.key)}
             aria-pressed={active}
+            title={cardClickHint(option.key, previewKey, chosenKey)}
             disabled={disabled}
             className={
               `cursor-pointer ${TILE} border-2 p-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ` +
