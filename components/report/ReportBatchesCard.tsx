@@ -135,6 +135,19 @@ function batchesFinished(overview: BatchesOverview): boolean {
 }
 
 /**
+ * Draft 1's button: the report once assembled, the Draft 1 screen while the
+ * AI has empty sections to write, otherwise the Builder (user 2026-12-10).
+ */
+function draftOneAction(cycleId: string, overview: BatchesOverview): Row["action"] {
+  const base = `/pm/cycles/${cycleId}`
+  if (overview.full_report?.report_label) return { label: "Open report", href: `${base}/report`, primary: true }
+  if ((overview.full_report?.to_write ?? 0) > 0) {
+    return { label: "Continue Draft 1", href: `${base}/draft-one`, primary: true }
+  }
+  return { label: "Open builder", href: `${base}/build`, primary: true }
+}
+
+/**
  * The full report: Draft 1, then its later versions. Analyze the drafts and
  * Start Draft 1 come first, once every department is in a batch.
  */
@@ -163,9 +176,7 @@ function fullReportRow(
       status: { label: overview.full_report?.report_label || "Draft 1 in progress", tone: TONES.working },
       detail: "Write the sections still empty, then review the whole report, assemble it and share it.",
       // Once assembled the report has a version label: open the report screen.
-      action: overview.full_report?.report_label
-        ? { label: "Open report", href: `/pm/cycles/${cycleId}/report`, primary: true }
-        : { label: "Continue Draft 1", href: `/pm/cycles/${cycleId}/draft-one`, primary: true },
+      action: draftOneAction(cycleId, overview),
       active: true,
     }
   }

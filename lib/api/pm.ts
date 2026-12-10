@@ -666,6 +666,8 @@ export interface FullReportStatus {
   stage: "waiting" | "analyze" | "start" | "draft" | "approved"
   /** The report's review label, e.g. "v1 · With the client". */
   report_label?: string | null
+  /** Empty sections the AI still has to write in Draft 1. */
+  to_write?: number
 }
 
 export interface BatchesOverview {

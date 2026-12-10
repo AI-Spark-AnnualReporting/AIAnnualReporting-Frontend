@@ -18,7 +18,7 @@ import {
 } from "@/hooks/useReportBuilder"
 import { useReportReview } from "@/hooks/useReportReview"
 import { useAuth } from "@/contexts/AuthContext"
-import { BatchShareControls } from "@/components/report-review/BatchShareControls"
+import { BatchCommentsMenu, BatchShareControls } from "@/components/report-review/BatchShareControls"
 import { SectionFindingsBanner } from "@/components/report/SectionFindingsBanner"
 import {
   FixPrefillContext,
@@ -446,9 +446,10 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           // batch's comments are read on its own tab (user decision 2026-12-10).
           <BatchShareControls cycleId={cycleId} batchNos={viewingBatch ? [viewingBatch] : []} isSpark={isSpark} />
         )}
-        {fullReport && (
+        {fullReport && !fromValidation && (
           // The client's last comments on the batches, to work into Draft 1.
-          <BatchShareControls
+          // Hidden while fixing a validation finding (user 2026-12-10).
+          <BatchCommentsMenu
             cycleId={cycleId}
             batchNos={(batchesQuery.data?.batches ?? [])
               .filter((b) => b.share_status === "changes_requested")

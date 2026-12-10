@@ -173,27 +173,18 @@ export function BatchScreen({ id, batchNo }: { id: string; batchNo: number }) {
     !writing &&
     (cycle?.delivery_mode !== "batches" || !overview || !isRightScreen(batchNo, overview))
 
+  // Draft 1 with no empty section left for the AI: the PM fills the rest in
+  // the Builder, so go straight there (user 2026-12-10).
+  const nothingToWrite =
+    loaded && !writing && batchNo === DRAFT_ONE && (overview?.full_report?.to_write ?? 0) === 0
+
   useEffect(() => {
     if (user && !isSpark) router.replace(`/pm/cycles/${id}`)
     else if (wrongPage) router.replace(`/pm/cycles/${id}`)
-  }, [user, isSpark, wrongPage, router, id])
+    else if (nothingToWrite) router.replace(`/pm/cycles/${id}/build`)
+  }, [user, isSpark, wrongPage, nothingToWrite, router, id])
 
-  if (!user || !isSpark || !loaded || wrongPage) return <PageLoader />
-
-  // Draft 1 with every section already written: nothing to pick, go to the Builder.
-  const left = batchKinds(sectionsQuery.data ?? [], batchNo, new Set())
-  if (batchNo === DRAFT_ONE && Object.keys(left).length === 0) {
-    return (
-      <div className="mx-auto mt-16 max-w-md space-y-3 text-center">
-        <p className="text-sm text-slate-600">
-          Every section is written. Review the whole report in the Report Builder, then assemble and share it.
-        </p>
-        <Button asChild className="bg-indigo-600 text-white hover:bg-indigo-700">
-          <Link href={`/pm/cycles/${id}/build`}>Open Report Builder</Link>
-        </Button>
-      </div>
-    )
-  }
+  if (!user || !isSpark || !loaded || wrongPage || nothingToWrite) return <PageLoader />
 
   return (
     <BatchSteps
@@ -308,7 +299,7 @@ function BatchSteps({
         </div>
       )
     }
-    return askingAi ? <LinksLoader /> : <PageLoader />
+    return askingAi ? <LinksLoader batchNo={batchNo} /> : <PageLoader />
   }
 
   // A section added on this screen has no entry yet: a new one starts from its own departments.
@@ -740,7 +731,31 @@ function messagesConsentText(batchNo: number, overview: BatchesOverview): string
   return `The client hasn't chosen their concept messages yet, so ${label} uses all concept messages with equal weight.`
 }
 
-function LinksLoader() {
+const DRAFT_ONE_TIPS = [
+  "Draft 1 writes the sections still empty, from their approved department answers, the brief and the concept messages.",
+  "Every section can still be edited in the Report Builder.",
+  "Once Draft 1 is ready, assemble the whole report and share it with the client.",
+]
+
+/** The tips for this screen: Draft 1's own, or the batches'. */
+function tipsFor(batchNo: number): string[] {
+  return batchNo === DRAFT_ONE ? DRAFT_ONE_TIPS : BATCH_TIPS
+}
+
+function LinksLoader({ batchNo }: { batchNo: number }) {
+  // Draft 1 links the empty sections; no department is new (user 2026-12-10).
+  if (batchNo === DRAFT_ONE) {
+    return (
+      <AiLoadingOverlay
+        title="Preparing Draft 1"
+        subtitle="Finding which departments each empty section is written from."
+        milestones={["Reading the department answers", "Matching each empty section to its departments"]}
+        indeterminate
+        showProgress={false}
+        tips={DRAFT_ONE_TIPS}
+      />
+    )
+  }
   return (
     <AiLoadingOverlay
       title="Linking the new departments"
@@ -777,7 +792,7 @@ function WritingLoader({
       activeMilestone={saved ? 1 : 0}
       showProgress={false}
       controlledProgress={percent}
-      tips={BATCH_TIPS}
+      tips={tipsFor(batchNo)}
     />
   )
 }

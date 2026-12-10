@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Send, X, ChevronDown } from "lucide-react"
+import { Send, X, ChevronDown, MessageSquareText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useReportReview } from "@/hooks/useReportReview"
 import type { ReportShare } from "@/lib/api/reportReview"
@@ -114,24 +114,117 @@ function BatchChip({
         {latest ? ` · v${latest.version_no}` : ""}
         <ChevronDown className="h-3.5 w-3.5" />
       </button>
-      {panelOpen && (
-        <div className="absolute bottom-0 right-0 top-14 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
-          <div className="flex shrink-0 items-center justify-between px-4 pt-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Batch {batchNo}</span>
-            <button
-              type="button"
-              onClick={onTogglePanel}
-              aria-label="Close the client review"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
+      {panelOpen && <BatchPanel cycleId={cycleId} batchNo={batchNo} isSpark={isSpark} onClose={onTogglePanel} />}
+    </>
+  )
+}
+
+/** A batch's client review in a side panel, placed against the Builder. */
+function BatchPanel({
+  cycleId,
+  batchNo,
+  isSpark,
+  onClose,
+}: {
+  cycleId: string
+  batchNo: number
+  isSpark: boolean
+  onClose: () => void
+}) {
+  const state = useReportReview(cycleId, true, false, batchNo).data
+  if (!state) return null
+  return (
+    <div className="absolute bottom-0 right-0 top-14 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
+      <div className="flex shrink-0 items-center justify-between px-4 pt-3">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Batch {batchNo}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close the client review"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 pt-1">
+        <ClientReviewCard cycleId={cycleId} state={state} isSpark={isSpark} locked={false} batch={batchNo} />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Draft 1 (Stage 3): one "Client comments" chip for the batches the client
+ * asked to change, instead of a chip per batch (user request 2026-12-10).
+ * It opens a list; each batch opens its side panel.
+ */
+export function BatchCommentsMenu({
+  cycleId,
+  batchNos,
+  isSpark,
+}: {
+  cycleId: string
+  batchNos: number[]
+  isSpark: boolean
+}) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [openBatch, setOpenBatch] = useState<number | null>(null)
+  if (batchNos.length === 0) return null
+  const label = batchNos.length === 1 ? `Batch ${batchNos[0]}` : `${batchNos.length} batches`
+  return (
+    <>
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => setMenuOpen(!menuOpen)}
+          aria-expanded={menuOpen}
+          className="flex h-10 items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 text-sm font-semibold text-red-900"
+        >
+          <MessageSquareText className="h-4 w-4" />
+          Client comments · {label}
+          <ChevronDown className="h-3.5 w-3.5" />
+        </button>
+        {menuOpen && (
+          <div className="absolute right-0 top-full z-40 mt-1 w-64 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+            {batchNos.map((batchNo) => (
+              <BatchMenuRow
+                key={batchNo}
+                cycleId={cycleId}
+                batchNo={batchNo}
+                onPick={() => {
+                  setOpenBatch(batchNo)
+                  setMenuOpen(false)
+                }}
+              />
+            ))}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3 pt-1">
-            <ClientReviewCard cycleId={cycleId} state={state} isSpark={isSpark} locked={false} batch={batchNo} />
-          </div>
-        </div>
+        )}
+      </div>
+      {openBatch !== null && (
+        <BatchPanel cycleId={cycleId} batchNo={openBatch} isSpark={isSpark} onClose={() => setOpenBatch(null)} />
       )}
     </>
+  )
+}
+
+/** One batch in the Client comments list: its status and version. */
+function BatchMenuRow({ cycleId, batchNo, onPick }: { cycleId: string; batchNo: number; onPick: () => void }) {
+  const state = useReportReview(cycleId, true, false, batchNo).data
+  const share = state?.share
+  const latest = state?.versions[0]
+  const chip = share ? CHIP[share.status] : null
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50"
+    >
+      <span className="font-semibold text-slate-900">Batch {batchNo}</span>
+      {chip && <span className={`h-2 w-2 rounded-full ${chip.dot}`} />}
+      <span className="text-xs text-slate-500">
+        {chip ? chip.label : "Loading…"}
+        {latest ? ` · v${latest.version_no}` : ""}
+      </span>
+    </button>
   )
 }
