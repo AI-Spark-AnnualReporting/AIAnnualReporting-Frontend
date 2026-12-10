@@ -85,6 +85,8 @@ function nextRow(cycleId: string, overview: BatchesOverview): Row | null {
   const nextNo = overview.next_batch_no
   // A picked but unwritten batch already has its own row ("Continue Batch N").
   if (nextNo <= latest) return null
+  // Every department approved and used: no next batch, Draft 1 is next.
+  if (nextNo > 1 && batchesFinished(overview)) return null
   if (nextNo === 1) {
     return {
       key: "next",
@@ -118,18 +120,38 @@ function nextRow(cycleId: string, overview: BatchesOverview): Row | null {
   }
 }
 
+/**
+ * True when every department is approved and none of their data is still
+ * unused: no later batch can happen, Draft 1 comes next and takes the
+ * client's last comments (user decision 2026-12-10).
+ */
+function batchesFinished(overview: BatchesOverview): boolean {
+  const total = overview.departments_total
+  const allApproved = total > 0 && overview.departments.length === total
+  return allApproved && !overview.can_make_next
+}
+
 /** Draft 1 and Final draft: wait text only until Stage 3. */
 function finalRows(overview: BatchesOverview, start: number): Row[] {
   const approved = overview.departments.length
   const total = overview.departments_total
+  const draftOne: Row = batchesFinished(overview)
+    ? {
+        key: "draft-1",
+        number: start,
+        title: "Draft 1",
+        status: { label: "Next", tone: TONES.working },
+        detail: `Every department is approved (${approved} of ${total}). Draft 1 comes next, with the client's last comments.`,
+      }
+    : {
+        key: "draft-1",
+        number: start,
+        title: "Draft 1",
+        status: { label: "Not started", tone: TONES.idle },
+        detail: `Opens when every department is approved (${approved} of ${total} approved)`,
+      }
   return [
-    {
-      key: "draft-1",
-      number: start,
-      title: "Draft 1",
-      status: { label: "Not started", tone: TONES.idle },
-      detail: `Opens when every department is approved (${approved} of ${total} approved)`,
-    },
+    draftOne,
     {
       key: "final",
       number: start + 1,

@@ -108,10 +108,12 @@ export function ContentSection({
   const assisted = isAssistedStatement(sectionCode) && !batchMode
   // The three sections the Batch 1 screen offers "Draft it for me" on: their
   // text came from the AI there, so "written by you" would be wrong.
-  const draftedInBatchOne =
-    batchMode &&
-    section.batch_no === 1 &&
-    (isAssistedStatement(sectionCode) || sectionCode === "about_company")
+  // Also once a later batch updated them with department data (they then have
+  // feeders): "written by you" was wrong there (bug 2026-12-10).
+  const aiDraftable = isAssistedStatement(sectionCode) || sectionCode === "about_company"
+  const batchNo = section.batch_no ?? 0
+  const updatedInLaterBatch = batchMode && aiDraftable && batchNo > 1 && (section.feeders ?? []).length > 0
+  const draftedInBatchOne = (batchMode && aiDraftable && batchNo === 1) || updatedInLaterBatch
 
   // Same editing model as the AI-written sections: the body is read-only
   // Markdown until the pencil swaps a textarea over its source.
@@ -732,7 +734,11 @@ export function ContentSection({
               {draftedInBatchOne && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-700">
                   <Sparkles className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>Drafted by the AI in Batch 1. Edit it, or upload a document to replace it.</span>
+                  <span>
+                    {updatedInLaterBatch
+                      ? `Written by the AI and updated with department data in Batch ${batchNo}. Edit it, or upload a document to replace it.`
+                      : "Drafted by the AI in Batch 1. Edit it, or upload a document to replace it."}
+                  </span>
                 </div>
               )}
 
