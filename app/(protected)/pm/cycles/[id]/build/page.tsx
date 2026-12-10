@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, use, useState, useEffect } from "react"
+import { Suspense, use, useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -224,7 +224,23 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
     const asked = Number(searchParams.get("batch"))
     return Number.isInteger(asked) && asked > 0 ? asked : null
   })
-  const viewingBatch = pickedBatch && allBatchNos.includes(pickedBatch) ? pickedBatch : latestBatch
+  // While the batch list loads, a picked tab can't be checked yet: keep it,
+  // or "View sections" showed the latest batch first, then jumped (2026-12-10).
+  const batchesLoading = batchMode && isSpark && batchesQuery.isPending
+  const keepPicked = !!pickedBatch && (allBatchNos.includes(pickedBatch) || batchesLoading)
+  const viewingBatch = keepPicked && pickedBatch ? pickedBatch : latestBatch
+  // The section list's scroll box: back to the top on each tab switch.
+  const listScrollRef = useRef<HTMLDivElement>(null)
+
+  /** Open a batch's tab: kept in the link (so a refresh stays on it) and from the top. */
+  const openBatchTab = (n: number, keepSelection = false) => {
+    setPickedBatch(n)
+    if (!keepSelection) setSelectedCode(null)
+    const params = new URLSearchParams(window.location.search)
+    params.set("batch", String(n))
+    router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
+    if (listScrollRef.current) listScrollRef.current.scrollTop = 0
+  }
   // An earlier batch that went to the client is shown as the client read it
   // (user decision 2026-12-10): every section it had, with that text,
   // read-only, including sections updated in a later batch since.
@@ -239,6 +255,8 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   // Section code → the later batch it was updated in (shown as its sent text).
   const movedOn = new Map<string, number>()
   let shownSections = batchMode ? sections.filter((s) => s.batch_no === viewingBatch) : sections
+  // The tab's sections aren't known yet: show a loader, not "0 of 0" (2026-12-10).
+  const tabLoading = batchesLoading || (showSentCopy && sentQuery.isPending)
   if (showSentCopy && sentQuery.data) {
     const allRows = sectionsQuery.data ?? []
     const fromCopy: CycleReportSection[] = []
@@ -348,7 +366,8 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
       await pmApi.updateIntoBatch(cycleId, latestBatch, selected.section_code, [])
       await qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
       await qc.invalidateQueries({ queryKey: ["pm", "batches", cycleId] })
-      setPickedBatch(latestBatch)
+      // The moved section stays open in its new tab.
+      openBatchTab(latestBatch, true)
       toast.success(`Moved into Batch ${latestBatch}. Make the client's changes now.`)
     } catch (err) {
       toast.error((err as ApiError)?.message || "Couldn't move this section. Try again.")
@@ -502,10 +521,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
                   type="button"
                   role="tab"
                   aria-selected={n === viewingBatch}
-                  onClick={() => {
-                    setPickedBatch(n)
-                    setSelectedCode(null)
-                  }}
+                  onClick={() => openBatchTab(n)}
                   className={
                     n === viewingBatch
                       ? "rounded-t-lg border-b-2 border-indigo-600 px-3 py-2 text-sm font-semibold text-indigo-700"
@@ -520,7 +536,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
           <div className="shrink-0 border-b border-slate-100 px-5 py-4">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
-                {written} of {total} sections written
+                {tabLoading ? "Loading sections…" : `${written} of ${total} sections written`}
               </span>
               <FileText className="h-4 w-4 text-slate-400" />
             </div>
@@ -531,7 +547,14 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
               />
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div ref={listScrollRef} className="flex-1 overflow-y-auto">
+            {tabLoading ? (
+              <div className="space-y-2 p-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-9 animate-pulse rounded-lg bg-slate-100" />
+                ))}
+              </div>
+            ) : (
             <SectionList
               sections={ordered}
               selectedCode={effectiveCode}
@@ -548,6 +571,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
               onViewAll={() => setOutlineOpen(true)}
               findingCounts={findingCounts}
             />
+            )}
           </div>
         </div>
 
