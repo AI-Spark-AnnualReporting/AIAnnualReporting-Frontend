@@ -21,9 +21,10 @@
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import {
-  ArrowLeft, Code2, Layers, ListChecks, Loader2, Palette, PanelLeftClose, PanelLeftOpen,
+  ArrowLeft, Code2, Globe, Layers, ListChecks, Loader2, Palette, PanelLeftClose, PanelLeftOpen,
   RefreshCw,
 } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -804,7 +805,11 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
 
   return (
     <div className="-m-8 flex h-[calc(100vh-72px)] flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3">
+      {/* Wraps on a narrow window instead of running off the right edge; the
+          title keeps a minimum width so it never shrinks to a single letter.
+          justify-end keeps a wrapped button on the right, under the others
+          (the title's flex-1 still fills the first row). */}
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 border-b bg-card px-5 py-3">
         <Button
           variant="ghost"
           size="icon"
@@ -814,7 +819,7 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
         >
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[8rem] flex-1">
           <h1 className="truncate text-sm font-semibold">
             Create Design{cycleName ? ` — ${cycleName}` : ""}
           </h1>
@@ -864,6 +869,20 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
           Re-extract all
         </Button>
         <div className="h-5 w-px shrink-0 bg-slate-200" aria-hidden />
+        {/* The third output of the approved design, beside the PDF and the
+            InDesign file in Download. A link, so it can open in a new tab.
+            The words show from 1440 px; below that the header is full and
+            they would squeeze the title to a letter, so it's the icon alone. */}
+        <Button asChild variant="outline" size="sm" className="h-8">
+          <Link
+            href={`/pm/cycles/${cycleId}/digital-report`}
+            aria-label="Digital report"
+            title="Digital report: the approved report as an animated website"
+          >
+            <Globe className="h-3.5 w-3.5 min-[1440px]:mr-1.5" />
+            <span className="hidden min-[1440px]:inline">Digital report</span>
+          </Link>
+        </Button>
         <DesignDownloadButton
           cycleId={cycleId}
           gaps={downloadGaps}

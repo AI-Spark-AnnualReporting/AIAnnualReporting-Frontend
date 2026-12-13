@@ -9,6 +9,7 @@ export type AiStep =
   | "annual.assemble" | "annual.translate" | "annual.validate" | "annual.design.extract"
   | "annual.design.sketch" | "annual.design.custom_template" | "annual.design.adjust"
   | "annual.design.apply_to_all"
+  | "annual.digital_report.plan"
   | "annual.documents" | "annual.extract_answers" | "annual.chat"
 
 export interface AiStepStatus {

@@ -1,67 +1,43 @@
 "use client"
 
 /**
- * The "Web" screen: the first step towards a microsite made from the report.
+ * The digital report's "Pages" tab: the sitemap of the report's website.
  *
  * Empty until the PM clicks "Create sitemap", which asks the AI to group the
- * report's sections into a menu. After that it shows the sitemap editor.
- * Nothing builds a website from the sitemap yet.
+ * report's sections into a menu. After that it shows the sitemap editor. The
+ * preview works without one too (one page per section).
  *
- * The PM's edits live in `draft` here until they press Save; `saved` is what
- * the server has. Comparing the two is the "unsaved changes" check.
+ * This used to be the whole "Web" screen (WebShell). It moved here unchanged
+ * apart from the page header, which now belongs to DigitalReportShell. The
+ * draft lives in useSitemapDraft, one level up, so the shell can warn about
+ * unsaved changes on Back and in the Preview tab.
  */
 
-import { ArrowLeft, Globe, Loader2, RefreshCw, Save } from "lucide-react"
-import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { Globe, Loader2, RefreshCw, Save } from "lucide-react"
+import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PageLoader } from "@/components/ui/spinner"
 import { SitemapEditor } from "@/components/report/web/SitemapEditor"
-import { useCreateSitemapDraft, useSaveSitemap, useWebSitemap } from "@/hooks/useWebSitemap"
-import type { WebSitemap } from "@/lib/api/webSitemap"
+import type { SitemapDraft } from "@/hooks/useWebSitemap"
 
 /** The HTTP status of a failed request, if it had one. */
 function errorStatus(error: unknown): number | undefined {
-  const response = (error as { response?: { status?: number } } | null)?.response
-  return response?.status
+  const failed = error as { status?: number; response?: { status?: number } } | null
+  return failed?.status ?? failed?.response?.status
 }
 
-export function WebShell({ cycleId }: { cycleId: string }) {
-  const router = useRouter()
-  const query = useWebSitemap(cycleId)
-  const createDraft = useCreateSitemapDraft(cycleId)
-  const save = useSaveSitemap(cycleId)
-
-  const saved = query.data?.sitemap ?? null
-  const sections = query.data?.sections ?? []
-  const [draft, setDraft] = useState<WebSitemap | null>(null)
+/**
+ * The sitemap editor with its Save and "Create sitemap again" bar.
+ *
+ * @param sitemap the draft state from useSitemapDraft
+ */
+export function SitemapWorkspace({ sitemap }: { sitemap: SitemapDraft }) {
+  const { query, sections, draft, setDraft, dirty, createDraft, save } = sitemap
   const [replaceOpen, setReplaceOpen] = useState(false)
 
-  // Start editing from whatever the server now holds (first load, a new
-  // draft, or a save).
-  useEffect(() => {
-    setDraft(saved)
-  }, [saved])
-
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
-
-  // Closing or reloading the tab with unsaved edits asks first.
-  useEffect(() => {
-    if (!dirty) return
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault()
-    }
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty])
-
-  function goBack() {
-    if (dirty && !window.confirm("You have unsaved changes. Leave without saving?")) return
-    router.push(`/pm/cycles/${cycleId}/report`)
-  }
-
+  /** Confirmed in the dialog: make a fresh AI sitemap in place of this one. */
   function replaceSitemap() {
     setReplaceOpen(false)
     createDraft.mutate()
@@ -72,25 +48,15 @@ export function WebShell({ cycleId }: { cycleId: string }) {
   const notAssembled = errorStatus(query.error) === 422
 
   return (
-    <div className="-m-8 flex h-[calc(100vh-72px)] flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          aria-label="Go back"
-          onClick={goBack}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold">Web</h1>
-          <p className="text-xs text-muted-foreground">
-            The pages and menu of the report&apos;s microsite.
-          </p>
-        </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-white px-5 py-2">
+        {/* A minimum width, so on a narrow screen the buttons drop to their own
+            line instead of squeezing this sentence into a column. */}
+        <p className="min-w-[14rem] flex-1 text-xs text-muted-foreground">
+          The pages and menu of the report&apos;s website. The preview uses the saved pages.
+        </p>
         {draft && (
-          <>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {dirty && <span className="text-xs text-amber-700">Unsaved changes</span>}
             <Button
               variant="ghost"
@@ -120,7 +86,7 @@ export function WebShell({ cycleId }: { cycleId: string }) {
               )}
               Save
             </Button>
-          </>
+          </div>
         )}
       </div>
 
@@ -146,8 +112,9 @@ export function WebShell({ cycleId }: { cycleId: string }) {
             ) : (
               <>
                 <p className="max-w-md text-sm text-muted-foreground">
-                  Turn the report&apos;s sections into the pages and menu of a microsite. You
-                  can change everything afterwards.
+                  Turn the report&apos;s sections into the pages and menu of a website. You can
+                  change everything afterwards. Without a sitemap, the preview shows one page
+                  per section.
                 </p>
                 <Button variant="brand" onClick={() => createDraft.mutate()}>
                   Create sitemap
@@ -174,6 +141,7 @@ export function WebShell({ cycleId }: { cycleId: string }) {
   )
 }
 
+/** A centred grey sentence filling the editor area. */
 function EmptyMessage({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center p-8 text-center">

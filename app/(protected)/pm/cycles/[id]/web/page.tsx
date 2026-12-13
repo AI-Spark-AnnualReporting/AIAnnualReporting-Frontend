@@ -1,19 +1,14 @@
-"use client"
+import { redirect } from "next/navigation"
 
-import { use } from "react"
-
-import { RouteGuard } from "@/components/auth/RouteGuard"
-import { WebShell } from "@/components/report/web/WebShell"
-
-export default function WebPage({
+/**
+ * The old "Web" screen. Its sitemap editor is now the "Pages" tab of the
+ * Digital report screen, so bookmarks and old links land there.
+ */
+export default async function WebPageRedirect({
   params,
 }: {
   params: Promise<{ id: string }>
 }) {
-  const { id } = use(params)
-  return (
-    <RouteGuard allowedRoles={["project_manager", "admin"]}>
-      <WebShell cycleId={id} />
-    </RouteGuard>
-  )
+  const { id } = await params
+  redirect(`/pm/cycles/${encodeURIComponent(id)}/digital-report`)
 }

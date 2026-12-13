@@ -1,9 +1,9 @@
 /**
- * The "Web" screen's API: the sitemap of a report's microsite.
+ * The digital report's "Pages" tab API: the sitemap of the report's website.
  *
  * Three calls: read the sitemap (with the report's current sections), make a
  * fresh AI draft, save the PM's edits. Stored on the cycle at
- * report_design.web_sitemap; nothing renders it yet.
+ * report_design.web_sitemap; the digital report preview reads the saved one.
  */
 import { apiClient } from "./client"
 

@@ -7,7 +7,8 @@
  *
  * This component owns three pieces of screen state: which box is selected,
  * the zoom level, and what is being dragged. The sitemap itself belongs to
- * WebShell; every change goes back through `onChange`.
+ * useSitemapDraft (shown by SitemapWorkspace); every change goes back through
+ * `onChange`.
  *
  * Drag-and-drop needs one DndContext around BOTH the tree and the tray, since
  * a tray chip is dropped into the tree — that is why it lives here.

@@ -28,10 +28,13 @@ export function PMSidebar() {
   const { user, logout } = useAuth()
   const pathname = usePathname()
 
-  // Create Design is a canvas screen and wants the width. Scoped by route
-  // rather than the global "sidebar-set-mode" event so it cannot leak to other
-  // pages, and so a refresh inside the screen still comes back collapsed.
-  const autoHide = pathname?.includes("/create-design") ?? false
+  // Create Design and the Digital report are canvas screens and want the
+  // width. Scoped by route rather than the global "sidebar-set-mode" event so
+  // it cannot leak to other pages, and so a refresh inside the screen still
+  // comes back collapsed.
+  const autoHide = Boolean(
+    pathname?.includes("/create-design") || pathname?.includes("/digital-report"),
+  )
 
   // Expanding is per-visit only — never persisted. Navigating away drops the
   // override, so the next visit starts collapsed again. The pathname is stable
