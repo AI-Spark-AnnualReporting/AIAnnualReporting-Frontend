@@ -73,6 +73,63 @@ export interface CustomTemplate {
   /** True after the section was re-extracted: it may no longer fit. */
   needs_recheck: boolean
   created_at: string
+  /** Set when "Apply to all" copied this design from another section and fitted it here. */
+  applied_from?: AppliedFrom
+}
+
+/** Where an "Apply to all" copy came from. */
+export interface AppliedFrom {
+  section_code: string
+  /** The source section's title, as it was when the run started. */
+  title: string
+  /** The run that made it (Undo works on this run). */
+  run_id: string
+  /** The `created_at` of the source design that was copied. */
+  created_at?: string | null
+}
+
+/**
+ * One section's state in an "Apply to all" run:
+ * waiting / working (not reached yet / being fitted now), done (the judge
+ * passed it), needs_look (saved, but the judge still had issues), failed
+ * (nothing printed: the section kept its old page), stopped (Stop was pressed
+ * before it started, or the run died).
+ */
+export type ApplyState = "waiting" | "working" | "done" | "needs_look" | "failed" | "stopped"
+
+/** What an "Apply to all" run did to one section, kept on the section. */
+export interface ApplyResult {
+  run_id: string
+  paper: CustomPaper
+  state: ApplyState
+  /** One plain sentence for the PM. */
+  message: string
+  /** What the judge still did not like (needs_look), or why nothing printed (failed). */
+  issues: string[]
+  summary: string
+  at: string
+  /** Set once the PM undid it. */
+  undone_at?: string
+  /** The `created_at` of the version the run saved: Undo acts only while it is still the one in use. */
+  fitted_created_at?: string
+}
+
+/** The cycle's latest "Apply to all" run, read from the database. */
+export interface ApplyAllStatus {
+  status: "idle" | "running" | "done" | "stopped"
+  run_id?: string
+  paper?: CustomPaper
+  source_section_code?: string
+  source_title?: string
+  started_at?: string
+  finished_at?: string | null
+  stop_requested?: boolean
+  total?: number
+  /** Sections per state; `undone` counts those the PM has undone since. */
+  counts?: Partial<Record<ApplyState | "undone", number>>
+  sections?: Record<string, { state: ApplyState; message: string; undone?: boolean }>
+  /** Why a run stopped on its own (its server restarted), when it did. */
+  message?: string
 }
 
 /** One note of an adjustment, as the result shows it. */
@@ -245,6 +302,10 @@ export interface DesignUnit {
   custom_sketch?: CustomSketchRecord | null
   /** The landscape (A4 or 16:9) layout sketch. */
   landscape_custom_sketch?: CustomSketchRecord | null
+  /** What the latest portrait "Apply to all" run did to this section's design. */
+  apply_result?: ApplyResult | null
+  /** The same for a landscape (A4 or 16:9) run. */
+  landscape_apply_result?: ApplyResult | null
   /** block id -> the emphasis the art director gave it. */
   roles?: Record<string, string>
   /**
@@ -601,6 +662,74 @@ export const createDesignApi = {
     return {
       applied: data?.applied ?? 0,
       skipped_no_tables: data?.skipped_no_tables ?? 0,
+      sections: data?.sections ?? {},
+    }
+  },
+
+  /**
+   * "Apply to all": put this section's custom design on the ticked sections.
+   * Answers at once; the server copies the design to each and fits it with AI
+   * (minutes) — poll `applyAllStatus`. 409 when a run is already going.
+   */
+  startApplyAll: async (
+    cycleId: string,
+    sectionCode: string,
+    paper: CustomPaper,
+    sectionCodes: string[],
+  ): Promise<{ run_id: string; targets: string[] }> => {
+    const { data } = await apiClient.post(
+      `/pm/cycles/${encodeURIComponent(cycleId)}/sections/${encodeURIComponent(
+        sectionCode,
+      )}/create-design-apply-all`,
+      { paper, section_codes: sectionCodes },
+      { timeout: 120000 },
+    )
+    return { run_id: String(data?.run_id ?? ""), targets: data?.targets ?? [] }
+  },
+
+  /** The cycle's latest "Apply to all" run, section by section. */
+  applyAllStatus: async (cycleId: string): Promise<ApplyAllStatus> => {
+    const { data } = await apiClient.get(
+      `/pm/cycles/${encodeURIComponent(cycleId)}/create-design-apply-all/status`,
+      { timeout: 30000 },
+    )
+    return data
+  },
+
+  /** Start no more sections in this run (the ones being fitted finish). */
+  stopApplyAll: async (cycleId: string, runId: string): Promise<{ stopping: boolean }> => {
+    const { data } = await apiClient.post(
+      `/pm/cycles/${encodeURIComponent(cycleId)}/create-design-apply-all/stop`,
+      { run_id: runId },
+      { timeout: 30000 },
+    )
+    return { stopping: Boolean(data?.stopping) }
+  },
+
+  /**
+   * Undo a run on every section it changed, or only on `sectionCodes`. A
+   * section changed after the run is skipped and named. Comes back with each
+   * restored section's envelope, to patch the screen's data with.
+   */
+  undoApplyAll: async (
+    cycleId: string,
+    runId: string,
+    sectionCodes?: string[],
+  ): Promise<{
+    restored: number
+    skipped: { section_code: string; reason: string }[]
+    sections: Record<string, DesignEnvelope>
+  }> => {
+    const body: Record<string, unknown> = { run_id: runId }
+    if (sectionCodes) body.section_codes = sectionCodes
+    const { data } = await apiClient.post(
+      `/pm/cycles/${encodeURIComponent(cycleId)}/create-design-apply-all/undo`,
+      body,
+      { timeout: 120000 },
+    )
+    return {
+      restored: data?.restored ?? 0,
+      skipped: data?.skipped ?? [],
       sections: data?.sections ?? {},
     }
   },

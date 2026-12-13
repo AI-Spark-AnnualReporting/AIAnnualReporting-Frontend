@@ -90,6 +90,23 @@ function StatusIcon({ state, busy }: { state: string; busy: boolean }) {
   return <Circle className="h-4 w-4 shrink-0 text-slate-300" />
 }
 
+/** One section's place in an "Apply to all" run, as the rail shows it. */
+export interface ApplyBadge {
+  /** waiting | working | done | needs_look | failed (lib/api/createDesign ApplyState). */
+  state: string
+  /** The words on the chip ("Fitting…", "Needs a look"). */
+  text: string
+}
+
+/** The chip colours per run state: amber asks for a look, red says nothing changed. */
+const APPLY_BADGE_TONES: Record<string, string> = {
+  waiting: "bg-slate-100 text-slate-600",
+  working: "bg-indigo-50 text-indigo-700",
+  done: "bg-emerald-50 text-emerald-700",
+  needs_look: "bg-amber-50 text-amber-800",
+  failed: "bg-red-50 text-red-700",
+}
+
 export function CreateDesignRail({
   sections,
   selected,
@@ -104,6 +121,7 @@ export function CreateDesignRail({
   tocDesign,
   onSelectToc,
   orientation = "portrait",
+  applyBadges,
 }: {
   sections: DesignSection[]
   selected: RailSelection | null
@@ -126,6 +144,8 @@ export function CreateDesignRail({
   onSelectCover?: () => void
   /** Which set of picks the chips show; portrait unless switched. */
   orientation?: Orientation
+  /** section code -> its chip in the latest "Apply to all" run (absent: no chip). */
+  applyBadges?: Record<string, ApplyBadge>
 }) {
   // The blueprint carries a contents section (code `toc`) whose content is a
   // placeholder — the exporters draw the real contents page themselves. It is
@@ -213,7 +233,10 @@ export function CreateDesignRail({
             >
               <span className="w-3.5 shrink-0" aria-hidden />
 
-              <StatusIcon state={state} busy={busy} />
+              <StatusIcon
+                state={state}
+                busy={busy || applyBadges?.[section.section_code]?.state === "working"}
+              />
 
               <button
                 type="button"
@@ -230,6 +253,20 @@ export function CreateDesignRail({
               >
                 {section.title}
               </button>
+
+              {/* Its "Apply to all" state, unless a content problem below
+                  needs the room (re-extract or retry come first). */}
+              {section.eligible && state !== "stale" && state !== "failed" &&
+                applyBadges?.[section.section_code] && (
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    APPLY_BADGE_TONES[applyBadges[section.section_code].state] ?? APPLY_BADGE_TONES.waiting,
+                  )}
+                >
+                  {applyBadges[section.section_code].text}
+                </span>
+              )}
 
               {!section.eligible ? (
                 <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">

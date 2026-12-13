@@ -40,6 +40,13 @@ import {
 import { useDesignPrewarm } from "@/hooks/useDesignPrewarm"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
+import {
+  useApplyAllStatus, useStartApplyAll, useStopApplyAll, useUndoApplyAll,
+} from "@/hooks/useApplyAll"
+import type { ApplyAllStatus } from "@/lib/api/createDesign"
+import {
+  badgeText, finishedText, isBeingFitted, isRunning, sectionApplyState, undoText,
+} from "@/lib/applyToAll"
 import { annualDesignApi } from "@/lib/api/annual-design"
 import { isAuthError } from "@/lib/api/client"
 import type {
@@ -64,6 +71,9 @@ import {
 import type { DesignSelection } from "@/types/report-design"
 
 import { CreateDesignExtractRun } from "./CreateDesignExtractRun"
+import { ApplyAllBanner } from "./ApplyAllBanner"
+import { ApplyToAllDialog } from "./ApplyToAllDialog"
+import type { ApplyBadge } from "./CreateDesignRail"
 import { CreateDesignRail, type RailSelection } from "./CreateDesignRail"
 import { CustomTemplatePanel } from "./CustomTemplatePanel"
 import { OrientationToggle } from "./OrientationToggle"
@@ -254,6 +264,41 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
   const applyLandscape = useApplyLandscapeToAll(cycleId)
   const extract = useExtractSection(cycleId)
   const recheckCustom = useRecheckCustomTemplate(cycleId)
+
+  // "Apply to all": one section's custom design on other sections, fitted by
+  // AI on the server. The run is followed from the database (useApplyAll).
+  const applyCredits = useAiStep("annual.design.apply_to_all")
+  const startApply = useStartApplyAll(cycleId)
+  const stopApply = useStopApplyAll(cycleId)
+  const undoApply = useUndoApplyAll(cycleId)
+  // The popup, and the run whose banner stays up after it ended (the PM closes it).
+  const [applyOpen, setApplyOpen] = useState(false)
+  const [bannerRun, setBannerRun] = useState<string | null>(null)
+
+  /** Undo a run on every section it changed, or on some; says what happened. */
+  const undoApplyRun = (runId: string | undefined, sectionCodes?: string[]) => {
+    if (!runId) return
+    const titles = Object.fromEntries((data?.sections ?? []).map((s) => [s.section_code, s.title]))
+    undoApply.mutate({ runId, sectionCodes }, {
+      onSuccess: (res) => {
+        const text = undoText(res.restored, res.skipped, titles)
+        if (res.restored > 0) toast.success(text)
+        else toast(text)
+      },
+    })
+  }
+
+  // Once, when a run this screen saw going ends: keep its banner up and say how it went.
+  const announceApplyFinished = (status: ApplyAllStatus) => {
+    setBannerRun(status.run_id ?? null)
+    const changed = (status.counts?.done ?? 0) + (status.counts?.needs_look ?? 0)
+    toast.success(finishedText(status), {
+      action: changed > 0
+        ? { label: "Undo all", onClick: () => undoApplyRun(status.run_id) }
+        : undefined,
+    })
+  }
+  const applyStatus = useApplyAllStatus(cycleId, announceApplyFinished)
 
   const [selected, setSelected] = useState<RailSelection | null>(null)
   // The contents page is a REPORT-level choice, so it gets its own bit of
@@ -548,6 +593,52 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
   const option = optionFor(unit, effectivePreview, orientation)
   const customPaper = paperFor(orientation, format)
   const customTemplate = customTemplateFor(unit, orientation, format)
+  // The latest Apply to all run: its banner, its rail chips, and whether
+  // this section is still waiting to be fitted.
+  const applyRun = applyStatus.data
+  const applyRunning = isRunning(applyRun)
+  const showApplyRun = Boolean(applyRun?.run_id) && (applyRunning || applyRun?.run_id === bannerRun)
+  const sectionTitles = Object.fromEntries(data.sections.map((s) => [s.section_code, s.title]))
+  const applyBadges: Record<string, ApplyBadge> = {}
+  if (showApplyRun) {
+    for (const [code, state] of Object.entries(applyRun?.sections ?? {})) {
+      const text = state.undone ? null : badgeText(state.state)
+      if (text) applyBadges[code] = { state: state.state, text }
+    }
+  }
+  const sectionApply = section && applyRunning ? sectionApplyState(applyRun, section.section_code) : null
+  const applyBlockedReason = applyRunning
+    ? "A design is already being applied in this report. Wait for it to finish, or press Stop."
+    : applyCredits.reason
+
+  /** Start Apply to all from the section on screen, on the sheet on screen. */
+  const startApplyAll = (sectionCodes: string[]) => {
+    if (!section) return
+    startApply.mutate(
+      { sectionCode: section.section_code, paper: customPaper, sectionCodes },
+      {
+        onSuccess: (res) => {
+          setApplyOpen(false)
+          setBannerRun(res.run_id)
+          toast.success(`Applying the design to ${res.targets.length} section${res.targets.length === 1 ? "" : "s"}`, {
+            description: "You can keep working. Each section shows its new design as soon as it is done.",
+          })
+        },
+      },
+    )
+  }
+
+  /** Open a section from the banner, the way a click in the rail does. */
+  const openSectionFromBanner = (code: string) => {
+    const target = data.sections.find((s) => s.section_code === code)
+    exitPreview()
+    setTocOpen(false)
+    setCoverOpen(false)
+    setSelected({ code, unit: target?.design?.units[0]?.index ?? 1 })
+    setPreviewKey(null)
+    setCustomOpen(false)
+  }
+
   // The custom card shows its real first sheet once one has been drawn.
   const customThumb = section && unit && customTemplate
     ? peek(cacheKey(cycleId, section.section_code, unit.index,
@@ -801,6 +892,19 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
         </div>
       )}
 
+      {showApplyRun && applyRun && (
+        <ApplyAllBanner
+          status={applyRun}
+          titles={sectionTitles}
+          onStop={() => applyRun.run_id && stopApply.mutate(applyRun.run_id)}
+          stopping={stopApply.isPending}
+          onUndoAll={() => undoApplyRun(applyRun.run_id)}
+          undoing={undoApply.isPending}
+          onClose={() => setBannerRun(null)}
+          onOpenSection={openSectionFromBanner}
+        />
+      )}
+
       <div className="flex min-h-0 flex-1">
         {railCollapsed ? (
           // Wide enough to keep Preview reachable. The button lives in the
@@ -883,6 +987,7 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                 tocDesign={tocInUse}
                 onSelectToc={() => { exitPreview(); setTocOpen(true); setCoverOpen(false) }}
                 orientation={orientation}
+                applyBadges={applyBadges}
               />
             </div>
           </div>
@@ -1054,7 +1159,17 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                     presentation={format === "presentation"}
                     landscape={landscape}
                     customThumb={customThumb}
-                    onCreateCustom={SHOW_CUSTOM_TEMPLATES ? () => setCustomOpen(true) : undefined}
+                    onCreateCustom={SHOW_CUSTOM_TEMPLATES
+                      ? () => {
+                        if (isBeingFitted(sectionApply)) {
+                          toast("Apply to all hasn't finished this section yet", {
+                            description: "Wait until it's done, or press Stop, before making a new design here.",
+                          })
+                          return
+                        }
+                        setCustomOpen(true)
+                      }
+                      : undefined}
                     customPanelOpen={customOpen}
                     noPeople={!(unit.blocks?.profiles?.length)}
                   />
@@ -1107,6 +1222,12 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                     }
                     rechecking={recheckCustom.isPending}
                     onAdjusted={() => refetch()}
+                    onApplyToAll={() => setApplyOpen(true)}
+                    applyToAllBlockedReason={applyBlockedReason}
+                    applyState={sectionApply}
+                    onUndoApplied={() =>
+                      undoApplyRun(customTemplate?.applied_from?.run_id, [section.section_code])}
+                    undoingApplied={undoApply.isPending}
                   />
                   )}
                 </div>
@@ -1142,6 +1263,20 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
           setManualRun({ force: true })
         }}
       />
+      {applyOpen && section && customTemplate && (
+        <ApplyToAllDialog
+          open
+          onOpenChange={setApplyOpen}
+          sections={data.sections}
+          sourceCode={section.section_code}
+          sourceTitle={section.title}
+          orientation={orientation}
+          paper={customPaper}
+          starting={startApply.isPending}
+          creditsBlocked={applyCredits.blocked}
+          onStart={startApplyAll}
+        />
+      )}
 
       {run && (
         <CreateDesignExtractRun

@@ -17,18 +17,26 @@
  * A custom template can be adjusted here too: "Adjust" swaps the panel for
  * the Adjust view (CustomAdjustView), and once a template has been adjusted
  * its result, Before | After and Undo sit under its name.
+ *
+ * And applied to other sections: "Apply to all" (with a tooltip saying what
+ * it does) opens the popup; a design that came from another section says
+ * so, lists what the AI judge still didn't like, and can be undone here.
  */
 
-import { ChevronLeft, ChevronRight, Loader2, RefreshCw, SlidersHorizontal } from "lucide-react"
+import {
+  ChevronLeft, ChevronRight, Copy, Loader2, RefreshCw, SlidersHorizontal, Undo2,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { HintTooltip } from "@/components/ui/hint-tooltip"
 import { usePatchSectionDesign } from "@/hooks/useCreateDesign"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import {
-  createDesignApi, type CustomAdjustment, type DesignOption, type DesignUnit,
+  createDesignApi, type ApplyState, type CustomAdjustment, type DesignOption, type DesignUnit,
 } from "@/lib/api/createDesign"
+import { APPLY_TO_ALL_HINT, isBeingFitted } from "@/lib/applyToAll"
 import { renderSectionPages } from "@/lib/api/sectionBlocks"
 import { cacheKey, evict, getOrRender, peek } from "@/lib/createDesignCache"
 import {
@@ -105,6 +113,11 @@ export function PageRenderPanel({
   onRecheck,
   rechecking = false,
   onAdjusted,
+  onApplyToAll,
+  applyToAllBlockedReason = null,
+  applyState = null,
+  onUndoApplied,
+  undoingApplied = false,
 }: {
   cycleId: string
   sectionCode: string
@@ -123,6 +136,15 @@ export function PageRenderPanel({
   rechecking?: boolean
   /** Read the screen's data again after an adjustment; resolves when it is in. */
   onAdjusted?: () => Promise<unknown>
+  /** Open the "Apply to all" popup for this section's custom design. */
+  onApplyToAll?: () => void
+  /** Why Apply to all can't start right now (a run is going, no credits), or null. */
+  applyToAllBlockedReason?: string | null
+  /** This section's state in the latest Apply to all run, or null. */
+  applyState?: ApplyState | null
+  /** Undo Apply to all on this section only. */
+  onUndoApplied?: () => void
+  undoingApplied?: boolean
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -139,6 +161,20 @@ export function PageRenderPanel({
   const custom = templateKey === CUSTOM_TEMPLATE_KEY
     ? customTemplateFor(unit, orientation, format)
     : null
+  // Apply to all has yet to finish this section: changing it now would be
+  // overwritten when the run reaches it.
+  const beingFitted = isBeingFitted(applyState)
+  // A fitted copy that can still be undone: the very version the run saved
+  // (an Adjust since then makes a new version that keeps `applied_from`, so
+  // the version's own date is what tells them apart), on this paper's result.
+  const applied = custom?.applied_from ?? null
+  const applyResult = orientation === "portrait" ? unit.apply_result : unit.landscape_apply_result
+  const canUndoApplied = Boolean(
+    applied && custom && onUndoApplied && applyResult &&
+    applyResult.run_id === applied.run_id && !applyResult.undone_at &&
+    (applyResult.state === "done" || applyResult.state === "needs_look") &&
+    (!applyResult.fitted_created_at || applyResult.fitted_created_at === custom.created_at),
+  )
   const history = custom ? customTemplateHistory(unit, orientation, format) : []
   // The version this one was adjusted from, while it is still kept: what
   // Before draws and Undo brings back.
@@ -237,6 +273,14 @@ export function PageRenderPanel({
   const chosen = pickedKey(unit, orientation) === templateKey
 
   const openAdjust = (pageNotes: Record<number, string> = {}, templateNotes: string[] = []) => {
+    // Every way in (the Adjust button and each "Try again"): an adjustment
+    // made now would be overwritten when Apply to all reaches this section.
+    if (beingFitted) {
+      toast("Apply to all hasn't finished this section yet", {
+        description: "Wait until it's done, or press Stop, before adjusting it.",
+      })
+      return
+    }
     setBeforeOf(null)
     setAdjusting({ id: pageId, pageNotes, templateNotes })
   }
@@ -300,139 +344,191 @@ export function PageRenderPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-start justify-between gap-3 border-b px-5 py-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900">
-            {TEMPLATE_NAMES[templateKey] ?? templateKey}
-            {total > 1 && (
-              <span className="ms-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                {total} sheets
-              </span>
-            )}
-          </p>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">
-            {placementLine(option, templateKey, orientation)}
-          </p>
-          {/* Loss is no longer a layout trade-off a person chooses between —
-              every template holds everything — so this is a defect notice,
-              not a caption, and it is styled like one. */}
-          {option && losesContent(option.dropped) && (
-            <p className="mt-0.5 text-[11px] font-semibold text-red-700">
-              Content missing: {lossText(option.dropped, option.counts)}
-            </p>
-          )}
-          {/* With no counts there is no loss to list, but a tables-only
-              template still leaves the rest out, so it is still flagged. */}
-          {tablesOnlyUncounted(templateKey, option) && (
-            <p className="mt-0.5 text-[11px] font-semibold text-red-700">
-              Content missing: {TABLES_ONLY_UNCOUNTED_TEXT}
-            </p>
-          )}
-          {custom?.brief?.summary_for_pm && (
-            <p className="mt-0.5 line-clamp-2 text-[11px] italic text-indigo-700">
-              {custom.brief.summary_for_pm}
-            </p>
-          )}
-          {custom?.adjustment && (
-            <AdjustResult
-              adjustment={custom.adjustment}
-              canCompare={Boolean(before)}
-              showingBefore={showingBefore}
-              onShowBefore={(on) => setBeforeOf(on ? custom.created_at : null)}
-              undoing={switching}
-              onUndo={() => {
-                if (before) void switchVersion(before.created_at, "Change undone: the version before it is back")
-              }}
-              onTryAgain={tryNoteAgain}
-            />
-          )}
-          {!!custom?.unmet?.length && (
-            <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5">
-              <p className="text-[11px] font-semibold text-amber-900">
-                Couldn&apos;t fully do{custom.requirements?.length
-                  ? ` (${custom.requirements.length - custom.unmet.length} of ${custom.requirements.length} wishes met)`
-                  : ""}:
-              </p>
-              <ul className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-amber-900">
-                {custom.unmet.map((line, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <span className="line-clamp-2 min-w-0 flex-1">{line}</span>
-                    <button
-                      type="button"
-                      onClick={() => openAdjust({}, [retryNote(line)])}
-                      className="shrink-0 font-semibold underline underline-offset-2 hover:text-amber-950"
-                    >
-                      Try again
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {custom && (
-            <TemplateVersions
-              versions={history}
-              switching={switching}
-              onUse={(version) => void switchVersion(version.created_at, "Switched to that version")}
-            />
-          )}
-          {!!custom?.unchecked?.length && (
-            <p className="mt-1 text-[11px] text-slate-500">
-              Not checked against your request: the reviewer didn&apos;t respond
-              ({custom.unchecked.length} {custom.unchecked.length === 1 ? "wish" : "wishes"}).
-            </p>
-          )}
-          {custom?.needs_recheck && (
-            <p className="mt-1 flex items-center gap-2 text-[11px] text-amber-800">
-              This section was re-extracted after the layout was made, so it may no longer fit.
-              {onRecheck && (
-                <button
-                  type="button"
-                  onClick={onRecheck}
-                  disabled={rechecking}
-                  className="inline-flex items-center gap-1 font-semibold text-amber-900 underline underline-offset-2 disabled:opacity-60"
-                >
-                  {rechecking && <Loader2 className="h-3 w-3 animate-spin" />}
-                  Check it again
-                </button>
+      <div className="border-b px-5 py-3">
+        {/* The name and the buttons share the top row; the buttons wrap under
+            the name when the panel is narrow. Everything about the custom
+            design itself sits on full-width rows below, so its sentences are
+            never squeezed into a sliver beside four buttons. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-[9rem] flex-1">
+            <p className="truncate text-sm font-semibold text-slate-900">
+              {TEMPLATE_NAMES[templateKey] ?? templateKey}
+              {total > 1 && (
+                <span className="ms-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  {total} sheets
+                </span>
               )}
             </p>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {custom && (
-            <Button variant="outline" size="sm" className="h-8" onClick={() => openAdjust()}>
-              <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
-              Adjust
+            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+              {placementLine(option, templateKey, orientation)}
+            </p>
+            {/* Loss is no longer a layout trade-off a person chooses between —
+                every template holds everything — so this is a defect notice,
+                not a caption, and it is styled like one. */}
+            {option && losesContent(option.dropped) && (
+              <p className="mt-0.5 text-[11px] font-semibold text-red-700">
+                Content missing: {lossText(option.dropped, option.counts)}
+              </p>
+            )}
+            {/* With no counts there is no loss to list, but a tables-only
+                template still leaves the rest out, so it is still flagged. */}
+            {tablesOnlyUncounted(templateKey, option) && (
+              <p className="mt-0.5 text-[11px] font-semibold text-red-700">
+                Content missing: {TABLES_ONLY_UNCOUNTED_TEXT}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {custom && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8"
+                onClick={() => openAdjust()}
+                disabled={beingFitted}
+              >
+                <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                Adjust
+              </Button>
+            )}
+            {custom && onApplyToAll && (
+              <HintTooltip text={applyToAllBlockedReason ?? APPLY_TO_ALL_HINT}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  onClick={onApplyToAll}
+                  disabled={Boolean(applyToAllBlockedReason)}
+                >
+                  <Copy className="mr-1.5 h-3.5 w-3.5" />
+                  Apply to all
+                </Button>
+              </HintTooltip>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8"
+              onClick={() => {
+                // Evict first, or the effect short-circuits on the cache hit
+                // and the button does nothing at all.
+                if (key) evict(key)
+                setFetched(null)
+                setFailure(null)
+                setAttempt((a) => a + 1)
+              }}
+              disabled={loading}
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Re-render
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8"
-            onClick={() => {
-              // Evict first, or the effect short-circuits on the cache hit
-              // and the button does nothing at all.
-              if (key) evict(key)
-              setFetched(null)
-              setFailure(null)
-              setAttempt((a) => a + 1)
-            }}
-            disabled={loading}
-          >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            Re-render
-          </Button>
-          <Button
-            size="sm"
-            variant={chosen ? "outline" : "brand"}
-            className="h-8"
-            onClick={() => onChoose(templateKey)}
-            disabled={choosing || chosen}
-          >
-            {choosing && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-            {chosen ? "Selected" : "Use this template"}
-          </Button>
+            <Button
+              size="sm"
+              variant={chosen ? "outline" : "brand"}
+              className="h-8"
+              onClick={() => onChoose(templateKey)}
+              disabled={choosing || chosen}
+            >
+              {choosing && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              {chosen ? "Selected" : "Use this template"}
+            </Button>
+          </div>
+        </div>
+        <div className="min-w-0">
+            {applied && (
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-indigo-700">
+                <span className="min-w-0">
+                  Copied from <span dir="auto">“{applied.title || "another section"}”</span> and fitted to this section.
+                  {custom?.review_summary ? ` ${custom.review_summary}` : ""}
+                </span>
+                {canUndoApplied && (
+                  <button
+                    type="button"
+                    onClick={onUndoApplied}
+                    disabled={undoingApplied}
+                    className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-indigo-900 disabled:opacity-60"
+                  >
+                    {undoingApplied ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />}
+                    Undo for this section
+                  </button>
+                )}
+              </p>
+            )}
+            {beingFitted && (
+              <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+                Apply to all hasn&apos;t finished this section yet. You can look, but wait before changing it.
+              </p>
+            )}
+            {custom?.brief?.summary_for_pm && (
+              <p className="mt-0.5 line-clamp-2 text-[11px] italic text-indigo-700">
+                {custom.brief.summary_for_pm}
+              </p>
+            )}
+            {custom?.adjustment && (
+              <AdjustResult
+                adjustment={custom.adjustment}
+                canCompare={Boolean(before)}
+                showingBefore={showingBefore}
+                onShowBefore={(on) => setBeforeOf(on ? custom.created_at : null)}
+                undoing={switching}
+                onUndo={() => {
+                  if (before) void switchVersion(before.created_at, "Change undone: the version before it is back")
+                }}
+                onTryAgain={tryNoteAgain}
+              />
+            )}
+            {!!custom?.unmet?.length && (
+              <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5">
+                <p className="text-[11px] font-semibold text-amber-900">
+                  {applied ? "Needs a look:" : <>Couldn&apos;t fully do{custom.requirements?.length
+                    ? ` (${custom.requirements.length - custom.unmet.length} of ${custom.requirements.length} wishes met)`
+                    : ""}:</>}
+                </p>
+                <ul className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-amber-900">
+                  {custom.unmet.map((line, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="line-clamp-2 min-w-0 flex-1">{line}</span>
+                      <button
+                        type="button"
+                        onClick={() => openAdjust({}, [retryNote(line)])}
+                        className="shrink-0 font-semibold underline underline-offset-2 hover:text-amber-950"
+                      >
+                        Try again
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {custom && (
+              <TemplateVersions
+                versions={history}
+                switching={switching}
+                onUse={(version) => void switchVersion(version.created_at, "Switched to that version")}
+              />
+            )}
+            {!!custom?.unchecked?.length && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Not checked against your request: the reviewer didn&apos;t respond
+                ({custom.unchecked.length} {custom.unchecked.length === 1 ? "wish" : "wishes"}).
+              </p>
+            )}
+            {custom?.needs_recheck && (
+              <p className="mt-1 flex items-center gap-2 text-[11px] text-amber-800">
+                This section was re-extracted after the layout was made, so it may no longer fit.
+                {onRecheck && (
+                  <button
+                    type="button"
+                    onClick={onRecheck}
+                    disabled={rechecking}
+                    className="inline-flex items-center gap-1 font-semibold text-amber-900 underline underline-offset-2 disabled:opacity-60"
+                  >
+                    {rechecking && <Loader2 className="h-3 w-3 animate-spin" />}
+                    Check it again
+                  </button>
+                )}
+              </p>
+            )}
         </div>
       </div>
 
