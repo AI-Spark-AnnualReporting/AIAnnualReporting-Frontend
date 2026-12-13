@@ -10,9 +10,11 @@ import { cn, formatDate } from "@/lib/utils"
 
 /* ── Approve & use — questions-deadline modal ────────────────────────────────
    Blocks the cycle from moving forward until the PM commits a date by which
-   departments must answer their assigned questions. Past dates are rejected
-   (the input's min + a guarded confirm button), so there is no way to advance
-   without a valid future-or-today deadline.
+   departments must answer their assigned questions. Past dates, and dates on
+   or after the cycle's submission deadline, are rejected (the input's min/max,
+   the `problem` message and a guarded confirm button), so there is no way to
+   advance without a valid deadline. The decision itself is
+   lib/questionsDeadline.ts; the parent passes its result in.
 
    Lived inside the brief review page until concept messages became the last
    step of the wizard; it's shared rather than duplicated. */
@@ -22,6 +24,9 @@ export function ApproveDeadlineDialog({
   value,
   onChange,
   min,
+  max,
+  problem,
+  hint,
   valid,
   canApprove,
   numQuestions,
@@ -37,6 +42,12 @@ export function ApproveDeadlineDialog({
   value: string
   onChange: (value: string) => void
   min: string
+  /** The day before the cycle's submission deadline; undefined = no limit. */
+  max?: string
+  /** What is wrong with `value` (questionsDeadlineProblem), or null. */
+  problem: string | null
+  /** The limit in words, shown while nothing is wrong (questionsDeadlineHint). */
+  hint?: string | null
   valid: boolean
   canApprove: boolean
   numQuestions: number
@@ -50,9 +61,6 @@ export function ApproveDeadlineDialog({
   /** spark_internal only: kicking off before the client signs off the areas. */
   withoutClient?: boolean
 }) {
-  // Distinguish "nothing chosen yet" from "chose a past date" for the helper text.
-  const isPast = !!value && value < min
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md gap-0 overflow-hidden p-0" hideClose={submitting}>
@@ -106,27 +114,33 @@ export function ApproveDeadlineDialog({
             type="date"
             value={value}
             min={min}
+            max={max}
             disabled={submitting}
             onChange={(e) => onChange(e.target.value)}
+            aria-invalid={!!problem}
+            aria-describedby="questions-deadline-help"
             className={cn(
               "h-11",
-              isPast && "border-destructive focus-visible:ring-destructive",
+              problem && "border-destructive focus-visible:ring-destructive",
             )}
           />
-          {isPast ? (
-            <p className="text-xs font-medium text-destructive">
-              The deadline can&apos;t be in the past. Pick today or a later date.
-            </p>
-          ) : valid ? (
-            <p className="text-xs text-muted-foreground">
-              Departments must answer by{" "}
-              <span className="font-medium text-foreground">{formatDate(value)}</span>.
-            </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              A deadline is required before the cycle can move forward.
-            </p>
-          )}
+          <div id="questions-deadline-help" className="space-y-1">
+            {problem ? (
+              <p className="text-xs font-medium text-destructive">{problem}</p>
+            ) : valid ? (
+              <p className="text-xs text-muted-foreground">
+                Departments must answer by{" "}
+                <span className="font-medium text-foreground">{formatDate(value)}</span>.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                A deadline is required before the cycle can move forward.
+              </p>
+            )}
+            {!problem && hint && (
+              <p className="text-xs text-muted-foreground">{hint}</p>
+            )}
+          </div>
         </div>
 
         {/* Questions-per-department slider (5-20, backend default 12) */}

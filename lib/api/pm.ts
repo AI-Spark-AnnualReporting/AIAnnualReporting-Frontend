@@ -811,6 +811,8 @@ export interface CycleBriefFields {
   areas_of_focus?: AreaOfFocus[] | null
   suggested_themes?: SuggestedTheme[] | null
   questions_deadline?: string | null
+  /** The cycle's own deadline; the questions deadline must be before it. */
+  submission_deadline?: string
 }
 
 // PM kickoff brief — submitted after cycle is active

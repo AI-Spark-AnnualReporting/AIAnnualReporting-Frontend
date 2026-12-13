@@ -64,6 +64,11 @@ import { ClientDriftNotice } from "@/components/pm/ClientDriftNotice"
 import { useAuth } from "@/contexts/AuthContext"
 import { driftSinceResponse } from "@/lib/shareDrift"
 import { ApproveDeadlineDialog } from "@/components/pm/approve-deadline-dialog"
+import {
+  latestQuestionsDeadline,
+  questionsDeadlineHint,
+  questionsDeadlineProblem,
+} from "@/lib/questionsDeadline"
 import { cn, formatDate } from "@/lib/utils"
 import { toast } from "sonner"
 import { useAiStep } from "@/hooks/useAiStep"
@@ -999,7 +1004,11 @@ export function KickoffDirectionScreen({
   const [numQuestions, setNumQuestions] = useState(12)
   const [approving, setApproving] = useState(false)
 
-  const deadlineValid = !!deadlineInput && deadlineInput >= todayIso
+  // Today or later AND before the cycle's own deadline. Checked here, before
+  // kickoff runs: the deadline is only saved AFTER the questions are generated.
+  const submissionDeadline = cycle?.submission_deadline
+  const deadlineProblem = questionsDeadlineProblem(deadlineInput, todayIso, submissionDeadline)
+  const deadlineValid = !!deadlineInput && !deadlineProblem
   const approveValid = deadlineValid && numQuestions >= 5 && numQuestions <= 20
 
   const openApprove = () => {
@@ -2163,6 +2172,9 @@ export function KickoffDirectionScreen({
         value={deadlineInput}
         onChange={setDeadlineInput}
         min={todayIso}
+        max={latestQuestionsDeadline(submissionDeadline)}
+        problem={deadlineProblem}
+        hint={questionsDeadlineHint(submissionDeadline)}
         valid={deadlineValid}
         canApprove={approveValid}
         numQuestions={numQuestions}

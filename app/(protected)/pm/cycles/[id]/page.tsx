@@ -58,6 +58,11 @@ import { useAuth } from "@/contexts/AuthContext"
 import { useCycleShares } from "@/hooks/useShare"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
+import {
+  latestQuestionsDeadline,
+  questionsDeadlineHint,
+  questionsDeadlineProblem,
+} from "@/lib/questionsDeadline"
 
 // Shape of the PM cycle dashboard API response
 interface PMCycleDashboardData {
@@ -272,6 +277,13 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const submissionDeadline = pmDash?.cycle?.submission_deadline
   const questionsDeadlineSaved = pmDash?.cycle?.questions_deadline ?? null
   const todayIso = new Date().toISOString().slice(0, 10)
+  // One rule for both deadline fields below (lib/questionsDeadline.ts): today
+  // or later, and before the cycle's own submission deadline.
+  const questionsDeadlineIssue = questionsDeadlineProblem(
+    questionsDeadlineInput, todayIso, submissionDeadline,
+  )
+  const questionsDeadlineMax = latestQuestionsDeadline(submissionDeadline)
+  const questionsDeadlineLimit = questionsDeadlineHint(submissionDeadline)
 
   // "assigned" = a department added after kickoff, still waiting for the PM
   // to generate its questions. It can't be late on work it doesn't have yet,
@@ -343,6 +355,11 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
     }
     if (!questionsDeadlineInput) {
       toast.error("Please set a questions deadline before submitting")
+      return
+    }
+    // Before kickoff, not after: the deadline is saved once the questions exist.
+    if (questionsDeadlineIssue) {
+      toast.error(questionsDeadlineIssue)
       return
     }
     setSubmittingKickoff(true)
@@ -1144,15 +1161,23 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             <div className="flex items-center gap-2 ml-auto">
               <Input
                 type="date"
+                aria-label="Questions deadline"
                 value={questionsDeadlineInput}
                 min={todayIso}
+                max={questionsDeadlineMax}
                 onChange={(e) => setQuestionsDeadlineInput(e.target.value)}
-                className="w-40 h-8 text-sm"
+                aria-invalid={!!questionsDeadlineIssue}
+                className={cn(
+                  "w-40 h-8 text-sm",
+                  questionsDeadlineIssue && "border-destructive focus-visible:ring-destructive",
+                )}
               />
               <Button
                 size="sm"
                 className="h-8"
-                disabled={setQuestionsDeadline.isPending || !questionsDeadlineInput}
+                disabled={
+                  setQuestionsDeadline.isPending || !questionsDeadlineInput || !!questionsDeadlineIssue
+                }
                 onClick={() => setQuestionsDeadline.mutate(questionsDeadlineInput)}
               >
                 {setQuestionsDeadline.isPending
@@ -1161,6 +1186,11 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               </Button>
             </div>
           </div>
+          {questionsDeadlineIssue ? (
+            <p className="mt-2 text-xs font-medium text-destructive">{questionsDeadlineIssue}</p>
+          ) : questionsDeadlineLimit ? (
+            <p className="mt-2 text-xs text-muted-foreground">{questionsDeadlineLimit}</p>
+          ) : null}
         </div>
       )}
 
@@ -1819,11 +1849,20 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               type="date"
               value={questionsDeadlineInput}
               min={todayIso}
+              max={questionsDeadlineMax}
               onChange={(e) => setQuestionsDeadlineInput(e.target.value)}
-              className="w-44"
+              aria-invalid={!!questionsDeadlineIssue}
+              className={cn(
+                "w-44",
+                questionsDeadlineIssue && "border-destructive focus-visible:ring-destructive",
+              )}
             />
+            {questionsDeadlineIssue && (
+              <p className="text-xs font-medium text-destructive">{questionsDeadlineIssue}</p>
+            )}
             <p className="text-xs text-muted-foreground">
               The date by which department users must complete their questions. Department users will be notified when set.
+              {questionsDeadlineLimit && !questionsDeadlineIssue ? ` ${questionsDeadlineLimit}` : ""}
             </p>
           </div>
 
@@ -1956,7 +1995,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             )}
             <Button
               onClick={handleSubmitKickoff}
-              disabled={submittingKickoff || kickoffCredits.blocked || !briefText.trim() || !questionsDeadlineInput || kickoffTimedOut || !kickoffLangOk || docLangChecking || !!docLangWarning}
+              disabled={submittingKickoff || kickoffCredits.blocked || !briefText.trim() || !questionsDeadlineInput || !!questionsDeadlineIssue || kickoffTimedOut || !kickoffLangOk || docLangChecking || !!docLangWarning}
             >
               {submittingKickoff
                 ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
