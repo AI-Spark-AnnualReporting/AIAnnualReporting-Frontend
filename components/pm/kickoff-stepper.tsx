@@ -29,7 +29,8 @@ export function KickoffStepper({
   steps = 3,
   compact = false,
 }: {
-  current: KickoffStep
+  /** 4 = every step done (the screen after kickoff). */
+  current: KickoffStep | 4
   /** 2 for roles without the client sign-off: they keep the brief and the
    *  areas of focus on one screen, so there is no third step to point at. */
   steps?: 2 | 3

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Loader2, Sparkles, Upload } from "lucide-react"
+import { Loader2, Sparkles, Upload, Info } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -71,6 +71,11 @@ interface CustomSectionDialogProps {
   departments: FeederDepartment[]
   open: boolean
   onOpenChange: (open: boolean) => void
+  /**
+   * Batch 1 screen (batch delivery): no departments are picked here. Building
+   * the plan later sets every section's departments, so picks would be lost.
+   */
+  batchOneScreen?: boolean
 }
 
 export function CustomSectionDialog({
@@ -78,6 +83,7 @@ export function CustomSectionDialog({
   departments,
   open,
   onOpenChange,
+  batchOneScreen = false,
 }: CustomSectionDialogProps) {
   const add = useAddCustomSection(cycleId)
   const [name, setName] = useState("")
@@ -120,7 +126,7 @@ export function CustomSectionDialog({
       // Feeders are meaningless for extract — the server ignores them anyway.
       await add.mutateAsync({
         name: trimmed,
-        feeders: mode === "generate" ? [...selected] : [],
+        feeders: mode === "generate" && !batchOneScreen ? [...selected] : [],
         mode,
       })
       setOpen(false)
@@ -136,7 +142,9 @@ export function CustomSectionDialog({
         <DialogHeader>
           <DialogTitle>Create your own section</DialogTitle>
           <DialogDescription>
-            The narrative agent writes it from the departments you choose.
+            {batchOneScreen
+              ? "Put it in Batch 1 to write it now from the company description, the strategic brief and the concept messages, in the company's tone. Departments are linked later, when the plan is built."
+              : "The narrative agent writes it from the departments you choose."}
           </DialogDescription>
         </DialogHeader>
 
@@ -188,7 +196,7 @@ export function CustomSectionDialog({
                 onClick={() => setMode("generate")}
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 label="AI-refine"
-                hint="From department data"
+                hint={batchOneScreen ? "From the brief and concept messages" : "From department data"}
               />
               <SourceOption
                 active={mode === "extract"}
@@ -200,7 +208,15 @@ export function CustomSectionDialog({
             </div>
           </div>
 
-          {mode === "generate" ? (
+          {mode === "generate" && batchOneScreen ? (
+            <div className="flex items-start gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-700" />
+              <p className="text-xs text-indigo-800">
+                No departments to pick here. After you add it, use its <strong>Batch 1</strong>{" "}
+                pill to write it now.
+              </p>
+            </div>
+          ) : mode === "generate" ? (
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-slate-700">
                 Which departments&apos; data goes in it?

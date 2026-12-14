@@ -66,7 +66,7 @@ export function ApproveDeadlineDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={cn("gap-0 overflow-hidden p-0", showStyle ? "sm:max-w-3xl" : "sm:max-w-md")}
+        className={cn("flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0", showStyle ? "sm:max-w-3xl" : "sm:max-w-md")}
         hideClose={submitting}
       >
         {/* Themed header band */}
@@ -84,6 +84,8 @@ export function ApproveDeadlineDialog({
           </div>
         </DialogHeader>
 
+        {/* Only the middle scrolls, so the title and the buttons always show. */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {changedSinceResponse && (
           <div className="mx-6 mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4">
             <p className="flex items-start gap-1.5 text-sm font-semibold text-amber-900">
@@ -104,8 +106,9 @@ export function ApproveDeadlineDialog({
             </p>
             <p className="mt-1.5 text-xs text-indigo-800">
               Questions follow the report outline first, with every area of focus
-              treated equally. The report itself can&apos;t be built until your
-              client signs off the areas of focus.
+              treated equally. If you build in batches, Batch 1 can be written
+              straight away; the rest of the report waits until your client signs
+              off the areas of focus.
             </p>
           </div>
         )}
@@ -183,6 +186,7 @@ export function ApproveDeadlineDialog({
           <p className="text-xs text-muted-foreground">
             How many questions the AI generates for each department.
           </p>
+        </div>
         </div>
         </div>
 

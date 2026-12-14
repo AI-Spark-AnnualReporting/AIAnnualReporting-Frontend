@@ -31,6 +31,22 @@ const SHARE_TEXT: Record<ReportShare["status"], { label: string; color: string }
   revoked: { label: "Link withdrawn", color: "#8890AE" },
 }
 
+/**
+ * A batch (batch delivery): sent from the Builder. After changes are asked
+ * for, the changes are made in the next batch (no version 2, user decision
+ * 2026-12-09).
+ * `validation_blocker` carries why it can't go yet (an empty section).
+ */
+function batchShareAvailability(
+  state: ReportReviewState,
+  latest: VersionSummary | undefined,
+): { canShare: boolean; reason: string | null } {
+  if (state.awaiting_client) return { canShare: false, reason: null }
+  if (latest && latest.status === "approved") return { canShare: false, reason: null }
+  if (state.validation_blocker) return { canShare: false, reason: state.validation_blocker }
+  return { canShare: true, reason: null }
+}
+
 /** What Spark is allowed to do next, and why not when nothing is. */
 function shareAvailability(
   state: ReportReviewState,
@@ -61,6 +77,7 @@ export function ClientReviewCard({
   isSpark,
   locked,
   arabic = false,
+  batch = 0,
 }: {
   cycleId: string
   state: ReportReviewState
@@ -69,14 +86,18 @@ export function ClientReviewCard({
   locked: boolean
   /** This card is for the Arabic translation, with its own link and versions. */
   arabic?: boolean
+  /** The batch number when this card is for a batch, in the Builder (batch delivery). No History. */
+  batch?: number
 }) {
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const resend = useResendReportLink(cycleId, arabic)
+  const resend = useResendReportLink(cycleId, arabic, batch)
 
   const share = state.share
   const latest = state.versions[0]
-  const { canShare, reason } = shareAvailability(state, latest, locked, arabic)
+  const { canShare, reason } = batch
+    ? batchShareAvailability(state, latest)
+    : shareAvailability(state, latest, locked, arabic)
   const nextVersionNo = latest && latest.status === "draft" ? latest.version_no : (latest?.version_no ?? 0) + 1
   const shareText = share ? SHARE_TEXT[share.status] : null
   const comments = latest ? latest.comments : []
@@ -150,8 +171,9 @@ export function ClientReviewCard({
                   </div>
                 )
                 // A comment on a section jumps the report to it; one on the
-                // whole report has nowhere to go.
-                if (!code) {
+                // whole report has nowhere to go. The Builder (Batch 1) has no
+                // report to jump in.
+                if (!code || batch) {
                   return <div key={comment.id} style={box}>{label}{comment.body}</div>
                 }
                 return (
@@ -184,7 +206,13 @@ export function ClientReviewCard({
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
           {isSpark && canShare && (
             <button type="button" style={{ ...BTN_PRIMARY, width: "100%" }} onClick={() => setShareOpen(true)}>
-              {latest ? `Share version ${nextVersionNo} with client` : "Share with client"}
+              {batch
+                ? latest
+                  ? `Share Batch ${batch} version ${nextVersionNo} with client`
+                  : `Share Batch ${batch} with client`
+                : latest
+                  ? `Share version ${nextVersionNo} with client`
+                  : "Share with client"}
             </button>
           )}
           {isSpark && share?.url && (
@@ -203,7 +231,7 @@ export function ClientReviewCard({
               {resend.isPending ? "Resending…" : "Resend link"}
             </button>
           )}
-          {state.versions.length > 0 && (
+          {!batch && state.versions.length > 0 && (
             <button type="button" style={{ ...BTN_SECONDARY, width: "100%" }} onClick={() => setHistoryOpen(true)}>
               History
             </button>
@@ -217,8 +245,9 @@ export function ClientReviewCard({
           open={shareOpen}
           onOpenChange={setShareOpen}
           suggestedEmail={share?.client_email}
-          versionLabel={`${arabic ? "Arabic version" : "Version"} ${nextVersionNo || 1}`}
+          versionLabel={`${batch ? `Batch ${batch} version` : arabic ? "Arabic version" : "Version"} ${nextVersionNo || 1}`}
           arabic={arabic}
+          batch={batch}
         />
       )}
 

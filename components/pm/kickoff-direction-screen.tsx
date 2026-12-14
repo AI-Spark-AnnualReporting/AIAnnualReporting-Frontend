@@ -483,6 +483,8 @@ export function KickoffDirectionScreen({
   const runSeq = useRef(0)
 
   const cycle = (pmData as { cycle?: CycleBriefFields } | undefined)?.cycle
+  // Built in batches: no plan screen, so approving goes back to the cycle page.
+  const builtInBatches = cycle?.delivery_mode === "batches"
 
   // Calls the API directly (not via a react-query mutation) so the loading /
   // result / error state is fully owned locally and immune to observer
@@ -1051,7 +1053,9 @@ export function KickoffDirectionScreen({
         toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
       }
       setApproveOpen(false)
-      router.push(`/pm/cycles/${id}`)
+      // Spark chooses next how to build the report (all at once or in
+      // batches); every other role goes back to the cycle page as before.
+      router.push(sparkFlow ? `/pm/cycles/${id}/kickoff/done` : `/pm/cycles/${id}`)
     } catch (err) {
       // A timeout aborts here while the backend is very likely still going.
       // Resubmitting would fire a DUPLICATE kickoff, so don't re-enable.
@@ -2017,12 +2021,19 @@ export function KickoffDirectionScreen({
                 onClick={() => {
                   // Already signed off: this is just the way back to the plan.
                   if (areasApproved) {
-                    router.push(`/pm/cycles/${id}/plan`)
+                    router.push(builtInBatches ? `/pm/cycles/${id}` : `/pm/cycles/${id}/plan`)
                     return
                   }
                   approveShare.mutate("areas", {
                     // The plan screen was waiting on exactly this, so go back to it.
+                    // A batches cycle has no plan screen: back to the cycle page,
+                    // where the batches are (user decision 2026-12-10).
                     onSuccess: () => {
+                      if (builtInBatches) {
+                        toast.success("Approved — the next batch uses the client's choices.")
+                        router.push(`/pm/cycles/${id}`)
+                        return
+                      }
                       toast.success("Approved — the report can now be built.")
                       router.push(`/pm/cycles/${id}/plan`)
                     },
@@ -2040,7 +2051,13 @@ export function KickoffDirectionScreen({
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                {areasApproved ? "Go to report builder" : "Approve"}
+                {builtInBatches
+                  ? areasApproved
+                    ? "Back to cycle"
+                    : "Approve & back to cycle"
+                  : areasApproved
+                    ? "Go to report builder"
+                    : "Approve"}
               </Button>
             ) : (
               <>
@@ -2218,7 +2235,10 @@ export function KickoffDirectionScreen({
       {rewritingAreas && <KickoffBuildLoader {...AREAS_REFRESH_LOADER} />}
       {/* ~60s, two LLM calls. A spinner inside a footer button is not enough
           signal for the longest wait on the screen. */}
-      {(approveShare.isPending || (skipBrief.isPending && step === 2)) && (
+      {/* Only approving the BRIEF writes anything (the areas and messages);
+          approving the areas is a status change, no AI (bug 2026-12-10). */}
+      {((approveShare.isPending && approveShare.variables === "brief") ||
+        (skipBrief.isPending && step === 2)) && (
         <KickoffBuildLoader {...BRIEF_SIGNOFF_LOADER} />
       )}
       {/* Approve & kickoff writes every department's questions — up to ~3

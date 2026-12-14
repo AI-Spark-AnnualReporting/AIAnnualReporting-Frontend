@@ -2,7 +2,7 @@
 
 import { useAiCreditStatus, useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { useDropzone, type FileRejection } from "react-dropzone"
 import {
   AlertCircle,
@@ -21,7 +21,8 @@ import {
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { ProsePreview } from "@/components/ui/prose-preview"
+import { ProseHighlightContext, ProsePreview } from "@/components/ui/prose-preview"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { SectionBodyEditor } from "@/components/report/SectionBodyEditor"
 import { SectionHeader } from "@/components/report/SectionDetail"
 import { SectionUndo } from "@/components/report/UndoChangeButton"
@@ -84,11 +85,14 @@ export function ContentSection({
   cycleId,
   contentLanguage = "english",
   isRtl = false,
+  batchMode = false,
 }: {
   section: CycleReportSection
   cycleId: string
   contentLanguage?: ContentLanguage
   isRtl?: boolean
+  /** Built in batches: the statement was drafted on the Batch 1 screen. */
+  batchMode?: boolean
 }) {
   const sectionCode = section.section_code
   const attachment = section.attachment
@@ -99,7 +103,26 @@ export function ContentSection({
   // The chairman's statement and the CEO's review. Same `manual` mode and same
   // panel as the other five, but they are the only two the app offers to draft,
   // so they get a choice of source in front of the empty box.
-  const assisted = isAssistedStatement(sectionCode)
+  // Not in a batch-mode cycle: the Batch 1 screen drafts them, and the
+  // Builder's draft needs a plan and department answers that don't exist yet
+  // (user decision, 2026-12-09). They are edited or uploaded like the others.
+  const assisted = isAssistedStatement(sectionCode) && !batchMode
+  // The three sections the Batch 1 screen offers "Draft it for me" on: their
+  // text came from the AI there, so "written by you" would be wrong.
+  // Also once a later batch updated them with department data (they then have
+  // feeders): "written by you" was wrong there (bug 2026-12-10).
+  const aiDraftable = isAssistedStatement(sectionCode) || sectionCode === "about_company"
+  const batchNo = section.batch_no ?? 0
+  const updatedInLaterBatch = batchMode && aiDraftable && batchNo > 1 && (section.feeders ?? []).length > 0
+  const draftedInBatchOne = (batchMode && aiDraftable && batchNo === 1) || updatedInLaterBatch
+  // Batch 1 drafts start from last year's text (user decision 2026-12-14).
+  // Figures it kept because this year had no new value are flagged until the
+  // PM changes them or a later batch brings this year's value.
+  const carriedOver = section.carried_over_figures ?? []
+  const dropped = section.dropped_figures ?? []
+  const [baseOpen, setBaseOpen] = useState(false)
+  const outerHighlight = useContext(ProseHighlightContext)
+  const highlight = withFigures(outerHighlight, carriedOver)
 
   // Same editing model as the AI-written sections: the body is read-only
   // Markdown until the pencil swaps a textarea over its source.
@@ -717,7 +740,73 @@ export function ContentSection({
                 </div>
               )}
 
-              {!isExtract && !assisted && (
+              {draftedInBatchOne && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-700">
+                  <Sparkles className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    {updatedInLaterBatch
+                      ? `Written by the AI and updated with department data in Batch ${batchNo}. Edit it, or upload a document to replace it.`
+                      : "Drafted by the AI in Batch 1. Edit it, or upload a document to replace it."}
+                    {section.base_text && (
+                      <>
+                        {" "}
+                        {baseTextOrigin(section)}{" "}
+                        <button
+                          type="button"
+                          className="font-medium underline hover:text-indigo-900"
+                          onClick={() => setBaseOpen(true)}
+                        >
+                          {section.base_source === "company_description"
+                            ? "View the company description"
+                            : "View last year's text"}
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {draftedInBatchOne && section.base_text && (
+                <Dialog open={baseOpen} onOpenChange={setBaseOpen}>
+                  <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+                    <DialogHeader>
+                      <DialogTitle><bdi>{section.title}</bdi>: the text the AI started from</DialogTitle>
+                    </DialogHeader>
+                    <ProsePreview content={section.base_text} />
+                  </DialogContent>
+                </Dialog>
+              )}
+
+              {draftedInBatchOne && (carriedOver.length > 0 || dropped.length > 0) && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span className="space-y-1">
+                    {carriedOver.length > 0 && (
+                      <span className="block">
+                        {carriedOver.length === 1
+                          ? "1 figure is kept from last year: "
+                          : `${carriedOver.length} figures are kept from last year: `}
+                        <span className="font-medium">{carriedOver.join(", ")}</span>. This year&apos;s
+                        material has no new value yet. Check {carriedOver.length === 1 ? "it" : "them"}, or
+                        update this section in a later batch with the department that reports{" "}
+                        {carriedOver.length === 1 ? "it" : "them"}.
+                      </span>
+                    )}
+                    {dropped.length > 0 && (
+                      <span className="block">
+                        {dropped.length === 1
+                          ? "1 figure from last year is missing from this draft: "
+                          : `${dropped.length} figures from last year are missing from this draft: `}
+                        <span className="font-medium">{dropped.join(", ")}</span>. Add{" "}
+                        {dropped.length === 1 ? "it" : "them"} back, or confirm{" "}
+                        {dropped.length === 1 ? "it no longer applies" : "they no longer apply"}.
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {!isExtract && !assisted && !draftedInBatchOne && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
                   <PenLine className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
@@ -814,77 +903,79 @@ export function ContentSection({
 
               {/* Writing lane. Always on screen too — a PM who never uploads
                   can write the section here. */}
-              <ContentBody
-                undoSlot={<SectionUndo cycleId={cycleId} sectionCode={sectionCode} disabled={busy} />}
-                uploadSlot={
-                  attachment ? null : (
-                    <UploadButton dz={dz} uploading={uploading} />
-                  )
-                }
-                // The same two offers as the picker, for a PM who is already in
-                // the editor. The draft button is withdrawn on a definite "no"
-                // we already hold, so picking "write it myself" never lands
-                // them in front of a feature they were not offered.
-                assistedSlot={
-                  assisted ? (
-                    <>
-                      {!draftUnavailable && (
+              <ProseHighlightContext.Provider value={highlight}>
+                <ContentBody
+                  undoSlot={<SectionUndo cycleId={cycleId} sectionCode={sectionCode} disabled={busy} />}
+                  uploadSlot={
+                    attachment ? null : (
+                      <UploadButton dz={dz} uploading={uploading} />
+                    )
+                  }
+                  // The same two offers as the picker, for a PM who is already in
+                  // the editor. The draft button is withdrawn on a definite "no"
+                  // we already hold, so picking "write it myself" never lands
+                  // them in front of a feature they were not offered.
+                  assistedSlot={
+                    assisted ? (
+                      <>
+                        {!draftUnavailable && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => chooseSource("draft")}
+                            disabled={busy || draftCredits.blocked}
+                            title={draftCredits.reason ?? undefined}
+                            className="h-8 gap-1.5 border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          >
+                            {drafter.isPending ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            {drafted ? "Draft again" : "Draft it for me"}
+                          </Button>
+                        )}
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
-                          onClick={() => chooseSource("draft")}
-                          disabled={busy || draftCredits.blocked}
-                          title={draftCredits.reason ?? undefined}
-                          className="h-8 gap-1.5 border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          onClick={() => setView("picker")}
+                          disabled={busy}
+                          className="h-8 px-2.5 text-xs text-slate-500 hover:text-slate-900"
                         >
-                          {drafter.isPending ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3.5 w-3.5" />
-                          )}
-                          {drafted ? "Draft again" : "Draft it for me"}
+                          Change source
                         </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setView("picker")}
-                        disabled={busy}
-                        className="h-8 px-2.5 text-xs text-slate-500 hover:text-slate-900"
-                      >
-                        Change source
-                      </Button>
-                    </>
-                  ) : null
-                }
-                saved={saved}
-                seed={seed}
-                editing={editing}
-                // The document produced nothing usable — say so instead of
-                // leaving an unexplained empty box.
-                // Not while a translation is on its way in or has just failed:
-                // those have their own notice above.
-                extractedEmpty={
-                  !!attachment &&
-                  saved.trim() === "" &&
-                  !translating &&
-                  !translationFailed
-                }
-                // No pencil while the body is about to change under it — the
-                // pre-fill query may still open the editor itself, and an
-                // extraction is on its way in.
-                prefilling={prefilling}
-                uploading={uploading || translating}
-                saving={save.isPending}
-                contentLanguage={contentLanguage}
-                isRtl={isRtl}
-                onEdit={() => setEditing(true)}
-                onSave={handleSave}
-                onCancel={() => {
-                  setSeed(null)
-                  setEditing(false)
-                }}
-              />
+                      </>
+                    ) : null
+                  }
+                  saved={saved}
+                  seed={seed}
+                  editing={editing}
+                  // The document produced nothing usable — say so instead of
+                  // leaving an unexplained empty box.
+                  // Not while a translation is on its way in or has just failed:
+                  // those have their own notice above.
+                  extractedEmpty={
+                    !!attachment &&
+                    saved.trim() === "" &&
+                    !translating &&
+                    !translationFailed
+                  }
+                  // No pencil while the body is about to change under it — the
+                  // pre-fill query may still open the editor itself, and an
+                  // extraction is on its way in.
+                  prefilling={prefilling}
+                  uploading={uploading || translating}
+                  saving={save.isPending}
+                  contentLanguage={contentLanguage}
+                  isRtl={isRtl}
+                  onEdit={() => setEditing(true)}
+                  onSave={handleSave}
+                  onCancel={() => {
+                    setSeed(null)
+                    setEditing(false)
+                  }}
+                />
+              </ProseHighlightContext.Provider>
             </>
           )}
 
@@ -1294,4 +1385,26 @@ function FileCard({
       {right}
     </div>
   )
+}
+
+
+/** Where a Batch 1 draft's starting text came from, as one short sentence. */
+function baseTextOrigin(section: CycleReportSection): string {
+  if (section.base_source === "company_description") return "It started from the company description."
+  if (section.base_source === "upload") {
+    return section.base_file_name
+      ? `It started from last year's text (${section.base_file_name}).`
+      : "It started from last year's text (uploaded file)."
+  }
+  return section.base_fiscal_year
+    ? `It started from the FY${section.base_fiscal_year} report.`
+    : "It started from last year's text (previous report)."
+}
+
+/** The preview's highlight: the page's own (validation findings) plus the figures kept from last year. */
+function withFigures(outer: RegExp | null, figures: string[]): RegExp | null {
+  if (figures.length === 0) return outer
+  const escaped = figures.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  const sources = outer ? [outer.source, ...escaped] : escaped
+  return new RegExp(sources.map((src) => `(?:${src})`).join("|"), "gi")
 }

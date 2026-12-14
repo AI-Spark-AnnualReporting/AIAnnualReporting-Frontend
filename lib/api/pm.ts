@@ -5,8 +5,20 @@ import {
   BuildReadiness, CycleReportSection,
   PlanResponse, ReportTheme, AvailableOptionalSection,
   AssemblyReadiness, FinalReport, ReportApproval, SectionMode,
-  ContentLanguage, WritingStyle,
+  ContentLanguage, WritingStyle, DeliveryMode, BaseTextSource,
 } from "@/types"
+
+/** Batch 1: what one "Drafted for you" section starts from. */
+export interface BaseTextStatus {
+  section_code: string
+  title: string
+  // "missing" = no last-year text: the PM must upload it before Batch 1.
+  state: BaseTextSource | "missing"
+  text: string | null
+  fiscal_year: number | null
+  file_name: string | null
+  word_count: number
+}
 
 export interface ReviewPayload {
   action: PMReviewAction
@@ -639,6 +651,71 @@ export interface GenerateBriefPayload {
 // callers keep importing everything PM-related from one place.
 import type { AreaOfFocus } from "@/lib/areasOfFocus"
 
+/** Batch delivery: one batch on the cycle page's Report batches card. */
+export interface BatchSummary {
+  batch_no: number
+  section_count: number
+  written_count: number
+  /** pending / changes_requested / approved / revoked; null if never sent. */
+  share_status: string | null
+  version_no: number | null
+  /** Sections this batch sent the client, including ones updated in a later batch since. */
+  sent_sections: string[]
+}
+
+/** Batch number used for Draft 1's screen (batches start at 1). */
+export const DRAFT_ONE = 0
+
+/** The API path of a batch screen, or of Draft 1's screen (same routes underneath). */
+function batchPath(cycleId: string, batchNo: number): string {
+  if (batchNo === DRAFT_ONE) return `/pm/cycles/${cycleId}/draft-one`
+  return `/pm/cycles/${cycleId}/batches/${batchNo}`
+}
+
+/** Where the full report (Draft 1) stands. */
+export interface FullReportStatus {
+  /** waiting: departments still to come; analyze; start: Start Draft 1; draft: started; approved. */
+  stage: "waiting" | "analyze" | "start" | "draft" | "approved"
+  /** The report's review label, e.g. "v1 · With the client". */
+  report_label?: string | null
+  /** Empty sections the AI still has to write in Draft 1. */
+  to_write?: number
+}
+
+export interface BatchesOverview {
+  batches: BatchSummary[]
+  next_batch_no: number
+  can_make_next: boolean
+  /** Approved departments; is_new = not used in any written section yet. */
+  departments: { code: string; name: string; is_new: boolean }[]
+  departments_total: number
+  /** The client signed off the areas of focus, so their chosen messages are used. */
+  client_chose_messages: boolean
+  /** The client sent their concept message choices; Spark hasn't approved them yet. */
+  messages_awaiting_approval?: boolean
+  /** Sections the client asked to change, waiting for the next batch. */
+  client_changes: { batch_no: number; section_code: string; comments: string[] }[]
+  full_report?: FullReportStatus | null
+}
+
+/** The PM's choices on a batch screen before "Go ahead", kept on the server. */
+export interface BatchChoicesInput {
+  /** Section codes put in the batch. */
+  sections: string[]
+  /** Section code → department codes. */
+  links: Record<string, string[]>
+  /** Section code → writing style. */
+  styles: Record<string, WritingStyle>
+}
+
+export interface BatchChoices extends BatchChoicesInput {
+  batch_no: number
+  /** Departments frozen when the Batch N screen first opened (empty for Batch 1). */
+  departments: string[]
+  saved_by?: string | null
+  saved_at?: string | null
+}
+
 export type { AreaRole, AreaOfFocus } from "@/lib/areasOfFocus"
 export {
   MIN_SELECTED_AREAS,
@@ -812,6 +889,7 @@ export interface CycleBriefFields {
   areas_of_focus?: AreaOfFocus[] | null
   suggested_themes?: SuggestedTheme[] | null
   questions_deadline?: string | null
+  delivery_mode?: string | null
 }
 
 // PM kickoff brief — submitted after cycle is active
@@ -1289,6 +1367,152 @@ export const pmApi = {
       questions_deadline: deadline,
     })
     return data
+  },
+
+  // Batch delivery (spark_internal only): how the report is built.
+  // Refused (409) once a Batch 1 section has text.
+  setDeliveryMode: async (cycleId: string, mode: DeliveryMode): Promise<DeliveryMode> => {
+    const { data } = await apiClient.put<{ delivery_mode: DeliveryMode }>(
+      `/pm/cycles/${cycleId}/delivery-mode`,
+      { mode },
+    )
+    return data.delivery_mode
+  },
+
+  // Batch delivery (spark_internal only): the whole Batch 1 list, each with
+  // its writing style. Sections left out are taken out of Batch 1.
+  setBatchOne: async (
+    cycleId: string,
+    // No writing style for the "Draft it for me" sections.
+    sections: { section_code: string; writing_style?: WritingStyle }[],
+  ): Promise<string[]> => {
+    const { data } = await apiClient.put<{ section_codes: string[] }>(
+      `/pm/cycles/${cycleId}/batches/1/sections`,
+      { sections },
+    )
+    return data.section_codes
+  },
+
+  /** Batch delivery: draft and save a Batch 1 Chairman's Statement, CEO's Review or About the Company. */
+  // Batch delivery: suggested themes made from the brief and concept messages
+  // (Spark only). Returns the cycle's themes unchanged when it already has some.
+  makeBatchOneThemes: async (cycleId: string): Promise<SuggestedTheme[]> => {
+    const { data } = await apiClient.post<{ suggested_themes: SuggestedTheme[] }>(
+      `/pm/cycles/${cycleId}/batches/1/themes`,
+      undefined,
+      { timeout: 120000 },
+    )
+    return data.suggested_themes
+  },
+
+  /** Batch 1: what each "Drafted for you" section starts from (last year's text). */
+  batchOneBaseTexts: async (cycleId: string): Promise<BaseTextStatus[]> => {
+    const { data } = await apiClient.get<{ success: boolean; sections: BaseTextStatus[] }>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts`,
+    )
+    return data.sections
+  },
+
+  /** Batch 1: upload last year's text (Word or .txt) for one "Drafted for you" section. */
+  uploadBaseText: async (cycleId: string, sectionCode: string, file: File): Promise<BaseTextStatus> => {
+    const formData = new FormData()
+    formData.append("file", file)
+    const { data } = await apiClient.post<BaseTextStatus>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts/${encodeURIComponent(sectionCode)}`,
+      formData,
+      { headers: { "Content-Type": undefined }, timeout: 120000 },
+    )
+    return data
+  },
+
+  /** Batch 1: remove the uploaded last-year file of one section. */
+  removeBaseText: async (cycleId: string, sectionCode: string): Promise<BaseTextStatus> => {
+    const { data } = await apiClient.delete<BaseTextStatus>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts/${encodeURIComponent(sectionCode)}`,
+    )
+    return data
+  },
+
+  writeBatchOneStatement: async (cycleId: string, sectionCode: string): Promise<void> => {
+    await apiClient.post(
+      `/pm/cycles/${cycleId}/batches/1/statements/${encodeURIComponent(sectionCode)}`,
+      undefined,
+      { timeout: 120000 },
+    )
+  },
+
+  /** Batch delivery: where each batch stands and whether the next can be made. */
+  /** Batch delivery: start Draft 1, the full report. Departments can't be added after it. */
+  startDraftOne: async (cycleId: string): Promise<void> => {
+    await apiClient.post(`/pm/cycles/${cycleId}/draft-one/start`)
+  },
+
+  getBatches: async (cycleId: string): Promise<BatchesOverview> => {
+    const { data } = await apiClient.get<BatchesOverview>(`/pm/cycles/${cycleId}/batches`)
+    return data
+  },
+
+  /** Batch 2+: the AI's suggested sections for each newly approved department. Nothing is saved. */
+  /**
+   * Batch 2+: start the batch screen. The first call freezes the approved
+   * departments and saves the AI's links; later calls return the saved choices.
+   */
+  startBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices> => {
+    const { data } = await apiClient.post<{ choices: BatchChoices }>(
+      `${batchPath(cycleId, batchNo)}/links`,
+      undefined,
+      { timeout: 120000 },
+    )
+    return data.choices
+  },
+
+  /** The saved choices of a batch screen, or null. */
+  getBatchChoices: async (cycleId: string, batchNo: number): Promise<BatchChoices | null> => {
+    const { data } = await apiClient.get<{ choices: BatchChoices | null }>(
+      `${batchPath(cycleId, batchNo)}/choices`,
+    )
+    return data.choices
+  },
+
+  /** Auto-save the choices of a batch screen. */
+  saveBatchChoices: async (
+    cycleId: string,
+    batchNo: number,
+    choices: BatchChoicesInput,
+  ): Promise<BatchChoices> => {
+    const { data } = await apiClient.put<{ choices: BatchChoices }>(
+      `${batchPath(cycleId, batchNo)}/choices`,
+      choices,
+    )
+    return data.choices
+  },
+
+  /** Batch 2+: the new sections of the batch, each with its style and departments. */
+  setBatch: async (
+    cycleId: string,
+    batchNo: number,
+    // Style and departments only for sections the AI writes; the PM fills the rest.
+    sections: { section_code: string; writing_style?: WritingStyle; departments?: string[] }[],
+  ): Promise<string[]> => {
+    const { data } = await apiClient.put<{ section_codes: string[] }>(
+      `${batchPath(cycleId, batchNo)}/sections`,
+      { sections },
+    )
+    return data.section_codes
+  },
+
+  /** Batch 2+: move an earlier section into the batch and merge in the new departments' data. */
+  updateIntoBatch: async (
+    cycleId: string,
+    batchNo: number,
+    sectionCode: string,
+    departments: string[],
+  ): Promise<void> => {
+    await apiClient.post(
+      `/pm/cycles/${cycleId}/batches/${batchNo}/sections/${encodeURIComponent(sectionCode)}/update`,
+      { departments },
+      { timeout: 120000 },
+    )
   },
 
   // Whether a cycle is ready to enter the Report Builder.

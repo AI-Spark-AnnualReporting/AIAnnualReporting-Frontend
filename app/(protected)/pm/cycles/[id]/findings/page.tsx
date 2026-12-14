@@ -37,6 +37,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { PageLoader } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
+import { StartDraftOneDialog } from "@/components/report/StartDraftOneDialog";
 import { DraftFindingsPanel } from "@/components/report/DraftFindingsPanel";
 import { DraftCheckLoader } from "@/components/report/DraftCheckLoader";
 import { WhatWasChecked } from "@/components/report/WhatWasChecked";
@@ -488,6 +489,20 @@ function OpenBuilderButton({
     );
   }
 
+  // Batch cycle, findings confirmed, Draft 1 not started: start it from here
+  // (user request 2026-12-10), with the same pop-up as the cycle page.
+  if (locked && destination.screen === "cycle") {
+    return (
+      <>
+        <Button onClick={() => setOpen(true)}>
+          Start Draft 1
+          <ArrowRight className="ml-2 h-4 w-4" />
+        </Button>
+        <StartDraftOneDialog cycleId={cycleId} open={open} onOpenChange={setOpen} />
+      </>
+    );
+  }
+
   if (locked) {
     return (
       <Link href={destination.href}>
@@ -499,6 +514,10 @@ function OpenBuilderButton({
     );
   }
 
+  // A batch cycle goes back to the cycle page to start Draft 1 (Stage 3).
+  const toCycle = destination.screen === "cycle";
+  const buttonLabel = toCycle ? destination.label : "Open Report Builder";
+
   if (!canBuild || neverChecked || openCount > 0 || saving) {
     const reason = !canBuild
       ? "Available once sections are resolved and every department is approved"
@@ -509,21 +528,22 @@ function OpenBuilderButton({
         : `Handle all ${openCount} finding${openCount === 1 ? "" : "s"} first`;
     return (
       <Button disabled title={reason}>
-        Open Report Builder
+        {buttonLabel}
         <ArrowRight className="ml-2 h-4 w-4" />
       </Button>
     );
   }
 
+  const locking = toCycle ? "Confirming" : "Opening the builder";
   const handled =
     findingCount > 0
-      ? `You've handled all ${findingCount} finding${findingCount === 1 ? "" : "s"}. Opening the builder locks them.`
-      : "No problems were found in the drafts. Opening the builder locks this check.";
+      ? `You've handled all ${findingCount} finding${findingCount === 1 ? "" : "s"}. ${locking} locks them.`
+      : `No problems were found in the drafts. ${locking} locks this check.`;
 
   return (
     <>
       <Button onClick={() => setOpen(true)}>
-        Open Report Builder
+        {buttonLabel}
         <ArrowRight className="ml-2 h-4 w-4" />
       </Button>
 
@@ -535,13 +555,18 @@ function OpenBuilderButton({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Lock className="h-4 w-4" />
-              Open the Report Builder?
+              {toCycle ? "Confirm the findings?" : "Open the Report Builder?"}
             </DialogTitle>
             <DialogDescription className="space-y-3 pt-2 text-left">
               <span className="block">{handled}</span>
               <span className="block">
                 You won&apos;t be able to analyze this cycle again.
               </span>
+              {toCycle && (
+                <span className="block">
+                  Next, start Draft 1.
+                </span>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -557,12 +582,17 @@ function OpenBuilderButton({
                 lock.mutate(undefined, {
                   // Only on success: a failed lock must not land the PM in a
                   // builder he never actually consented to.
-                  onSuccess: () => router.push(destination.href),
+                  // A batch cycle stays here: the button becomes Start Draft 1.
+                  onSuccess: () => {
+                    if (toCycle) setOpen(false);
+                    else router.push(destination.href);
+                  },
                   // Except when it was already locked — the consent has
                   // happened, this page was just showing an older view of it.
                   onError: (err) => {
                     if (isAlreadyLocked(err)) {
-                      router.push(destination.href)
+                      if (toCycle) setOpen(false);
+                      else router.push(destination.href);
                     }
                   },
                 })
@@ -572,7 +602,7 @@ function OpenBuilderButton({
               {lock.isPending && (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
-              Open Report Builder
+              {buttonLabel}
             </Button>
           </DialogFooter>
         </DialogContent>

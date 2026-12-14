@@ -144,6 +144,7 @@ export function SectionOutlineDialog({
   onOpenChange,
   onSelect,
   reportLocked = false,
+  lockedCodes = [],
   isRtl,
 }: {
   cycleId: string
@@ -153,6 +154,8 @@ export function SectionOutlineDialog({
   /** Jump to a section in the builder and close. */
   onSelect: (code: string) => void
   reportLocked?: boolean
+  /** Sections read-only on their own (batch delivery: their batch is with or answered by the client). */
+  lockedCodes?: string[]
   isRtl?: boolean
 }) {
   const [addingTo, setAddingTo] = useState<string | null>(null)
@@ -182,7 +185,7 @@ export function SectionOutlineDialog({
             const subs = subsectionsOf(section.content)
             const mode = SECTION_MODES[section.mode]
             const prevLayer = i > 0 ? ordered[i - 1].layer : null
-            const addable = canAddTo(section, reportLocked)
+            const addable = canAddTo(section, reportLocked || lockedCodes.includes(section.section_code))
 
             return (
               <div key={section.section_code}>
