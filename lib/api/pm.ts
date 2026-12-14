@@ -5,8 +5,20 @@ import {
   BuildReadiness, CycleReportSection,
   PlanResponse, ReportTheme, AvailableOptionalSection,
   AssemblyReadiness, FinalReport, ReportApproval, SectionMode,
-  ContentLanguage, WritingStyle, DeliveryMode,
+  ContentLanguage, WritingStyle, DeliveryMode, BaseTextSource,
 } from "@/types"
+
+/** Batch 1: what one "Drafted for you" section starts from. */
+export interface BaseTextStatus {
+  section_code: string
+  title: string
+  // "missing" = no last-year text: the PM must upload it before Batch 1.
+  state: BaseTextSource | "missing"
+  text: string | null
+  fiscal_year: number | null
+  file_name: string | null
+  word_count: number
+}
 
 export interface ReviewPayload {
   action: PMReviewAction
@@ -1391,6 +1403,34 @@ export const pmApi = {
       { timeout: 120000 },
     )
     return data.suggested_themes
+  },
+
+  /** Batch 1: what each "Drafted for you" section starts from (last year's text). */
+  batchOneBaseTexts: async (cycleId: string): Promise<BaseTextStatus[]> => {
+    const { data } = await apiClient.get<{ success: boolean; sections: BaseTextStatus[] }>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts`,
+    )
+    return data.sections
+  },
+
+  /** Batch 1: upload last year's text (Word or .txt) for one "Drafted for you" section. */
+  uploadBaseText: async (cycleId: string, sectionCode: string, file: File): Promise<BaseTextStatus> => {
+    const formData = new FormData()
+    formData.append("file", file)
+    const { data } = await apiClient.post<BaseTextStatus>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts/${encodeURIComponent(sectionCode)}`,
+      formData,
+      { headers: { "Content-Type": undefined }, timeout: 120000 },
+    )
+    return data
+  },
+
+  /** Batch 1: remove the uploaded last-year file of one section. */
+  removeBaseText: async (cycleId: string, sectionCode: string): Promise<BaseTextStatus> => {
+    const { data } = await apiClient.delete<BaseTextStatus>(
+      `/pm/cycles/${cycleId}/batches/1/base-texts/${encodeURIComponent(sectionCode)}`,
+    )
+    return data
   },
 
   writeBatchOneStatement: async (cycleId: string, sectionCode: string): Promise<void> => {

@@ -171,7 +171,20 @@ export interface CycleReportSection {
   batch_no?: number | null
   // Codes of the departments the section is written from.
   feeders?: string[]
+  // Batch delivery, "Drafted for you" sections: the text the draft started
+  // from (last year's) and where it came from. Null/missing = none.
+  base_source?: BaseTextSource | null
+  base_text?: string | null
+  base_file_name?: string | null
+  base_fiscal_year?: number | null
+  // Figures kept from last year that are still in the text: the PM checks them.
+  carried_over_figures?: string[]
+  // Figures from last year the draft left out (this year gave no new value).
+  dropped_figures?: string[]
 }
+
+/** Where a "Drafted for you" section's starting text came from. */
+export type BaseTextSource = "previous_cycle" | "company_description" | "upload"
 
 /** Paragraphs (the default), bullet points, or the AI chooses. */
 export type WritingStyle = "paragraphs" | "bullets" | "ai"

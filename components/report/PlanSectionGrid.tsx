@@ -17,7 +17,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { AlertCircle, Check, CheckCircle2, ChevronDown, GripVertical, Loader2, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -74,6 +74,10 @@ interface PlanSectionGridProps {
 export interface BatchOneChoice {
   codes: string[]
   onToggle: (sectionCode: string) => void
+  /** "Drafted for you" sections: where the AI's starting text comes from (upload box when missing). */
+  renderBaseText?: (sectionCode: string) => ReactNode
+  /** "Drafted for you" sections in Batch 1 still missing last year's text (amber, like other blockers). */
+  needsBaseText?: string[]
 }
 
 /**
@@ -292,6 +296,8 @@ function SectionTile({
   // A section whose mode nobody has chosen yet gets the same amber treatment: it is
   // the other thing that blocks Continue, so it should look the same.
   const needsMode = !onBatchScreen && !section.mode_confirmed && !pendingMode
+  // Batch 1: a "Drafted for you" section with no last-year text blocks Go ahead.
+  const needsBaseText = inBatchOne && !!batchOne?.needsBaseText?.includes(section.section_code)
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
   // On the Batch 1 screen only the Batch 1 sections need one now.
@@ -319,12 +325,12 @@ function SectionTile({
       className={cn(
         "group relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all",
         "hover:shadow-md",
-        (needsSource || needsMode || needsStyle) && "border-amber-200",
+        (needsSource || needsMode || needsStyle || needsBaseText) && "border-amber-200",
         isDragging && "z-10 opacity-60 shadow-lg ring-2 ring-indigo-300",
         removing && "pointer-events-none opacity-40",
       )}
     >
-      {(needsSource || needsMode || needsStyle) && (
+      {(needsSource || needsMode || needsStyle || needsBaseText) && (
         <div className="absolute left-0 top-0 h-full w-1 rounded-l-2xl bg-amber-400" />
       )}
       {/* dir on the row so the drag handle, the "01" number chip and the badges
@@ -419,13 +425,16 @@ function SectionTile({
             )
           ) : onBatchScreen ? (
             inBatchOne && (
-              <p className="text-xs italic text-slate-500">
-                {!aiWritesInBatchOne(section)
-                  ? FILLED_BY_PM_TEXT
-                  : statementOnBatchScreen
-                  ? "Drafted by the AI from the company description, the strategic brief and the concept messages, in the company's tone."
-                  : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
-              </p>
+              <>
+                <p className="text-xs italic text-slate-500">
+                  {!aiWritesInBatchOne(section)
+                    ? FILLED_BY_PM_TEXT
+                    : statementOnBatchScreen
+                    ? "Drafted by the AI from last year's text, updated with the strategic brief and the concept messages, in the company's tone."
+                    : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
+                </p>
+                {statementOnBatchScreen && batchOne?.renderBaseText?.(section.section_code)}
+              </>
             )
           ) : (
           <FeederArea

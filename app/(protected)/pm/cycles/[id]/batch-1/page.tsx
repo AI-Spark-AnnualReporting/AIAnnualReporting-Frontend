@@ -25,8 +25,16 @@ import {
 } from "@/components/report/PlanSectionGrid"
 import { useAuth } from "@/contexts/AuthContext"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
-import { usePMCycleSections } from "@/hooks/useReportBuilder"
-import { pmApi, type BatchChoices, type ConceptMessage, type SuggestedTheme } from "@/lib/api/pm"
+import { useBaseTextUpload, useBatchOneBaseTexts, usePMCycleSections } from "@/hooks/useReportBuilder"
+import { BaseTextPanel, baseTextError } from "@/components/report/BaseTextPanel"
+import { cn } from "@/lib/utils"
+import {
+  pmApi,
+  type BaseTextStatus,
+  type BatchChoices,
+  type ConceptMessage,
+  type SuggestedTheme,
+} from "@/lib/api/pm"
 import type { ApiError } from "@/lib/api/client"
 import type { AreaOfFocus } from "@/lib/areasOfFocus"
 import { mapWithConcurrency } from "@/lib/concurrency"
@@ -214,7 +222,43 @@ function BatchOneSteps({
   // The "Draft it for me" sections (statements, About the Company) have no writing style.
   const needingStyle = aiSections.filter((s) => !isDraftedForYou(s) && !styleOf(s))
   const missingStyle = needingStyle.length > 0
-  const canContinue = tickedSections.length > 0 && !missingStyle && allSaved
+
+  // "Drafted for you" sections start from last year's text; one with none
+  // needs an upload before Batch 1 can go ahead (user decision 2026-12-14).
+  const baseTexts = useBatchOneBaseTexts(cycleId, candidates.some(isDraftedForYou))
+  const baseTextUpload = useBaseTextUpload(cycleId)
+  const [baseTextBusy, setBaseTextBusy] = useState<string | null>(null)
+  const [baseTextErrors, setBaseTextErrors] = useState<Record<string, string>>({})
+  const baseTextOf = (code: string) => baseTexts.data?.find((b) => b.section_code === code)
+  const draftedInBatch = tickedSections.filter(isDraftedForYou)
+  const needingBaseText = draftedInBatch.filter((s) => baseTextOf(s.section_code)?.state === "missing")
+  const missingBaseText = needingBaseText.length > 0
+  const baseTextsLoading = draftedInBatch.length > 0 && !baseTexts.data
+  const canContinue =
+    tickedSections.length > 0 && !missingStyle && !missingBaseText && !baseTextsLoading && allSaved
+
+  const runBaseText = async (code: string, action: () => Promise<unknown>) => {
+    setBaseTextBusy(code)
+    setBaseTextErrors((prev) => ({ ...prev, [code]: "" }))
+    try {
+      await action()
+    } catch (err) {
+      setBaseTextErrors((prev) => ({ ...prev, [code]: baseTextError(err) }))
+    } finally {
+      setBaseTextBusy(null)
+    }
+  }
+  const renderBaseText = (code: string) => (
+    <BaseTextPanel
+      status={baseTextOf(code)}
+      busy={baseTextBusy === code}
+      error={baseTextErrors[code] || null}
+      onUpload={(file) =>
+        runBaseText(code, () => baseTextUpload.upload.mutateAsync({ sectionCode: code, file }))
+      }
+      onRemove={() => runBaseText(code, () => baseTextUpload.remove.mutateAsync({ sectionCode: code }))}
+    />
+  )
   const isRtl = cycle.content_language === "arabic"
 
   const toggle = (code: string) => {
@@ -308,6 +352,11 @@ function BatchOneSteps({
                   {needingStyle.length} need a writing style
                 </span>
               )}
+              {missingBaseText && (
+                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                  {needingBaseText.length} need{needingBaseText.length === 1 ? "s" : ""} last year&apos;s text
+                </span>
+              )}
             </div>
           </div>
 
@@ -334,17 +383,24 @@ function BatchOneSteps({
             }}
             pending={pending}
             isRtl={isRtl}
-            batchOne={{ codes: ticked, onToggle: toggle }}
+            batchOne={{
+              codes: ticked,
+              onToggle: toggle,
+              renderBaseText,
+              needsBaseText: needingBaseText.map((s) => s.section_code),
+            }}
           />
 
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <AddSectionPicker cycleId={cycleId} departments={departments} batchOneScreen />
             <div className="flex items-center gap-3">
-              {tickedSections.length === 0 || missingStyle ? (
+              {tickedSections.length === 0 || missingStyle || missingBaseText ? (
                 <span className="hidden text-xs text-amber-700 sm:block">
                   {tickedSections.length === 0
                     ? "Put at least one section in Batch 1 to continue."
-                    : "Choose a writing style for every Batch 1 section to continue."}
+                    : missingStyle
+                      ? "Choose a writing style for every Batch 1 section to continue."
+                      : `Upload last year's ${needingBaseText.map((s) => s.title).join(" and ")} to continue.`}
                 </span>
               ) : (
                 !allSaved && <BatchSaveStatus save={save} />
@@ -362,7 +418,13 @@ function BatchOneSteps({
         </section>
       ) : (
         <section className="space-y-5">
-          <ConsentStep cycle={cycle} sections={tickedSections} styleOf={styleOf} isRtl={isRtl} />
+          <ConsentStep
+            cycle={cycle}
+            sections={tickedSections}
+            styleOf={styleOf}
+            baseTextOf={baseTextOf}
+            isRtl={isRtl}
+          />
           <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
             <h2 className="text-sm font-semibold text-slate-900">Suggested themes</h2>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -479,11 +541,14 @@ function ConsentStep({
   cycle,
   sections,
   styleOf,
+  baseTextOf,
   isRtl,
 }: {
   cycle: CycleForBatchOne
   sections: CycleReportSection[]
   styleOf: (s: CycleReportSection) => WritingStyle | null
+  /** What each "Drafted for you" section starts from. */
+  baseTextOf: (sectionCode: string) => BaseTextStatus | undefined
   isRtl: boolean
 }) {
   const [showFullBrief, setShowFullBrief] = useState(false)
@@ -495,6 +560,7 @@ function ConsentStep({
       <BatchOneSummary
         sections={sections}
         styleOf={styleOf}
+        baseTextOf={baseTextOf}
         messageCount={messageCount}
         isRtl={isRtl}
       />
@@ -531,11 +597,13 @@ function ConsentStep({
 function BatchOneSummary({
   sections,
   styleOf,
+  baseTextOf,
   messageCount,
   isRtl,
 }: {
   sections: CycleReportSection[]
   styleOf: (s: CycleReportSection) => WritingStyle | null
+  baseTextOf: (sectionCode: string) => BaseTextStatus | undefined
   messageCount: number
   isRtl: boolean
 }) {
@@ -567,19 +635,42 @@ function BatchOneSummary({
             <span className="inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md bg-white text-[11px] font-semibold tabular-nums text-slate-500">
               {String(i + 1).padStart(2, "0")}
             </span>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{s.title}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-slate-900">{s.title}</span>
+              {isDraftedForYou(s) && (
+                // English label inside a row that may be right-to-left: keep the
+                // words in order, but align it with the title.
+                <span
+                  dir="ltr"
+                  className={cn("block truncate text-[11px] text-slate-500", isRtl && "text-right")}
+                >
+                  From: {baseTextLabel(baseTextOf(s.section_code))}
+                </span>
+              )}
+            </span>
             <SectionWayBadge section={s} styleOf={styleOf} />
           </li>
         ))}
       </ol>
       {anyDrafted && (
         <p className="mt-3 text-xs text-slate-500">
-          <span className="font-medium text-slate-700">Drafted for you:</span> last year&apos;s
-          version, if there is one, sets its layout.
+          <span className="font-medium text-slate-700">Drafted for you:</span> starts from last
+          year&apos;s text and is updated for this year.
         </p>
       )}
     </div>
   )
+}
+
+/** Where a "Drafted for you" section's starting text comes from, in a few words. */
+function baseTextLabel(status: BaseTextStatus | undefined): string {
+  if (!status) return "…"
+  if (status.state === "upload") return status.file_name ?? "uploaded file"
+  if (status.state === "company_description") return "company description"
+  if (status.state === "previous_cycle") {
+    return status.fiscal_year ? `FY${status.fiscal_year} report` : "last year's report"
+  }
+  return "nothing yet"
 }
 
 /** How one Batch 1 section is written: "Drafted for you" or its writing style. */
