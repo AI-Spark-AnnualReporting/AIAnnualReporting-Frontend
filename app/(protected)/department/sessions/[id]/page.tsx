@@ -53,7 +53,7 @@ import {
 } from "lucide-react"
 import { ExtractionLoader, type ExtractionResult } from "@/components/department/extraction-loader"
 import { ProsePreview } from "@/components/ui/prose-preview"
-import { QuestionTag, QuestionText } from "@/components/ui/question-text"
+import { QuestionTag, QuestionText, QuestionBody } from "@/components/ui/question-text"
 import { SegmentedFilter } from "@/components/ui/segmented-filter"
 import { splitQuestion } from "@/lib/questionText"
 import { dirOf } from "@/lib/lang"
@@ -1099,7 +1099,7 @@ export default function SessionWorkspacePage({
                   dir={dirOf(currentSplit.question)}
                   className="mt-2 text-2xl font-bold leading-snug text-slate-900"
                 >
-                  {currentSplit.question}
+                  <QuestionBody text={currentSplit.question} />
                 </h2>
 
                 {/* ── Answer card — document answer, the user's saved answer, or

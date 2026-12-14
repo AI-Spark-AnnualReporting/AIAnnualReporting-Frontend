@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { QuestionBody } from "@/components/ui/question-text"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { SurveyQuestion } from "@/lib/api/pm"
@@ -363,7 +364,7 @@ export function QuestionnaireForm({
                       isRejected ? "text-muted-foreground line-through" : "text-foreground",
                     )}
                   >
-                    {q.text}
+                    <QuestionBody text={q.text} />
                   </p>
                 )}
                 {isRejected && (

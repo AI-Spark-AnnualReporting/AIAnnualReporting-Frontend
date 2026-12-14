@@ -1,3 +1,4 @@
+import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import apiClient from "./client"
 import {
   Session, KickoffBriefResponse, PMReviewAction, SessionStatus,
@@ -823,6 +824,9 @@ export interface KickoffBriefPayload {
   /** spark_internal ONLY: kick off while the areas of focus are still with the
    *  client. The backend 403s any other role that sends it. */
   continue_without_client?: boolean
+  /** spark_internal on a Spark cycle ONLY: how department questions are
+   *  written. Anything but "short" otherwise gets a 403. Default "short". */
+  question_style?: QuestionStyle
 }
 
 // PM-access cycle + session list shapes (real backend endpoints)
@@ -949,6 +953,18 @@ export const pmApi = {
   getSurveyQuestions: async (cycleId: string): Promise<SurveyQuestionsResponse> => {
     const { data } = await apiClient.get<SurveyQuestionsResponse>(
       `/pm/cycles/${cycleId}/survey-questions`,
+    )
+    return data
+  },
+
+  // Try again: write the strategic questions of a cycle that has none (the AI
+  // failed at cycle creation; there are no fallback questions). 409 once the
+  // cycle has questions, so it never replaces a set someone worked on.
+  generateSurveyQuestions: async (cycleId: string): Promise<SurveyQuestionsResponse> => {
+    const { data } = await apiClient.post<SurveyQuestionsResponse>(
+      `/pm/cycles/${cycleId}/survey-questions/generate`,
+      {},
+      { timeout: 180000 },
     )
     return data
   },
@@ -1173,6 +1189,7 @@ export const pmApi = {
     cycleId: string,
     strategicBrief?: string,
     numQuestions?: number,
+    questionStyle?: QuestionStyle,
   ): Promise<KickoffBriefResponse> => {
     const formData = new FormData()
     formData.append("files", file)
@@ -1180,6 +1197,9 @@ export const pmApi = {
     formData.append("strategic_brief", strategicBrief || "Please refer to the attached document for strategic context.")
     if (typeof numQuestions === "number") {
       formData.append("num_questions", String(numQuestions))
+    }
+    if (questionStyle) {
+      formData.append("question_style", questionStyle)
     }
     // Must delete the instance-level "Content-Type: application/json" default so axios can
     // auto-set "multipart/form-data; boundary=..." from the FormData object.
