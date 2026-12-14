@@ -1,4 +1,4 @@
-import { splitQuestion } from "@/lib/questionText"
+import { splitGuidance, splitQuestion } from "@/lib/questionText"
 
 /** Topic prefix of a generated question, shown as a tag. */
 export function QuestionTag({ topic }: { topic: string }) {
@@ -10,6 +10,24 @@ export function QuestionTag({ topic }: { topic: string }) {
 }
 
 /**
+ * A question with its guidance (Long questions) in smaller grey text below.
+ * Drops into an existing `<p>`/`<h2>`, like QuestionText. Short questions
+ * render exactly as before.
+ */
+export function QuestionBody({ text }: { text: string }) {
+  const { question, guidance } = splitGuidance(text)
+  if (!guidance) return <>{question}</>
+  return (
+    <>
+      {question}
+      <span className="mt-1.5 block whitespace-pre-line text-sm font-normal leading-relaxed text-muted-foreground">
+        {guidance}
+      </span>
+    </>
+  )
+}
+
+/**
  * Tag + question text — drops into an existing `<p>`/`<span>`, so the
  * surrounding type styles stay with the call site. `stacked` puts the tag on
  * its own line, for lists where the questions are long enough that an inline
@@ -17,17 +35,17 @@ export function QuestionTag({ topic }: { topic: string }) {
  */
 export function QuestionText({ text, stacked }: { text: string; stacked?: boolean }) {
   const { topic, question } = splitQuestion(text)
-  if (!topic) return <>{question}</>
+  if (!topic) return <QuestionBody text={question} />
   return stacked ? (
     <>
       <span className="mb-1 block">
         <QuestionTag topic={topic} />
       </span>
-      {question}
+      <QuestionBody text={question} />
     </>
   ) : (
     <>
-      <QuestionTag topic={topic} /> {question}
+      <QuestionTag topic={topic} /> <QuestionBody text={question} />
     </>
   )
 }

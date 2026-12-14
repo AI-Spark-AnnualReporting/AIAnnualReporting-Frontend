@@ -41,10 +41,12 @@ import type { ShareRequest, ShareStage } from "@/lib/api/share"
 // Aliased: this screen already has its own canSkipClient, for the areas step.
 import { canSkipClient as neverShared, wentAheadWithoutClient } from "@/lib/shareSkip"
 import {
-  areasMissingPrimaryMessage,
   blankAreaMessages,
+  demotePrimaryOutsideArea,
   isGrouped,
   messagesOfArea,
+  primaryAreaIndexOf,
+  primaryMessageProblem,
   removeAreaMessages,
   setMessageRole,
 } from "@/lib/conceptMessages"
@@ -60,6 +62,8 @@ import { KickoffHistoryButton } from "@/components/pm/KickoffHistoryPanel"
 import { KickoffLoader } from "@/components/pm/kickoff-loader"
 import { ClientDriftNotice } from "@/components/pm/ClientDriftNotice"
 import { useAuth } from "@/contexts/AuthContext"
+import { failedDepartmentsMessage } from "@/lib/kickoffResult"
+import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import { driftSinceResponse } from "@/lib/shareDrift"
 import { ApproveDeadlineDialog } from "@/components/pm/approve-deadline-dialog"
 import { cn, formatDate } from "@/lib/utils"
@@ -479,6 +483,8 @@ export function KickoffDirectionScreen({
   const runSeq = useRef(0)
 
   const cycle = (pmData as { cycle?: CycleBriefFields } | undefined)?.cycle
+  // Built in batches: no plan screen, so approving goes back to the cycle page.
+  const builtInBatches = cycle?.delivery_mode === "batches"
 
   // Calls the API directly (not via a react-query mutation) so the loading /
   // result / error state is fully owned locally and immune to observer
@@ -937,7 +943,9 @@ export function KickoffDirectionScreen({
   // Enough areas to BE a choice — not the choice itself, which the client
   // makes on their own link. Below the minimum they couldn't mark the required
   // number however they picked.
-  const areaSelectionValid = areas.length >= MIN_SELECTED_AREAS
+  // Areas ON THE PAGE, not areas marked used (that minimum is 1 since
+  // 2026-12-09); the page itself still needs at least MIN_AREAS_ON_PAGE.
+  const areaSelectionValid = areas.length >= MIN_AREAS_ON_PAGE
 
   const addArea = () => {
     if (!result || areasShared || areas.length >= maxAreas) return
@@ -993,13 +1001,18 @@ export function KickoffDirectionScreen({
   const [approveOpen, setApproveOpen] = useState(false)
   const [deadlineInput, setDeadlineInput] = useState("")
   const [numQuestions, setNumQuestions] = useState(12)
+  const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
   const [approving, setApproving] = useState(false)
+  // Short / Long / Mixed: spark_internal on a Spark cycle only.
+  const canChooseStyle =
+    sparkFlow && (pmData as { spark_cycle?: boolean } | undefined)?.spark_cycle === true
 
   const deadlineValid = !!deadlineInput && deadlineInput >= todayIso
   const approveValid = deadlineValid && numQuestions >= 5 && numQuestions <= 20
 
   const openApprove = () => {
     setDeadlineInput(cycle?.questions_deadline?.slice(0, 10) ?? "")
+    setQuestionStyle("short")
     setApproveOpen(true)
   }
 
@@ -1014,10 +1027,11 @@ export function KickoffDirectionScreen({
       if (areasNeedsApproval && !skippingClient) await approveShare.mutateAsync("areas")
 
       // The long call (~up to 3 min): every department's questions.
-      await pmApi.submitKickoff({
+      const kickoff = await pmApi.submitKickoff({
         cycle_id: id,
         strategic_brief: result.brief,
         num_questions: numQuestions,
+        question_style: canChooseStyle ? questionStyle : "short",
         ...(skippingClient ? { continue_without_client: true } : {}),
       })
 
@@ -1030,9 +1044,18 @@ export function KickoffDirectionScreen({
       }
 
       qc.invalidateQueries({ queryKey: ["pm", "cycle", id] })
-      toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
+      // Some departments got no questions (no fallback): say which, and where
+      // to try again. Stays until dismissed: it needs acting on.
+      const failedMessage = failedDepartmentsMessage(kickoff.failed_departments)
+      if (failedMessage) {
+        toast.warning(failedMessage, { duration: Infinity })
+      } else {
+        toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
+      }
       setApproveOpen(false)
-      router.push(`/pm/cycles/${id}`)
+      // Spark chooses next how to build the report (all at once or in
+      // batches); every other role goes back to the cycle page as before.
+      router.push(sparkFlow ? `/pm/cycles/${id}/kickoff/done` : `/pm/cycles/${id}`)
     } catch (err) {
       // A timeout aborts here while the backend is very likely still going.
       // Resubmitting would fire a DUPLICATE kickoff, so don't re-enable.
@@ -1063,8 +1086,9 @@ export function KickoffDirectionScreen({
   const grouped = isGrouped(list)
   // 3 for new cycles; old one-message-per-area cycles keep their cap of 5.
   const maxAreas = maxAreasFor(list, areas.length)
-  // New cycles: every used area needs its leading message before kickoff.
-  const areasMissingLead = grouped ? areasMissingPrimaryMessage(areas, list) : []
+  // New cycles: one Primary message, inside the Primary area, before kickoff.
+  // Everything else is optional. null = fine.
+  const messageProblem = grouped ? primaryMessageProblem(areas, list) : null
 
   const editMessages = (next: ConceptMessage[]) => {
     setMessages(next)
@@ -1748,8 +1772,7 @@ export function KickoffDirectionScreen({
 
               {!areaSelectionValid && areas.length > 0 && (
                 <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700">
-                  Keep at least {MIN_SELECTED_AREAS} areas of focus — the client has to be
-                  able to mark that many.
+                  Keep at least {MIN_AREAS_ON_PAGE} areas of focus on the page.
                 </p>
               )}
 
@@ -1790,6 +1813,7 @@ export function KickoffDirectionScreen({
                     }
                     messageLoading={!messagesLoaded}
                     roleGroup="area-of-focus-primary"
+                    isPrimaryArea={area.role === "primary"}
                     readOnly={areasAwaiting}
                     // Primary/secondary is the client's call, made on their own
                     // link. Shown here, never set here.
@@ -1808,18 +1832,25 @@ export function KickoffDirectionScreen({
                     // would leave a PM clicking a toggle wired to nothing.
                     // One primary across the whole list: marking a new one
                     // demotes the old rather than leaving two.
-                    onRoleChange={(role) =>
-                      commitAreas(
-                        areas.map((a, k) =>
-                          k === i
-                            ? { ...a, role }
-                            : role === "primary" && (a.role ?? "none") === "primary"
-                              ? { ...a, role: "secondary" }
-                              : a,
-                        ),
-                        true,
+                    onRoleChange={(role) => {
+                      const nextAreas: AreaOfFocus[] = areas.map((a, k) =>
+                        k === i
+                          ? { ...a, role }
+                          : role === "primary" && (a.role ?? "none") === "primary"
+                            ? { ...a, role: "secondary" }
+                            : a,
                       )
-                    }
+                      commitAreas(nextAreas, true)
+                      // New cycles: the one Primary message must sit in the
+                      // Primary area. When that area moves (or is un-picked),
+                      // the old Primary message becomes "Use this". Saved as its
+                      // own message save: the server only checks "at most one
+                      // Primary" on save, so the order of the two saves is safe.
+                      if (grouped) {
+                        const demoted = demotePrimaryOutsideArea(list, primaryAreaIndexOf(nextAreas))
+                        if (demoted !== list) editMessages(demoted)
+                      }
+                    }}
                     // Same line as Add: the set is fixed from the first
                     // share, and a delete would clear every concept message
                     // with no regenerate left to rebuild them.
@@ -1990,12 +2021,19 @@ export function KickoffDirectionScreen({
                 onClick={() => {
                   // Already signed off: this is just the way back to the plan.
                   if (areasApproved) {
-                    router.push(`/pm/cycles/${id}/plan`)
+                    router.push(builtInBatches ? `/pm/cycles/${id}` : `/pm/cycles/${id}/plan`)
                     return
                   }
                   approveShare.mutate("areas", {
                     // The plan screen was waiting on exactly this, so go back to it.
+                    // A batches cycle has no plan screen: back to the cycle page,
+                    // where the batches are (user decision 2026-12-10).
                     onSuccess: () => {
+                      if (builtInBatches) {
+                        toast.success("Approved — the next batch uses the client's choices.")
+                        router.push(`/pm/cycles/${id}`)
+                        return
+                      }
                       toast.success("Approved — the report can now be built.")
                       router.push(`/pm/cycles/${id}/plan`)
                     },
@@ -2013,7 +2051,13 @@ export function KickoffDirectionScreen({
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                {areasApproved ? "Go to report builder" : "Approve"}
+                {builtInBatches
+                  ? areasApproved
+                    ? "Back to cycle"
+                    : "Approve & back to cycle"
+                  : areasApproved
+                    ? "Go to report builder"
+                    : "Approve"}
               </Button>
             ) : (
               <>
@@ -2044,7 +2088,7 @@ export function KickoffDirectionScreen({
                     kickoffCredits.blocked ||
                     list.length === 0 ||
                     !areaChoiceValid ||
-                    areasMissingLead.length > 0 ||
+                    messageProblem !== null ||
                     (sparkFlow && !(areasApproved || areasNeedsApproval))
                   }
                   onClick={openApprove}
@@ -2054,9 +2098,11 @@ export function KickoffDirectionScreen({
                       : list.length === 0
                         ? "Generate the concept messages first"
                         : !areaChoiceValid
-                          ? `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one leading`
-                          : areasMissingLead.length > 0
-                            ? `Pick a primary concept message for: ${areasMissingLead.join(", ")}`
+                          ? grouped
+                            ? "Mark one area of focus as Primary — the others are optional"
+                            : `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one leading`
+                          : messageProblem
+                            ? messageProblem
                           : !sparkFlow
                             ? undefined
                             : !areasShare
@@ -2153,6 +2199,8 @@ export function KickoffDirectionScreen({
         canApprove={approveValid}
         numQuestions={numQuestions}
         onNumQuestionsChange={setNumQuestions}
+        questionStyle={questionStyle}
+        onQuestionStyleChange={canChooseStyle ? setQuestionStyle : undefined}
         submitting={approving}
         onConfirm={confirmApprove}
         cycleLabel={fiscalLabel}
@@ -2187,7 +2235,10 @@ export function KickoffDirectionScreen({
       {rewritingAreas && <KickoffBuildLoader {...AREAS_REFRESH_LOADER} />}
       {/* ~60s, two LLM calls. A spinner inside a footer button is not enough
           signal for the longest wait on the screen. */}
-      {(approveShare.isPending || (skipBrief.isPending && step === 2)) && (
+      {/* Only approving the BRIEF writes anything (the areas and messages);
+          approving the areas is a status change, no AI (bug 2026-12-10). */}
+      {((approveShare.isPending && approveShare.variables === "brief") ||
+        (skipBrief.isPending && step === 2)) && (
         <KickoffBuildLoader {...BRIEF_SIGNOFF_LOADER} />
       )}
       {/* Approve & kickoff writes every department's questions — up to ~3

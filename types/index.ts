@@ -117,7 +117,12 @@ export interface Cycle {
   has_subsidiaries: boolean
   has_sukuk: boolean
   content_language: ContentLanguage
+  // Batch delivery (Spark only). Null/missing = not chosen yet = today's flow.
+  delivery_mode?: DeliveryMode | null
 }
+
+/** How Spark builds the report: all at once (today's flow) or in batches. */
+export type DeliveryMode = "all_at_once" | "batches"
 
 // Source document attached to an attach-mode section.
 export interface AttachmentInfo {
@@ -161,7 +166,25 @@ export interface CycleReportSection {
   // chosen yet; the card says "Choose writing style" and the AI writes it as
   // paragraphs, which is how every section was written before the choice.
   writing_style?: WritingStyle | null
+  // Batch delivery: 1 = Batch 1 (written from the brief and concept messages),
+  // 2+ = written from departments. Null/missing = not in a batch.
+  batch_no?: number | null
+  // Codes of the departments the section is written from.
+  feeders?: string[]
+  // Batch delivery, "Drafted for you" sections: the text the draft started
+  // from (last year's) and where it came from. Null/missing = none.
+  base_source?: BaseTextSource | null
+  base_text?: string | null
+  base_file_name?: string | null
+  base_fiscal_year?: number | null
+  // Figures kept from last year that are still in the text: the PM checks them.
+  carried_over_figures?: string[]
+  // Figures from last year the draft left out (this year gave no new value).
+  dropped_figures?: string[]
 }
+
+/** Where a "Drafted for you" section's starting text came from. */
+export type BaseTextSource = "previous_cycle" | "company_description" | "upload"
 
 /** Paragraphs (the default), bullet points, or the AI chooses. */
 export type WritingStyle = "paragraphs" | "bullets" | "ai"
@@ -341,6 +364,8 @@ export interface BuildReadiness {
   findings_locked?: boolean
   report_assembled?: boolean
   report_approved?: boolean
+  // Batch delivery: "batches" opens the builder once Batch 1 has sections.
+  delivery_mode?: DeliveryMode | null
 }
 
 export interface BriefQuality {
@@ -362,6 +387,8 @@ export interface KickoffBriefResponse {
   brief_quality?: BriefQuality
   warning?: string
   enrichment_applied?: boolean
+  /** Departments whose questions couldn't be generated; they can Try again. */
+  failed_departments?: string[]
 }
 
 export interface CycleOverview {
@@ -381,6 +408,8 @@ export interface CycleOverview {
     completion_rate: number
   }
   departments: SessionSummary[]
+  /** The cycle's Project Manager is a Spark user (question learning applies). */
+  spark_cycle?: boolean
 }
 
 export interface SessionSummary {

@@ -84,7 +84,7 @@ function DepartmentQuestions({
 }: {
   cycleId: string
   dept: SessionSummary
-  /** A department added after kickoff, still without questions. */
+  /** A department still without questions after kickoff: added later, or its questions failed. */
   canGenerate: boolean
   open: boolean
   onToggle: () => void
@@ -138,7 +138,7 @@ function DepartmentQuestions({
           <p className="text-sm text-amber-800">
             {generate.isPending
               ? "Reading the kickoff documents and writing questions… this can take up to a minute."
-              : "Added after kickoff. This department has no questions yet."}
+              : "This department has no questions yet: they couldn't be generated at kickoff, or it was added after. Generate them here."}
           </p>
           <Button
             size="sm"

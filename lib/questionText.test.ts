@@ -4,7 +4,7 @@
  */
 
 import assert from "node:assert/strict"
-import { joinQuestion, splitQuestion } from "./questionText.ts"
+import { joinQuestion, splitGuidance, splitQuestion } from "./questionText.ts"
 
 assert.deepEqual(
   splitQuestion("Workforce Demographics — What is the breakdown of employees?"),
@@ -49,3 +49,11 @@ assert.deepEqual(splitQuestion(joined), { topic: "Governance", question: "Who si
 assert.equal(joinQuestion("", "Who signs off?"), "Who signs off?")
 
 console.log("questionText: ok")
+
+// Long questions: guidance after the first blank line.
+assert.deepEqual(splitGuidance("What changed?"), { question: "What changed?", guidance: null })
+assert.deepEqual(splitGuidance("What changed?\n\nDescribe it.\nGive one figure."), {
+  question: "What changed?",
+  guidance: "Describe it.\nGive one figure.",
+})
+assert.deepEqual(splitGuidance("What changed?\n \n"), { question: "What changed?", guidance: null })

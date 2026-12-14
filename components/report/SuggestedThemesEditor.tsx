@@ -41,12 +41,15 @@ export function SuggestedThemesEditor({
   themes,
   isRtl,
   readOnly,
+  onBusyChange,
 }: {
   cycleId: string
   themes: SuggestedTheme[]
   isRtl?: boolean
   /** Locked plan → view-only (no edit/refine/add/toggle). */
   readOnly?: boolean
+  /** Told true while a change is saving or its save failed, false once saved. */
+  onBusyChange?: (busy: boolean) => void
 }) {
   const qc = useQueryClient()
   const [list, setList] = useState<SuggestedTheme[]>(() => normalize(themes))
@@ -73,6 +76,9 @@ export function SuggestedThemesEditor({
     }
   }
   useEffect(() => () => cancelPendingSave(), [])
+  useEffect(() => {
+    onBusyChange?.(saveState === "saving" || saveState === "error")
+  }, [saveState, onBusyChange])
 
   const runSave = async (next: SuggestedTheme[]) => {
     setSaveState("saving")

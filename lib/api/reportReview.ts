@@ -143,6 +143,10 @@ export interface ClientReviewView {
   company_name?: string | null
   cycle_name: string
   version_no: number
+  /** The batch number when the link is a batch (batch delivery); empty for the report. */
+  batch_no?: number | null
+  /** Batch delivery: plan sections shown as "Coming in a later batch"; they take no comment. */
+  later_sections?: string[]
   status: ReportShareStatus
   message?: string | null
   /** The version as the PM's report page draws it. Attachments have no file link. */
@@ -160,6 +164,12 @@ export interface ClientReviewView {
 /** The query string that picks the English report or its Arabic translation. */
 function reportParams(arabic: boolean): { report: "english" | "arabic" } {
   return { report: arabic ? "arabic" : "english" }
+}
+
+/** The state, share and resend routes also take a batch number (batch delivery); 0 = not a batch. */
+function reviewParams(arabic: boolean, batch: number): { report: string } {
+  if (batch) return { report: `batch_${batch}` }
+  return reportParams(arabic)
 }
 
 /** Reads the file name the server chose from Content-Disposition. */
@@ -194,11 +204,45 @@ async function blobErrorMessage(err: unknown, fallback: string): Promise<string>
   return fallback
 }
 
+/** One section of a batch as the client read it (from the batch's saved version). */
+export interface BatchSentSection {
+  section_code: string
+  title: string
+  type?: string
+  content?: string | null
+}
+
+/** The text the server puts on plan sections not shared yet (review.LATER_BATCH_TEXT). */
+const LATER_BATCH_TEXT = "Coming in a later batch."
+
 export const reportReviewApi = {
-  state: async (cycleId: string, arabic = false): Promise<ReportReviewState> => {
+  /**
+   * Batch delivery: the sections of a batch's latest saved version, as the
+   * client read them (the Builder's tab for an earlier batch). Leaves out the
+   * plan sections the client saw as "Coming in a later batch".
+   */
+  batchSentSections: async (
+    cycleId: string,
+    batch: number,
+    versionNo: number,
+  ): Promise<BatchSentSection[]> => {
+    const { data } = await apiClient.get<{ structured_content: BatchSentSection[] }>(
+      `/pm/cycles/${cycleId}/report-review/versions/${versionNo}`,
+      { params: { report: `batch_${batch}` } },
+    )
+    const sent: BatchSentSection[] = []
+    for (const section of data.structured_content ?? []) {
+      const text = (section.content ?? "").trim()
+      if (section.type === "auto" || !text || text === LATER_BATCH_TEXT) continue
+      sent.push(section)
+    }
+    return sent
+  },
+
+  state: async (cycleId: string, arabic = false, batch = 0): Promise<ReportReviewState> => {
     const { data } = await apiClient.get<ReportReviewState>(
       `/pm/cycles/${cycleId}/report-review`,
-      { params: reportParams(arabic) },
+      { params: reviewParams(arabic, batch) },
     )
     return data
   },
@@ -208,21 +252,22 @@ export const reportReviewApi = {
     cycleId: string,
     body: { email: string; message?: string },
     arabic = false,
+    batch = 0,
   ): Promise<ShareWithClientResult> => {
     const { data } = await apiClient.post<ShareWithClientResult>(
       `/pm/cycles/${cycleId}/report-review/share`,
       body,
-      { params: reportParams(arabic) },
+      { params: reviewParams(arabic, batch) },
     )
     return data
   },
 
   /** spark_internal only. A new link; the old one stops working. */
-  resend: async (cycleId: string, arabic = false): Promise<ShareWithClientResult> => {
+  resend: async (cycleId: string, arabic = false, batch = 0): Promise<ShareWithClientResult> => {
     const { data } = await apiClient.post<ShareWithClientResult>(
       `/pm/cycles/${cycleId}/report-review/resend`,
       undefined,
-      { params: reportParams(arabic) },
+      { params: reviewParams(arabic, batch) },
     )
     return data
   },

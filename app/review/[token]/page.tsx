@@ -71,15 +71,25 @@ function bannerStatus(view: ClientReviewView): BannerStatus {
 }
 
 function bannerTitle(view: ClientReviewView): string {
-  if (view.status === "approved") return "Thank you, you approved this report"
+  const batch = !!view.batch_no
+  if (view.status === "approved") {
+    return batch ? `Thank you, you approved Batch ${view.batch_no}` : "Thank you, you approved this report"
+  }
   if (view.status === "changes_requested") return "Thank you, your changes were sent"
+  if (batch) return `Review Batch ${view.batch_no} of your annual report`
   return view.is_arabic ? "Review the Arabic version of your annual report" : "Review your annual report"
 }
 
 function bannerSubtitle(view: ClientReviewView): string {
   if (view.status === "approved") return "This version is now final."
   if (view.status === "changes_requested") {
-    return "The team will make the changes and send you a new version."
+    // Batch delivery: the changes come back in the next batch, not as a new version.
+    return view.batch_no
+      ? "The team will make the changes in the next batch."
+      : "The team will make the changes and send you a new version."
+  }
+  if (view.batch_no) {
+    return `This is your whole report plan. Sections marked "Coming in a later batch" come later. Read the rest, write any comments, then approve Batch ${view.batch_no} or ask for changes. You can only send your review once.`
   }
   return "Read the report, write any comments in the box, then approve it or ask for changes. You can only send your review once."
 }
@@ -193,7 +203,7 @@ function ReviewScreen({
 
   const cycleLine = `${view.company_name ? `${view.company_name} · ` : ""}${view.cycle_name}`
   const facts = open
-    ? [`${view.is_arabic ? "Arabic version" : "Version"} ${view.version_no}`]
+    ? [`${view.batch_no ? `Batch ${view.batch_no} · Version` : view.is_arabic ? "Arabic version" : "Version"} ${view.version_no}`]
     : []
 
   const submit = async () => {
@@ -233,9 +243,12 @@ function ReviewScreen({
       // The translated Arabic keeps Western digits, as on the PM's Arabic page.
       westernDigits={view.is_arabic}
       showContents
-      sectionFooter={(code, title) => (
-        <SectionComments sectionCode={code} title={title} open={open} api={comments} />
-      )}
+      sectionFooter={(code, title) =>
+        // A section coming in a later batch has nothing to comment on yet.
+        view.later_sections?.includes(code) ? null : (
+          <SectionComments sectionCode={code} title={title} open={open} api={comments} />
+        )
+      }
     />
   )
 
@@ -294,7 +307,7 @@ function ReviewScreen({
                 <div className="space-y-2 border-t pt-3">
                   <Button variant="brand" className="w-full" onClick={() => setDecision("approve")}>
                     <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                    Approve the report
+                    {view.batch_no ? `Approve Batch ${view.batch_no}` : "Approve the report"}
                   </Button>
                   <Button variant="outline" className="w-full" onClick={() => setDecision("request_changes")}>
                     <MessageSquare className="mr-1.5 h-4 w-4" />
@@ -323,7 +336,11 @@ function ReviewScreen({
         <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md" hideClose={submitting}>
           <DialogHeader>
             <DialogTitle>
-              {decision === "approve" ? "Approve the report?" : "Request changes?"}
+              {decision === "approve"
+                ? view.batch_no
+                  ? `Approve Batch ${view.batch_no}?`
+                  : "Approve the report?"
+                : "Request changes?"}
             </DialogTitle>
             <DialogDescription>
               {decision === "approve"
@@ -336,7 +353,7 @@ function ReviewScreen({
           {decision === "approve" && hasComments && (
             <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
               You have {comments.comments.length} comment{comments.comments.length === 1 ? "" : "s"}.
-              Approving discards {comments.comments.length === 1 ? "it" : "them"}: the report is accepted as it is.
+              Approving discards {comments.comments.length === 1 ? "it" : "them"}: {view.batch_no ? `Batch ${view.batch_no}` : "the report"} is accepted as it is.
               To send {comments.comments.length === 1 ? "it" : "them"} to the team, choose Request changes instead.
             </p>
           )}

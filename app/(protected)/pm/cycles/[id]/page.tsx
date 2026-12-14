@@ -2,6 +2,7 @@
 
 import { use, useRef, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { ReportBatchesCard } from "@/components/report/ReportBatchesCard"
 import {
   usePMCycleDashboard, useSendReminder, useGenerateReport,
   useSubmitKickoff, useUploadKickoffDoc, useCreateEscalation,
@@ -42,6 +43,9 @@ import { documentsApi } from "@/lib/api/documents"
 import { isTimeoutError } from "@/lib/api/client"
 import { LanguageMismatchAlert } from "@/components/ui/language-mismatch-alert"
 import { pmApi } from "@/lib/api/pm"
+import { failedDepartmentsMessage } from "@/lib/kickoffResult"
+import { useAuth } from "@/contexts/AuthContext"
+import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 import { Input } from "@/components/ui/input"
 import {
   ArrowLeft, Bell, FileText, Eye, Loader2, Download,
@@ -83,6 +87,8 @@ interface PMCycleDashboardData {
     completion_rate: number
   }
   departments?: SessionSummary[]
+  /** The cycle's Project Manager is a Spark user (question learning applies). */
+  spark_cycle?: boolean
 }
 
 export default function PMCyclePage({ params }: { params: Promise<{ id: string }> }) {
@@ -160,6 +166,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const [submittingKickoff, setSubmittingKickoff] = useState(false)
   // Module 1-6 additions
   const [numQuestions, setNumQuestions] = useState(12)
+  const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
+  const { user } = useAuth()
   // Locally selected kickoff document — NOT uploaded until the PM clicks Submit
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   // Prominent inline warning when the picked/uploaded document isn't in the
@@ -232,6 +240,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   if (isLoading) return <PageLoader />
 
   const pmDash = pmData as PMCycleDashboardData | undefined
+  // Short / Long / Mixed: spark_internal on a Spark cycle only.
+  const canChooseStyle = user?.role === "spark_internal" && pmDash?.spark_cycle === true
   const stats = pmDash?.stats
   const departments = pmDash?.departments || []
   const cycleName = pmDash?.cycle?.cycle_name || "Cycle Management"
@@ -254,6 +264,17 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   // client's brief is approved — resume there. Everyone else (or a brief not
   // yet approved) resumes on the brief step.
   const briefApproved = user?.role === "spark_internal" && shares?.brief?.status === "approved"
+  // Batch delivery (spark_internal only): how this report is being built.
+  // Null = not chosen yet, which is today's flow.
+  const isSparkUser = user?.role === "spark_internal"
+  const deliveryMode = readiness?.delivery_mode ?? null
+  const sparkBatches = isSparkUser && deliveryMode === "batches"
+  // Kickoff done but Spark hasn't chosen yet: offer the choice next to today's
+  // button (no choice = today's flow). Not once the plan is locked or a report
+  // exists; it is too late to build in batches then.
+  const offerModeChoice =
+    isSparkUser && questionsGenerated && !!readiness && deliveryMode === null &&
+    !readiness.plan_locked && !readiness.report_assembled
   const resumeKickoffHref = briefApproved
     ? `/pm/cycles/${id}/kickoff/concept`
     : `/pm/cycles/${id}/kickoff/review`
@@ -323,6 +344,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
 
   /* ── Handlers ─────────────────────────────────────────────────────────────── */
   const resetKickoffForm = () => {
+    setQuestionStyle("short")
     setBriefText("")
     setPrefillSource(null)
     briefPrefilledRef.current = false
@@ -358,13 +380,22 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             cycleId,
             strategicBrief: briefText,
             numQuestions,
+            questionStyle: canChooseStyle ? questionStyle : "short",
           })
         : await submitKickoff.mutateAsync({
             cycle_id: cycleId,
             strategic_brief: briefText,
             additional_context: additionalContext || undefined,
             num_questions: numQuestions,
+            question_style: canChooseStyle ? questionStyle : "short",
           })
+
+      // Some departments got no questions (no fallback): say which, and where
+      // to try again. Stays until dismissed: it needs acting on.
+      const failedMessage = failedDepartmentsMessage(result?.failed_departments)
+      if (failedMessage) {
+        toast.warning(failedMessage, { duration: Infinity })
+      }
 
       // Optional info toast when the backend enriched the brief with AI context
       if (result?.enrichment_applied) {
@@ -937,6 +968,12 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               )}
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          {offerModeChoice && (
+            <Link href={`/pm/cycles/${id}/kickoff/done`}>
+              <Button variant="outline">Choose how to build this report</Button>
+            </Link>
+          )}
           {(() => {
             // Where the button goes is decided by the server's facts. Not known
             // yet, or the read failed: say so instead of guessing a screen
@@ -956,6 +993,11 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 </Button>
               )
             }
+            // Batch delivery, Spark only: every batch is reached from the Report
+            // batches card below. Analysing the drafts waits for the end of
+            // batch mode (Stage 3).
+            if (sparkBatches) return null
+
             const destination = pickReportBuilderDestination(id, readiness)
 
             // A report is assembled: the final screen, whatever else is true.
@@ -1086,8 +1128,10 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               </Button>
             )
           })()}
+          </div>
         </div>
         {readiness?.sections_resolved &&
+          !sparkBatches &&
           (readiness.departments_total ?? 0) > 0 &&
           readiness.departments_approved < readiness.departments_total && (
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-700">
@@ -1102,6 +1146,25 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
         {/* The analysis is started from the button above; its findings live on
             their own page, which is also the only way into the builder. */}
       </div>
+
+      {sparkBatches && (
+        <ReportBatchesCard
+          cycleId={id}
+          // Same as the normal Analyze button: run it, then open the findings
+          // (also on failure, where Analyze can be tried again). Analysed
+          // already, or no credits: just open the findings.
+          findingsChecked={!!draftFindings?.checked_at}
+          analyzing={checkDrafts.isPending}
+          onAnalyze={() => {
+            const findingsPage = `/pm/cycles/${id}/findings`
+            if (draftFindings?.checked_at || analyzeCredits.blocked) {
+              router.push(findingsPage)
+              return
+            }
+            checkDrafts.mutate(undefined, { onSettled: () => router.push(findingsPage) })
+          }}
+        />
+      )}
 
       {/* ── Kickoff never finished ──
            The brief is saved but POST /pm/kickoff never completed, so no
@@ -1242,7 +1305,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
       {/* ── Completion Banner ── */}
       {/* Follows approval, not just submission: it used to say "waiting for
           approval" even with every department already approved. */}
-      {allApproved ? (
+      {/* Batch cycles: the Report batches card says what comes next (Stage 3). */}
+      {allApproved && sparkBatches ? null : allApproved ? (
         <div className="flex gap-3 rounded-xl border-2 border-green-300 bg-green-50 p-5">
           <Trophy className="h-6 w-6 text-green-600 shrink-0 mt-0.5" />
           <div>
@@ -1807,6 +1871,13 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 <span>20</span>
               </div>
             </div>
+            {canChooseStyle && (
+              <QuestionStyleChoice
+                value={questionStyle}
+                onChange={setQuestionStyle}
+                disabled={submittingKickoff}
+              />
+            )}
           </div>
 
           {/* Questions Deadline */}

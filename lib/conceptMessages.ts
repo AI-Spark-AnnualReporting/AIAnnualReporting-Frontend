@@ -23,8 +23,9 @@ export const primaryIndexOf = (list: ConceptMessage[]): number => {
 /* ────────────────────────────────────────────────────────────────────────────
    3 areas x 3 concept messages (new cycles).
 
-   Each message carries `area_index` and its role is chosen WITHIN its area:
-   one primary per used area, the others secondary or "none". Old cycles have no
+   Each message carries `area_index`. Since 2026-12-09 there is ONE primary
+   message in the whole report, inside the primary area; every other message is
+   "use this" (secondary) or "none". Old cycles have no
    area_index anywhere and keep the one-message-per-area position link — every
    caller checks isGrouped first. Mirrors app/utils/concept_groups.py.
 ──────────────────────────────────────────────────────────────────────────── */
@@ -47,21 +48,45 @@ export function messagesOfArea(
   return out
 }
 
-/** Set one message's role. Picking a new primary turns the area's old primary
- *  into secondary, so an area never has two. */
+/** Set one message's role. There is ONE primary message in the whole report
+ *  (since 2026-12-09), so picking a new primary turns any other primary,
+ *  in any area, into "use this" (secondary). */
 export function setMessageRole(
   list: ConceptMessage[],
   position: number,
   role: "primary" | "secondary" | "none",
 ): ConceptMessage[] {
-  const areaIndex = list[position]?.area_index
   return list.map((m, k) => {
     if (k === position) return { ...m, role }
-    if (role === "primary" && m.area_index === areaIndex && m.role === "primary") {
+    if (role === "primary" && m.role === "primary") {
       return { ...m, role: "secondary" }
     }
     return m
   })
+}
+
+/** Index of the primary area, or -1 when no area is primary. */
+export function primaryAreaIndexOf(areas: { role?: string }[]): number {
+  return areas.findIndex((area) => area.role === "primary")
+}
+
+/** After the primary area changes: a primary message that is no longer inside
+ *  the primary area becomes "use this" (secondary), so the user picks a new
+ *  one there. Returns the SAME list when nothing had to change, so callers can
+ *  skip a save. */
+export function demotePrimaryOutsideArea(
+  list: ConceptMessage[],
+  primaryAreaIndex: number,
+): ConceptMessage[] {
+  const needsChange = list.some(
+    (m) => m.role === "primary" && m.area_index !== primaryAreaIndex,
+  )
+  if (!needsChange) return list
+  return list.map((m) =>
+    m.role === "primary" && m.area_index !== primaryAreaIndex
+      ? { ...m, role: "secondary" as const }
+      : m,
+  )
 }
 
 /** Drop a removed area's messages and close the gap in area_index. */
@@ -85,18 +110,25 @@ export function blankAreaMessages(areaIndex: number): ConceptMessage[] {
   }))
 }
 
-/** Slogans of USED areas that still have no primary message. */
-export function areasMissingPrimaryMessage(
+/** What is wrong with the primary concept message pick, or null when fine.
+ *  The rule: one primary area, and exactly one primary message inside it.
+ *  Everything else is optional. Mirrors the server's
+ *  app/utils/concept_groups.py primary_message_problem (same sentences). */
+export function primaryMessageProblem(
   areas: { slogan: string; role?: string }[],
   list: ConceptMessage[],
-): string[] {
-  const missing: string[] = []
-  areas.forEach((area, index) => {
-    if ((area.role ?? "none") === "none") return
-    const hasPrimary = list.some((m) => m.area_index === index && m.role === "primary")
-    if (!hasPrimary) missing.push(area.slogan || `Area ${index + 1}`)
-  })
-  return missing
+): string | null {
+  const leadArea = primaryAreaIndexOf(areas)
+  if (leadArea < 0) return "Mark one area of focus as Primary first."
+  const primaries = list.filter((m) => m.role === "primary")
+  if (primaries.length > 1) {
+    return "Only one concept message can be Primary — keep the one in your Primary area of focus."
+  }
+  if (primaries.length === 0 || primaries[0].area_index !== leadArea) {
+    const name = areas[leadArea].slogan?.trim() || `Area ${leadArea + 1}`
+    return `Pick the Primary concept message inside your Primary area of focus: ${name}.`
+  }
+  return null
 }
 
 /** A used message with no title or text. Unused ("none") ones may stay blank. */

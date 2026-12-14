@@ -21,8 +21,9 @@ const areas = (...roles: AreaRole[]): AreaOfFocus[] =>
 assert.equal(roleSelectionSaveable([]), true, "empty list")
 assert.equal(roleSelectionSaveable(areas("none", "none", "none", "none", "none")), true, "all none")
 
-// A complete choice: exactly one primary, 2-5 selected.
-assert.equal(roleSelectionSaveable(areas("primary", "secondary")), true, "min selection")
+// A complete choice: exactly one primary, 1-5 selected (1 since 2026-12-09).
+assert.equal(roleSelectionSaveable(areas("primary", "none", "none")), true, "only the primary area is enough")
+assert.equal(roleSelectionSaveable(areas("primary", "secondary")), true, "primary + secondary")
 assert.equal(
   roleSelectionSaveable(areas("primary", "secondary", "secondary", "secondary", "secondary")),
   true,
@@ -37,7 +38,6 @@ assert.equal(
 // Half-made choices are rejected.
 assert.equal(roleSelectionSaveable(areas("secondary", "secondary")), false, "no primary")
 assert.equal(roleSelectionSaveable(areas("primary", "primary", "secondary")), false, "two primaries")
-assert.equal(roleSelectionSaveable(areas("primary", "none", "none")), false, "only one selected")
 assert.equal(
   roleSelectionSaveable(areas("primary", "secondary", "secondary", "secondary", "secondary", "secondary")),
   false,
@@ -53,8 +53,8 @@ assert.equal(
   false,
   "min 1: still rejects two primaries",
 )
-// The default bounds are unchanged by the override existing.
-assert.equal(roleSelectionSaveable(areas("primary", "none")), false, "default min still 2")
+// The default minimum is now 1 too.
+assert.equal(roleSelectionSaveable(areas("primary", "none")), true, "default min is 1")
 
 // ── A freshly generated area has NO role key ──────────────────────────────
 // The generator writes {slogan, summary, sub_slogans} and nothing else. Read
@@ -95,7 +95,7 @@ assert.equal(roleSelectionSaveable(areas("primary", "none")), false, "default mi
   assert.equal(roleSelectionSaveable(noPrimary), false)
 
   const onlyOne = [{ slogan: "Lead", sub_slogans: [], role: "primary" }] as AreaOfFocus[]
-  assert.equal(roleSelectionComplete(onlyOne), false, "below the minimum of 2")
+  assert.equal(roleSelectionComplete(onlyOne), true, "the primary area alone is a complete choice")
 }
 
 console.log("roleSelectionSaveable: all checks passed")

@@ -7,14 +7,16 @@ import type { BuildReadiness } from "@/types"
    Checked in this order:
    1. A report is assembled      -> the final report screen.
    2. The plan is locked         -> the builder.
-   3. Otherwise                  -> the plan screen.
+   3. Built in batches           -> back to the cycle page, where Draft 1
+                                     starts (plan batch-delivery-stage-3.md).
+   4. Otherwise                  -> the plan screen.
 
    "Assembled", not "approved", decides the final screen: the approval row is
    shared between sibling cycles of the same year, so approval alone can be
    true for a cycle that never assembled anything. Every approved report is
    also assembled, so approval only changes the label. */
 
-export type ReportBuilderScreen = "report" | "build" | "plan"
+export type ReportBuilderScreen = "report" | "build" | "plan" | "cycle"
 
 export interface ReportBuilderDestination {
   screen: ReportBuilderScreen
@@ -26,7 +28,7 @@ export interface ReportBuilderDestination {
 
 type DestinationFacts = Pick<
   BuildReadiness,
-  "plan_locked" | "findings_locked" | "report_assembled" | "report_approved"
+  "plan_locked" | "findings_locked" | "report_assembled" | "report_approved" | "delivery_mode"
 >
 
 /** Pick the screen "Open Report Builder" should open for this cycle. */
@@ -52,6 +54,16 @@ export function pickReportBuilderDestination(
       screen: "build",
       href: `${base}/build`,
       label: "Continue Report Builder",
+      needsFindingsStep: !findingsLocked,
+    }
+  }
+
+  // A batch cycle has no plan step: Draft 1 is started from the cycle page.
+  if (readiness.delivery_mode === "batches") {
+    return {
+      screen: "cycle",
+      href: base,
+      label: findingsLocked ? "Back to cycle" : "Confirm findings",
       needsFindingsStep: !findingsLocked,
     }
   }

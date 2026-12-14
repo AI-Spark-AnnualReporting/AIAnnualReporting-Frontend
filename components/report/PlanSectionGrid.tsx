@@ -17,7 +17,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { AlertCircle, Check, CheckCircle2, ChevronDown, GripVertical, Loader2, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -46,6 +46,7 @@ import {
   type PendingSources,
 } from "@/lib/pendingSectionSources"
 import { FeederPicker, type FeederDepartment } from "./FeederPicker"
+import { isAssistedStatement } from "./StatementSourcePicker"
 
 interface PlanSectionGridProps {
   cycleId: string
@@ -59,7 +60,79 @@ interface PlanSectionGridProps {
   readOnly?: boolean
   /** Arabic cycles render section titles right-to-left. */
   isRtl?: boolean
+  /** Batch 1 screen only (batch delivery): which sections are in Batch 1. */
+  batchOne?: BatchOneChoice
+  /** Batch 2 … N screen only (batch delivery): which sections are in the batch. */
+  laterBatch?: LaterBatchChoice
 }
+
+/**
+ * On the Batch 1 screen the tiles also carry a Batch 1 pill. Departments are
+ * not linked yet there: sources are picked on the Plan page later (building
+ * the plan sets them), so the source area and mode are shown, not edited.
+ */
+export interface BatchOneChoice {
+  codes: string[]
+  onToggle: (sectionCode: string) => void
+  /** "Drafted for you" sections: where the AI's starting text comes from (upload box when missing). */
+  renderBaseText?: (sectionCode: string) => ReactNode
+  /** "Drafted for you" sections in Batch 1 still missing last year's text (amber, like other blockers). */
+  needsBaseText?: string[]
+}
+
+/**
+ * On a Batch 2 … N screen (user decision 2026-12-09: the same grid as the Plan
+ * page). Sections the batch can take carry a Batch N pill:
+ * - "new": not written yet. Its departments are picked here.
+ * - "earlier": written in an earlier batch; the pill reads "Update in Batch N".
+ *   Its departments stay (they can't be removed); new ones can be added.
+ * Every other section is shown as it is.
+ */
+export interface LaterBatchChoice {
+  batchNo: number
+  /** The screen's name on the pills: "Batch N", or "Draft 1". */
+  label: string
+  codes: string[]
+  onToggle: (sectionCode: string) => void
+  /** The sections this batch can take, and how. */
+  kinds: Record<string, "new" | "earlier">
+  /** The departments picked per section: all of a new one's, the added ones of an earlier one. */
+  links: Record<string, string[]>
+  onLinksChange: (sectionCode: string, departmentCodes: string[]) => void
+  /** Sections the client commented on: they need no department. */
+  departmentsOptional: string[]
+}
+
+/**
+ * The sections "Draft it for me" offers in Batch 1: the Chairman's Statement,
+ * the CEO's Review and About the Company (manual sections the AI drafts on request).
+ */
+export function isDraftedForYou(section: CycleReportSection): boolean {
+  if (section.mode !== "manual") return false
+  return isAssistedStatement(section.section_code) || section.section_code === "about_company"
+}
+
+/**
+ * Any section can be in a batch except the ones made automatically (the
+ * cover, the Table of Contents). User decision 2026-12-10.
+ */
+export function canBeInBatchOne(section: CycleReportSection): boolean {
+  return section.mode !== "auto"
+}
+
+/** Batch 1: the AI writes AI-written sections and drafts the "Draft it for me" ones; the PM fills the rest. */
+export function aiWritesInBatchOne(section: CycleReportSection): boolean {
+  if (isDraftedForYou(section)) return true
+  return section.mode === "generate" && section.ai_allowed
+}
+
+/** Batch 2 … N: the AI writes AI-written sections and analyses Analyze ones from departments; the PM fills the rest. */
+export function aiWritesInLaterBatch(section: CycleReportSection): boolean {
+  if (section.mode === "analyze") return true
+  return section.mode === "generate" && section.ai_allowed
+}
+
+const FILLED_BY_PM_TEXT = "You fill this in the Report Builder."
 
 export function PlanSectionGrid({
   cycleId,
@@ -70,6 +143,8 @@ export function PlanSectionGrid({
   pending = {},
   readOnly,
   isRtl,
+  batchOne,
+  laterBatch,
 }: PlanSectionGridProps) {
   const reorder = useReorderSections(cycleId)
   const sensors = useSensors(
@@ -133,6 +208,8 @@ export function PlanSectionGrid({
                 pendingStyle={pending[s.section_code]?.writing_style}
                 readOnly={readOnly}
                 isRtl={isRtl}
+                batchOne={batchOne}
+                laterBatch={laterBatch}
               />
             )
           })}
@@ -157,6 +234,8 @@ function SectionTile({
   pendingStyle,
   readOnly,
   isRtl,
+  batchOne,
+  laterBatch,
 }: {
   index: number
   cycleId: string
@@ -172,6 +251,8 @@ function SectionTile({
   pendingStyle?: WritingStyle
   readOnly?: boolean
   isRtl?: boolean
+  batchOne?: BatchOneChoice
+  laterBatch?: LaterBatchChoice
 }) {
   const {
     attributes,
@@ -196,7 +277,17 @@ function SectionTile({
   const effectiveMode = isExtract ? "extract" : isAnalyze ? "analyze" : chosenMode
   const layer = SECTION_LAYERS[section.layer]
   // Generate and analyze sections both require department feeders as their source.
+  const onBatchScreen = !!batchOne || !!laterBatch
+  const inBatchOne = !!batchOne?.codes.includes(section.section_code)
+  // Batch 2 … N: how this batch can take the section, if at all, and whether it is picked.
+  const laterKind = laterBatch?.kinds[section.section_code]
+  const inLaterBatch = !!laterBatch?.codes.includes(section.section_code)
+  // Earlier batches are added to, never deleted from (user decision 2026-12-09).
+  const writtenInBatch = !!section.batch_no && !!section.content?.trim()
+  // On the Batch 1 screen these show "Draft it for me" instead of their mode.
+  const statementOnBatchScreen = onBatchScreen && isDraftedForYou(section)
   const needsSource =
+    !onBatchScreen &&
     !isExtract &&
     !isThemeSection(section.section_code) &&
     (isAnalyze || chosenMode === "generate") &&
@@ -204,14 +295,27 @@ function SectionTile({
     feederCodes.length === 0
   // A section whose mode nobody has chosen yet gets the same amber treatment: it is
   // the other thing that blocks Continue, so it should look the same.
-  const needsMode = !section.mode_confirmed && !pendingMode
+  const needsMode = !onBatchScreen && !section.mode_confirmed && !pendingMode
+  // Batch 1: a "Drafted for you" section with no last-year text blocks Go ahead.
+  const needsBaseText = inBatchOne && !!batchOne?.needsBaseText?.includes(section.section_code)
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
-  const needsStyle = !readOnly && showsStyle && !(pendingStyle ?? section.writing_style)
+  // On the Batch 1 screen only the Batch 1 sections need one now.
+  const needsStyle =
+    !readOnly &&
+    showsStyle &&
+    (!onBatchScreen ||
+      (inBatchOne && aiWritesInBatchOne(section)) ||
+      (inLaterBatch && laterKind === "new" && aiWritesInLaterBatch(section))) &&
+    !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
   // seconds), so it doesn't look like the click did nothing. The rest of the
   // page stays usable.
   const removing = useIsRemoving(cycleId, section.section_code)
+  // On a batch screen a section the PM fills has no writing style to pick.
+  const filledByPm =
+    (!!batchOne && !aiWritesInBatchOne(section)) ||
+    (!!laterBatch && laterKind === "new" && !aiWritesInLaterBatch(section))
 
   return (
     <div
@@ -221,12 +325,12 @@ function SectionTile({
       className={cn(
         "group relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all",
         "hover:shadow-md",
-        (needsSource || needsMode || needsStyle) && "border-amber-200",
+        (needsSource || needsMode || needsStyle || needsBaseText) && "border-amber-200",
         isDragging && "z-10 opacity-60 shadow-lg ring-2 ring-indigo-300",
         removing && "pointer-events-none opacity-40",
       )}
     >
-      {(needsSource || needsMode || needsStyle) && (
+      {(needsSource || needsMode || needsStyle || needsBaseText) && (
         <div className="absolute left-0 top-0 h-full w-1 rounded-l-2xl bg-amber-400" />
       )}
       {/* dir on the row so the drag handle, the "01" number chip and the badges
@@ -261,22 +365,78 @@ function SectionTile({
             >
               {layer?.label ?? section.layer}
             </span>
-            <ModePicker
-              section={section}
-              effectiveMode={effectiveMode}
-              pendingMode={pendingMode}
-              onPendingChange={onPendingChange}
-              readOnly={readOnly}
-            />
-            {showsStyle && (
+            {!statementOnBatchScreen && (
+              <ModePicker
+                section={section}
+                effectiveMode={effectiveMode}
+                pendingMode={pendingMode}
+                onPendingChange={onPendingChange}
+                readOnly={readOnly || onBatchScreen}
+              />
+            )}
+            {showsStyle && !filledByPm && (
               <StylePicker
                 section={section}
                 pendingStyle={pendingStyle}
                 onPendingChange={onPendingChange}
-                readOnly={readOnly}
+                // On a Batch 2 … N screen only a new section's style is chosen; a written one keeps its own.
+                readOnly={readOnly || (!!laterBatch && laterKind !== "new")}
+              />
+            )}
+            {batchOne && canBeInBatchOne(section) && (
+              <BatchOnePill
+                inBatchOne={inBatchOne}
+                offLabel={statementOnBatchScreen ? "Draft it for me" : "Not in Batch 1"}
+                onToggle={() => batchOne.onToggle(section.section_code)}
+              />
+            )}
+            {laterBatch && laterKind && (
+              <BatchOnePill
+                inBatchOne={inLaterBatch}
+                onLabel={laterKind === "earlier" ? `Update in ${laterBatch.label}` : laterBatch.label}
+                offLabel={laterKind === "earlier" ? `Batch ${section.batch_no}` : `Not in ${laterBatch.label}`}
+                onToggle={() => laterBatch.onToggle(section.section_code)}
               />
             )}
           </div>
+          {laterBatch ? (
+            laterKind === "new" && filledByPm ? (
+              <p className="text-xs italic text-slate-500">{FILLED_BY_PM_TEXT}</p>
+            ) : laterKind ? (
+              <BatchDepartments
+                section={section}
+                lockedCodes={laterKind === "earlier" ? (section.feeders ?? []) : []}
+                links={laterBatch.links[section.section_code] ?? []}
+                onLinksChange={laterBatch.onLinksChange}
+                departments={departments}
+                deptByCode={deptByCode}
+                optional={
+                  (laterKind === "earlier" && laterBatch.departmentsOptional.includes(section.section_code)) ||
+                  // Theme Rationale is written from the theme; departments only add to it.
+                  (laterKind === "new" && isThemeSection(section.section_code))
+                }
+                needed={inLaterBatch}
+              />
+            ) : (
+              // Nothing to pick here (e.g. a section the PM filled in an earlier batch).
+              section.batch_no != null && (
+                <p className="text-xs italic text-slate-500">In Batch {section.batch_no}.</p>
+              )
+            )
+          ) : onBatchScreen ? (
+            inBatchOne && (
+              <>
+                <p className="text-xs italic text-slate-500">
+                  {!aiWritesInBatchOne(section)
+                    ? FILLED_BY_PM_TEXT
+                    : statementOnBatchScreen
+                    ? "Drafted by the AI from last year's text, updated with the strategic brief and the concept messages, in the company's tone."
+                    : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
+                </p>
+                {statementOnBatchScreen && batchOne?.renderBaseText?.(section.section_code)}
+              </>
+            )
+          ) : (
           <FeederArea
             section={section}
             mode={chosenMode}
@@ -289,9 +449,10 @@ function SectionTile({
             onPendingChange={onPendingChange}
             readOnly={readOnly}
           />
+          )}
         </div>
 
-        {!readOnly && <RemoveSection cycleId={cycleId} section={section} />}
+        {!readOnly && !writtenInBatch && <RemoveSection cycleId={cycleId} section={section} />}
       </div>
     </div>
   )
@@ -305,6 +466,36 @@ function SectionTile({
 // 'analyze', 'auto' and 'attach' are not offered. Analyze is reached from the source
 // dropdown below (it is a department-feeder configuration, not a source choice), and the
 // other two are set by the system. Those render as a plain badge, as before.
+/** onLabel ("Batch 1" by default) or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
+function BatchOnePill({
+  inBatchOne,
+  offLabel,
+  onLabel = "Batch 1",
+  onToggle,
+}: {
+  inBatchOne: boolean
+  offLabel: string
+  onLabel?: string
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={inBatchOne}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+        inBatchOne
+          ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+          : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50",
+      )}
+    >
+      {inBatchOne && <Check className="h-3 w-3" />}
+      {inBatchOne ? onLabel : offLabel}
+    </button>
+  )
+}
+
 function ModePicker({
   section,
   effectiveMode,
@@ -400,7 +591,7 @@ function ModePicker({
   )
 }
 
-const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
+export const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
   { value: "paragraphs", label: "Paragraphs", hint: "Flowing narrative text" },
   { value: "bullets", label: "Bullet points", hint: "Short points under each subheading" },
   { value: "ai", label: "Let AI decide", hint: "Paragraphs, bullets or a mix — whatever suits the material" },
@@ -411,7 +602,7 @@ const WRITING_STYLES: { value: WritingStyle; label: string; hint: string }[] = [
 // ("Choose writing style") and the plan can't advance — the same treatment as
 // an unchosen mode. A locked plan from before the rule shows an unpicked
 // section as "Paragraphs", since that is what the AI used.
-function StylePicker({
+export function StylePicker({
   section,
   pendingStyle,
   onPendingChange,
@@ -702,6 +893,90 @@ function SourcesFeederArea({
         )}
       </button>
     </FeederPicker>
+  )
+}
+
+/**
+ * A Batch 2 … N section's departments. An earlier batch's departments are
+ * shown locked (no remove); departments are added with the picker. A picked
+ * section without a department is flagged amber, unless the client commented
+ * on it (the AI then makes their changes, so no department is needed).
+ */
+function BatchDepartments({
+  section,
+  lockedCodes,
+  links,
+  onLinksChange,
+  departments,
+  deptByCode,
+  optional,
+  needed,
+}: {
+  section: CycleReportSection
+  lockedCodes: string[]
+  links: string[]
+  onLinksChange: (sectionCode: string, departmentCodes: string[]) => void
+  departments: FeederDepartment[]
+  deptByCode: Map<string, string>
+  optional: boolean
+  needed: boolean
+}) {
+  const addable = departments.filter((d) => !lockedCodes.includes(d.department_code))
+  const missing = needed && links.length === 0 && lockedCodes.length === 0 && !optional
+  const missingUpdate = needed && links.length === 0 && lockedCodes.length > 0 && !optional
+  const amber = missing || missingUpdate
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs">
+      {lockedCodes.map((code) => (
+        <span
+          key={code}
+          title="Used in an earlier batch, so it can't be removed"
+          className="inline-flex items-center rounded-sm bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+        >
+          {deptByCode.get(code) ?? code}
+        </span>
+      ))}
+      {addable.length > 0 && (
+        <FeederPicker
+          sectionCode={section.section_code}
+          departments={addable}
+          selected={links}
+          onFeedersChange={onLinksChange}
+        >
+          <button
+            type="button"
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all text-left",
+              amber
+                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "border-input bg-background hover:bg-accent",
+            )}
+          >
+            {links.length > 0 ? (
+              <span className="flex flex-wrap items-center gap-1">
+                {links.map((code) => (
+                  <span
+                    key={code}
+                    className="inline-flex items-center rounded-sm bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700"
+                  >
+                    {deptByCode.get(code) ?? code}
+                  </span>
+                ))}
+                <span className="text-muted-foreground">edit</span>
+              </span>
+            ) : (
+              <>
+                {amber && <AlertCircle className="h-3.5 w-3.5" />}
+                <span className="font-medium">
+                  {lockedCodes.length > 0 ? "Add a department" : "Needs a source"}
+                  {optional ? " (optional)" : ""}
+                </span>
+              </>
+            )}
+          </button>
+        </FeederPicker>
+      )}
+    </div>
   )
 }
 

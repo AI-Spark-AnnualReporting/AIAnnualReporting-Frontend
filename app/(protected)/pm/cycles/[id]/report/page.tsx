@@ -549,7 +549,10 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
             <ClientReviewCardSkeleton />
           </aside>
         )}
-        {approval?.report_id && (
+        {/* Spark shares with the client from the cycle's own report, so the
+            rail also shows without the shared company-year row (that row can
+            belong to another cycle of the same year, bug 2026-12-10). */}
+        {approval && !reportMissing && (approval.report_id || isSpark) && (
           <aside
             className="shrink-0 overflow-y-auto border-l px-4 py-5 print:hidden"
             style={{
@@ -563,7 +566,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
             }}
           >
             <ReportStatusCard status={approval.status} approvedAt={approval.approved_at} />
-            {!isSpark && (
+            {!isSpark && approval.report_id && (
               <ReportHubPanel
                 reportId={approval.report_id}
                 showStatus={false}

@@ -343,6 +343,35 @@ function applyResolve(
   }
 }
 
+// Batch 1: what each "Drafted for you" section starts from (last year's text,
+// the company description, an upload, or missing).
+export function useBatchOneBaseTexts(cycleId: string, enabled = true) {
+  return useQuery({
+    queryKey: QUERY_KEYS.PM_BATCH_ONE_BASE_TEXTS(cycleId),
+    queryFn: () => pmApi.batchOneBaseTexts(cycleId),
+    enabled: !!cycleId && enabled,
+    staleTime: 0,
+  })
+}
+
+// Batch 1: upload or remove last year's text for one section. Both refresh the
+// status list; errors are shown by the caller next to the card.
+export function useBaseTextUpload(cycleId: string) {
+  const queryClient = useQueryClient()
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.PM_BATCH_ONE_BASE_TEXTS(cycleId) })
+  const upload = useMutation({
+    mutationFn: ({ sectionCode, file }: { sectionCode: string; file: File }) =>
+      pmApi.uploadBaseText(cycleId, sectionCode, file),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: ({ sectionCode }: { sectionCode: string }) => pmApi.removeBaseText(cycleId, sectionCode),
+    onSuccess: refresh,
+  })
+  return { upload, remove }
+}
+
 // Resolved report sections for a cycle (PM-access).
 export function usePMCycleSections(cycleId: string) {
   return useQuery({
