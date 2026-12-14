@@ -182,6 +182,14 @@ export const VARIANT_TEXT: Record<SceneType, Record<string, { name: string; desc
   },
   table: {
     table: { name: "Full table", description: "Every row, with the header and first column held in place." },
+    chart: {
+      name: "Chart",
+      description: "Bars, a line or a donut that animate in, with the full table one click away.",
+    },
+    timeline: {
+      name: "Timeline",
+      description: "Each row a dated moment on a line that draws itself as you scroll.",
+    },
   },
   people: {
     cards: { name: "Cards", description: "A grid of people that expand to their bio." },

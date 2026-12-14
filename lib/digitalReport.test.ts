@@ -213,6 +213,11 @@ assert.equal(buildButtonLabel(true, true), "Building…")
 assert.equal(variantName("figures", "spotlight"), "Spotlight")
 assert.ok(variantDescription("statement", "poster").length > 10)
 assert.equal(variantName("figures", "hologram"), "hologram")
+// Slice 4: the two new table looks have names and descriptions.
+assert.equal(variantName("table", "chart"), "Chart")
+assert.equal(variantName("table", "timeline"), "Timeline")
+assert.ok(variantDescription("table", "chart").includes("full table"))
+assert.ok(variantDescription("table", "timeline").length > 10)
 assert.equal(variantDescription("figures", "hologram"), "")
 
 // Who arranged the website.
