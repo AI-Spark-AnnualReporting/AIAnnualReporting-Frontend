@@ -39,8 +39,10 @@ console.log("primaryIndexOf: all checks passed")
 
 // ── 3 areas x 3 concept messages ──
 import {
-  areasMissingPrimaryMessage,
   blankAreaMessages,
+  demotePrimaryOutsideArea,
+  primaryAreaIndexOf,
+  primaryMessageProblem,
   hasBlankUsedMessage,
   isGrouped,
   messagesOfArea,
@@ -59,7 +61,13 @@ assert.deepEqual(messagesOfArea(nine, 1).map((x) => x.position), [3, 4, 5], "are
 const picked = setMessageRole(setMessageRole(nine, 3, "primary"), 4, "primary")
 assert.equal(picked[3].role, "secondary", "a new primary demotes the old one in the same area")
 assert.equal(picked[4].role, "primary")
-assert.equal(setMessageRole(picked, 0, "primary")[4].role, "primary", "other areas untouched")
+// One primary in the whole report: a primary in another area is demoted too.
+const moved = setMessageRole(picked, 0, "primary")
+assert.equal(moved[4].role, "secondary", "the other area's primary becomes 'use this'")
+assert.equal(moved[0].role, "primary")
+assert.equal(moved.filter((m) => m.role === "primary").length, 1, "never two primaries")
+// Un-ticking "use this" leaves it unused.
+assert.equal(setMessageRole(moved, 4, "none")[4].role, "none")
 
 const removed = removeAreaMessages(nine, 0)
 assert.equal(removed.length, 6)
@@ -74,6 +82,36 @@ const areas = [
   { slogan: "Used", role: "secondary" },
   { slogan: "Dropped", role: "none" },
 ]
-assert.deepEqual(areasMissingPrimaryMessage(areas, setMessageRole(nine, 0, "primary")), ["Used"])
+assert.equal(primaryAreaIndexOf(areas), 0)
+const noPrimaryArea = [{ slogan: "x", role: "secondary" }]
+assert.equal(primaryAreaIndexOf(noPrimaryArea), -1, "no primary area")
+
+// Enough to send: the primary area + one primary message inside it. Area 2 is
+// used with nothing ticked — that's fine.
+assert.equal(primaryMessageProblem(areas, setMessageRole(nine, 1, "primary")), null)
+// No primary area yet.
+assert.equal(
+  primaryMessageProblem([{ slogan: "A", role: "secondary" }], nine),
+  "Mark one area of focus as Primary first.",
+)
+// No primary message: names the primary area.
+assert.match(primaryMessageProblem(areas, nine) ?? "", /Lead/)
+// Primary message in a secondary area: not enough.
+assert.match(primaryMessageProblem(areas, setMessageRole(nine, 3, "primary")) ?? "", /Lead/)
+// Two primaries (an old 3x3 pick saved before the rule changed).
+const twoPrimaries = nine.map((m, k) => (k === 0 || k === 3 ? { ...m, role: "primary" as const } : m))
+assert.match(primaryMessageProblem(areas, twoPrimaries) ?? "", /Only one/)
+// Blank primary-area name falls back to its number.
+assert.match(primaryMessageProblem([{ slogan: "  ", role: "primary" }], nine) ?? "", /Area 1/)
+
+// Switching the primary area: the old primary message becomes "use this".
+const leadInArea0 = setMessageRole(nine, 1, "primary")
+const afterSwitch = demotePrimaryOutsideArea(leadInArea0, 2)
+assert.equal(afterSwitch[1].role, "secondary")
+assert.equal(afterSwitch.filter((m) => m.role === "primary").length, 0)
+// Nothing to change: the same list back, so callers can skip a save.
+assert.equal(demotePrimaryOutsideArea(leadInArea0, 0), leadInArea0)
+// No primary area at all (-1): every primary message is demoted.
+assert.equal(demotePrimaryOutsideArea(twoPrimaries, -1).filter((m) => m.role === "primary").length, 0)
 
 console.log("conceptMessages: grouped checks passed")

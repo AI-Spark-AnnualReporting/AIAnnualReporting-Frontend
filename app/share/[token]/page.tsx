@@ -61,11 +61,13 @@ import {
 import type { AreaOfFocus } from "@/lib/areasOfFocus"
 import type { ConceptMessage, SurveyQuestion } from "@/lib/api/pm"
 import {
-  areasMissingPrimaryMessage,
   blankAreaMessages,
+  demotePrimaryOutsideArea,
   hasBlankUsedMessage,
   isGrouped,
   messagesOfArea,
+  primaryAreaIndexOf,
+  primaryMessageProblem,
   removeAreaMessages,
   setMessageRole,
 } from "@/lib/conceptMessages"
@@ -178,7 +180,7 @@ function bannerSubtitle(
     return "This is the direction for the whole report. Edit anything that isn't right — everything else is written from it."
   }
   if (grouped) {
-    return "Each area has three concept messages beneath it. Pick one area to lead the report and mark the others as used or not. In every area you use, pick one message to lead, and mark the others as used or not. Edit anything that isn't right."
+    return "Each area has three concept messages beneath it. Pick one area of focus as Primary, then pick its Primary concept message — that's all you need to send. Using the other areas and messages is optional. Edit anything that isn't right."
   }
   return `Each area has its concept message beneath it. Mark ${MIN_SELECTED_AREAS}–${MAX_SELECTED_AREAS} of them as used, pick exactly one to lead, and edit anything that isn't right.`
 }
@@ -559,8 +561,9 @@ export default function ClientSharePage({
     : areas.some(
         (_, i) => !concepts[i]?.title?.trim() || !concepts[i]?.description?.trim(),
       )
-  // New cycles: every area they keep needs its leading message picked.
-  const areasMissingLead = grouped ? areasMissingPrimaryMessage(areas, concepts) : []
+  // New cycles: one Primary message, inside the Primary area. Everything else
+  // is optional. null = fine.
+  const messageProblem = grouped ? primaryMessageProblem(areas, concepts) : null
 
   // A department link can go with only some answers, or none at all when
   // supporting documents are attached. The kickoff questionnaire needs all.
@@ -576,7 +579,7 @@ export default function ClientSharePage({
       ? isComplete(questions, answers)
       : view?.stage === "brief"
         ? brief.trim().length > 0
-        : areasValid && !blankAreas && !blankMessages && areasMissingLead.length === 0
+        : areasValid && !blankAreas && !blankMessages && messageProblem === null
   )
 
   /** Their own area, with an empty concept message to write underneath it. */
@@ -1106,6 +1109,7 @@ export default function ClientSharePage({
                       setConcepts((prev) => setMessageRole(prev, position, role))
                     }
                     roleGroup="client-areas"
+                    isPrimaryArea={area.role === "primary"}
                     readOnly={!editable}
                     onAreaChange={(next) =>
                       setAreas((prev) => prev.map((a, k) => (k === i ? { ...a, ...next } : a)))
@@ -1128,17 +1132,22 @@ export default function ClientSharePage({
                     // used, the message says which concept leads. They must not
                     // be allowed to disagree.
                     onRoleChange={(role) => {
-                      setAreas((prev) =>
-                        prev.map((a, k) =>
-                          k === i
-                            ? { ...a, role }
-                            : role === "primary" && a.role === "primary"
-                              ? { ...a, role: "secondary" }
-                              : a,
-                        ),
+                      const nextAreas = areas.map((a, k) =>
+                        k === i
+                          ? { ...a, role }
+                          : role === "primary" && a.role === "primary"
+                            ? { ...a, role: "secondary" as const }
+                            : a,
                       )
+                      setAreas(nextAreas)
+                      // New cycles: the one Primary message must sit in the
+                      // Primary area. When the Primary area moves (or is
+                      // un-picked), the old Primary message becomes "Use this".
+                      if (grouped) {
+                        const leadArea = primaryAreaIndexOf(nextAreas)
+                        setConcepts((prev) => demotePrimaryOutsideArea(prev, leadArea))
+                      }
                       // Old cycles only: the message's role follows its area.
-                      // New cycles pick message roles inside each area instead.
                       if (!grouped) {
                         setConcepts((prev) =>
                           prev.map((m, k) => ({
@@ -1190,16 +1199,17 @@ export default function ClientSharePage({
                     : "Give every area a concept message (a title and its text) before sending."}
                 </p>
               )}
-              {editable && areasMissingLead.length > 0 && (
-                <p className="mt-2 text-sm font-medium text-amber-700">
-                  Pick a primary concept message for: {areasMissingLead.join(", ")}.
-                </p>
-              )}
               {editable && !areasValid && (
                 <p className="mt-2 text-sm font-medium text-amber-700">
-                  Mark {MIN_SELECTED_AREAS}–{Math.min(MAX_SELECTED_AREAS, areas.length)} areas as used, with one
-                  set to lead, before sending.
+                  {grouped
+                    ? "Mark one area of focus as Primary before sending. The others are optional."
+                    : `Mark ${MIN_SELECTED_AREAS}–${Math.min(MAX_SELECTED_AREAS, areas.length)} areas as used, with one set to lead, before sending.`}
                 </p>
+              )}
+              {/* Shown once an area is Primary; before that, the line above
+                  already says what to do first. */}
+              {editable && areasValid && messageProblem && (
+                <p className="mt-2 text-sm font-medium text-amber-700">{messageProblem}</p>
               )}
             </section>
           </div>

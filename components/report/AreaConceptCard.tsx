@@ -11,7 +11,7 @@ import type { AreaOfFocus, AreaRole } from "@/lib/areasOfFocus"
 import type { ConceptMessage } from "@/lib/api/pm"
 import { cn } from "@/lib/utils"
 import {
-  Check, MessageSquareQuote, Pencil, Sparkles, Target, Trash2,
+  Check, MessageSquareQuote, Pencil, Sparkles, Star, Target, Trash2,
 } from "lucide-react"
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -47,6 +47,7 @@ export function AreaConceptCard({
   groupedMessages,
   onGroupedMessageChange,
   onGroupedRoleChange,
+  isPrimaryArea = false,
 }: {
   index: number
   area: AreaOfFocus
@@ -72,8 +73,11 @@ export function AreaConceptCard({
   groupedMessages?: { message: ConceptMessage; position: number }[]
   /** Edit one of the grouped messages, by its position in the full list. */
   onGroupedMessageChange?: (position: number, next: Partial<ConceptMessage>) => void
-  /** Set one grouped message's role within this area. */
+  /** Set one grouped message's role. */
   onGroupedRoleChange?: (position: number, role: AreaRole) => void
+  /** This area is the Primary area of focus. The one Primary concept message
+   *  of the report can only be picked here (rule since 2026-12-09). */
+  isPrimaryArea?: boolean
   /** One instruction, both halves of the card: the area's slogan AND its
    *  concept message. They say the same thing in two lengths, so refining one
    *  alone left the other describing something else.
@@ -85,6 +89,10 @@ export function AreaConceptCard({
   const canRefine = !!onRefine && !readOnly
   const role = area.role ?? "none"
   const used = role !== "none"
+  // The Primary button is offered only in the Primary area, and only until one
+  // message there is Primary — then it is hidden and the others say "Use this".
+  const primaryPicked = (groupedMessages ?? []).some(({ message: m }) => m.role === "primary")
+  const offerPrimary = isPrimaryArea && !primaryPicked
 
   return (
     <div
@@ -175,12 +183,16 @@ export function AreaConceptCard({
         {groupedMessages ? (
           <>
             <p className="text-xs text-muted-foreground">
-              {readOnly &&
-              groupedMessages.every(({ message: m }) => (m.role ?? "none") !== "none")
-                ? "The concept messages used for this area."
+              {readOnly && groupedMessages.length === 0
+                ? "None of this area's concept messages are used."
+                : readOnly &&
+                    groupedMessages.every(({ message: m }) => (m.role ?? "none") !== "none")
+                  ? "The concept messages used for this area."
                 : readOnly || lockRole
                   ? "Three concept messages for this area."
-                  : "Three concept messages for this area — pick one Primary, and mark the others Secondary or leave them out."}
+                  : isPrimaryArea
+                    ? "Pick one Primary concept message for the report, and tick any others you want to use."
+                    : "Tick the concept messages you want to use (optional). The Primary message is picked in your Primary area of focus."}
             </p>
             {groupedMessages.map(({ message: m, position }, k) => (
               <ConceptMessageBox
@@ -192,13 +204,13 @@ export function AreaConceptCard({
                 areaNumber={index + 1}
                 onChange={(next) => onGroupedMessageChange?.(position, next)}
                 role={m.role ?? "none"}
-                roleGroup={`${roleGroup}-area-${index}`}
                 lockRole={lockRole}
                 onRoleChange={
                   onGroupedRoleChange
                     ? (r) => onGroupedRoleChange(position, r)
                     : undefined
                 }
+                offerPrimary={offerPrimary}
                 dimmed={!used}
               />
             ))}
@@ -259,7 +271,8 @@ export function AreaConceptCard({
 
 
 /* ── One concept message: title, copy, edit toggle, and (on new 3-per-area
-   cycles) its own Primary / Secondary / not-used pick within its area. ── */
+   cycles) its own pick: Primary (only in the Primary area, until one is
+   picked), or "Use this", or left unticked (not used). ── */
 function ConceptMessageBox({
   label,
   message,
@@ -268,9 +281,9 @@ function ConceptMessageBox({
   areaNumber,
   onChange,
   role,
-  roleGroup,
   lockRole = false,
   onRoleChange,
+  offerPrimary = false,
   dimmed = false,
 }: {
   label: string
@@ -282,9 +295,10 @@ function ConceptMessageBox({
   /** Only on grouped messages. Absent = no role row (old one-per-area cycles,
    *  where the area's own role decides). */
   role?: AreaRole
-  roleGroup?: string
   lockRole?: boolean
   onRoleChange?: (role: AreaRole) => void
+  /** Show the Primary button on this message. */
+  offerPrimary?: boolean
   /** The area itself is not used, so none of its messages will be either. */
   dimmed?: boolean
 }) {
@@ -399,9 +413,9 @@ function ConceptMessageBox({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5">
               <p className="text-xs text-muted-foreground">
                 {role === "primary"
-                  ? "This area's leading message."
+                  ? "Leads the report."
                   : role === "secondary"
-                    ? "Also used."
+                    ? "Used in the report."
                     : "Not used."}
               </p>
               {readOnly || lockRole || !onRoleChange ? (
@@ -415,15 +429,83 @@ function ConceptMessageBox({
                         : "bg-muted text-muted-foreground",
                   )}
                 >
-                  {role === "primary" ? "Primary" : role === "secondary" ? "Secondary" : "Not used"}
+                  {role === "primary" ? "Primary" : role === "secondary" ? "Used" : "Not used"}
                 </span>
               ) : (
-                <RoleToggle role={role ?? "none"} group={roleGroup ?? "messages"} onChange={onRoleChange} />
+                <MessagePick
+                  role={role ?? "none"}
+                  offerPrimary={offerPrimary}
+                  label={label}
+                  onChange={onRoleChange}
+                />
               )}
             </div>
           )}
         </>
       )}
+    </div>
+  )
+}
+
+/* ── The pick on one concept message ──
+   The manager's layout (2026-12-09): a "Primary" button only where a Primary
+   may still be picked; once one is, it shows a badge with "Change" (so a wrong
+   pick can be undone) and every other message just has "Use this". */
+function MessagePick({
+  role,
+  offerPrimary,
+  label,
+  onChange,
+}: {
+  role: AreaRole
+  offerPrimary: boolean
+  /** e.g. "Concept message 2" — makes the controls readable to screen readers. */
+  label: string
+  onChange: (role: AreaRole) => void
+}) {
+  if (role === "primary") {
+    return (
+      <div className="flex items-center gap-3">
+        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+          <Star className="h-3 w-3 fill-indigo-600 text-indigo-600" />
+          Primary
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange("secondary")}
+          aria-label={`Change the Primary concept message (${label})`}
+          className="text-xs font-medium text-indigo-600 underline-offset-2 hover:underline"
+        >
+          Change
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      {offerPrimary && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onChange("primary")}
+          aria-label={`Make ${label} the Primary concept message`}
+          className="h-7 gap-1 border-indigo-300 px-2.5 text-xs text-indigo-700 hover:bg-indigo-50"
+        >
+          <Star className="h-3 w-3" />
+          Primary
+        </Button>
+      )}
+      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground">
+        <input
+          type="checkbox"
+          checked={role === "secondary"}
+          onChange={(e) => onChange(e.target.checked ? "secondary" : "none")}
+          aria-label={`Use ${label}`}
+          className="h-3.5 w-3.5 cursor-pointer accent-indigo-600"
+        />
+        Use this
+      </label>
     </div>
   )
 }
