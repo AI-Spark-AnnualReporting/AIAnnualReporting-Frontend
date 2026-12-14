@@ -1,37 +1,44 @@
 /**
- * The Digital report screen's data: the saved copy, the PM's draft layout,
- * the preview, and Save / Download.
+ * The digital report design studio's data: the saved copy, the PM's draft
+ * (layout, design and brief), the preview, and Save / Download.
  *
- * The draft lives here (in the browser) until Save; every build, "Arrange
- * with AI" and block edit sends it and gets the new draft back with the new
- * preview. The saved copy's info sits in the react-query cache, so Save, the
- * first build (which the server saves straight away) and a reload all agree.
- * A failed call leaves the last good preview on screen (with the error above
- * it) rather than blanking the page.
+ * The draft lives here (in the browser) until Save; every build, "Suggest a
+ * design", block edit and typed request sends it and gets the new draft back
+ * with the new preview. The saved copy's info sits in the react-query cache,
+ * so Save, the first build (which the server saves straight away) and a
+ * reload all agree. A failed call leaves the last good preview on screen
+ * (with the error beside it) rather than blanking the page.
  *
- * Plan: Centriton/.claude/plans/digital-report-save-download-redesign.md.
+ * Several builds can be on their way at once (the PM taps three options in a
+ * row). Only the answer to the LATEST request is kept: an older answer that
+ * arrives late would otherwise put back an older design.
+ *
+ * Plans: Centriton/.claude/plans/digital-report-save-download-redesign.md,
+ * digital-report-design-studio.md.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import {
-  arrangeDigitalReport, buildDigitalReportPreview, downloadDigitalReport, editDigitalReportLayout,
-  getDigitalReportState, saveDigitalReport,
-  type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview, type DigitalReportState,
-  type LayoutEdit,
+  arrangeDigitalReport, askDesignAssistant, buildDigitalReportPreview, downloadDigitalReport,
+  editDigitalReportLayout, getDigitalReportState, saveDigitalReport,
+  type DesignBrief, type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview,
+  type DigitalReportState, type LayoutEdit, type SiteDesign,
 } from "@/lib/api/digitalReport"
 import { saveFile } from "@/lib/api/reportReview"
 import type { WebSitemapResponse } from "@/lib/api/webSitemap"
 import { QUERY_KEYS } from "@/lib/constants"
-import { EmptyPreviewError, previewFromResponse } from "@/lib/digitalReport"
+import {
+  EmptyPreviewError, cleanBrief, cleanCatalogue, cleanDesign, cleanLayout, cleanSaved, previewFromResponse,
+} from "@/lib/digitalReport"
 
 /** A built preview, and the pages (sitemap) it was built from. */
 export interface BuiltPreview {
   preview: DigitalReportPreview
   /** The pages draft at build time, as JSON, to tell when the pages changed since. */
   sitemapSnapshot: string
-  /** Built in edit mode (every block can be picked). */
-  edit: boolean
+  /** Which request this answered (newer requests have bigger numbers). */
+  sequence: number
 }
 
 /** The react-query key of one cycle's saved copy. */
@@ -46,105 +53,154 @@ function readPreview(raw: unknown): DigitalReportPreview {
   return preview
 }
 
+/** The saved state as the studio uses it (every part checked). */
+function readState(raw: unknown): DigitalReportState {
+  const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
+  return {
+    saved: cleanSaved(body.saved),
+    layout: cleanLayout(body.layout),
+    design: cleanDesign(body.design),
+    brief: cleanBrief(body.brief),
+    catalogue: cleanCatalogue(body.catalogue),
+  }
+}
+
 /** What a build is asked for. */
 export interface BuildRequest {
   draft: DigitalReportDraft
-  sitemapSnapshot: string
-  edit: boolean
   focusScene?: string | null
 }
 
-/** What an Arrange with AI is asked for. */
-export interface ArrangeRequest {
+/** What a typed request is asked for. */
+export interface AssistantRequest {
   draft: DigitalReportDraft
-  sitemapSnapshot: string
-  edit: boolean
+  message: string
+  target: string | null
 }
 
 /** What a layout edit is asked for. */
 export interface EditRequest {
   draft: DigitalReportDraft
-  sitemapSnapshot: string
   edit: LayoutEdit
 }
 
+/** A request with its place in line. */
+type Numbered<T> = T & { sequence: number }
+
 /**
- * Everything the Digital report screen does with the server.
+ * Everything the design studio does with the server.
  *
  * @param cycleId the reporting cycle
- * @returns the saved copy (query), the draft layout and its setter, the last
- *          good preview, and the build / arrange / edit / save / download calls
+ * @returns the saved copy (query), the draft and its setters, the last good
+ *          preview, and the build / suggest / edit / assistant / save /
+ *          download calls
  */
 export function useDigitalReport(cycleId: string) {
   const queryClient = useQueryClient()
   const stateKey = digitalReportStateKey(cycleId)
   const stateQuery = useQuery<DigitalReportState>({
     queryKey: stateKey,
-    queryFn: () => getDigitalReportState(cycleId),
+    queryFn: async () => readState(await getDigitalReportState(cycleId)),
     enabled: Boolean(cycleId),
     staleTime: 30_000,
   })
 
-  // The draft starts as the saved layout, once it has loaded. Set during
+  // The draft starts as the saved copy, once it has loaded. Set during
   // render rather than in an effect, so there is never a frame with no draft
   // (React's "adjusting state when a prop changes" pattern).
   const [draftLayout, setDraftLayout] = useState<DigitalReportLayout | null>(null)
+  const [draftDesign, setDraftDesign] = useState<SiteDesign | null>(null)
+  const [draftBrief, setDraftBrief] = useState<DesignBrief>({})
   const [draftReady, setDraftReady] = useState(false)
   if (!draftReady && stateQuery.data) {
     setDraftReady(true)
     setDraftLayout(stateQuery.data.layout)
+    setDraftDesign(stateQuery.data.design ?? stateQuery.data.catalogue?.defaults ?? null)
+    setDraftBrief(stateQuery.data.brief ?? {})
   }
 
   const [built, setBuilt] = useState<BuiltPreview | null>(null)
+  // The number of the latest request; answers to older ones are dropped.
+  const latest = useRef(0)
 
-  /** Keep a new preview and its layout as the draft; learn about a save the server made. */
-  function keep(preview: DigitalReportPreview, sitemapSnapshot: string, edit: boolean) {
-    setBuilt({ preview, sitemapSnapshot, edit })
+  /** The next request's number. */
+  function nextSequence(): number {
+    latest.current += 1
+    return latest.current
+  }
+
+  /**
+   * Keep a new preview and its draft (layout and design), unless a newer
+   * request was sent meanwhile; learn about a save the server made.
+   *
+   * @returns true when the preview was kept
+   */
+  function keep(preview: DigitalReportPreview, sitemapSnapshot: string, sequence: number): boolean {
+    if (sequence !== latest.current) return false
+    setBuilt({ preview, sitemapSnapshot, sequence })
     setDraftLayout(preview.layout)
+    if (preview.design) setDraftDesign(preview.design)
     const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
     if (preview.saved && !cached?.saved) {
       // The cycle's first build: the server saved it straight away.
-      queryClient.setQueryData<DigitalReportState>(stateKey, { saved: preview.saved, layout: preview.layout })
+      queryClient.setQueryData<DigitalReportState>(stateKey, {
+        ...(cached ?? { saved: null, layout: null }),
+        saved: preview.saved,
+        layout: preview.layout,
+        design: preview.design,
+      })
     } else if (preview.saved && cached?.saved && cached.saved.fingerprint !== preview.saved.fingerprint) {
       // Saved meanwhile, in another tab: read the saved copy again.
       void queryClient.invalidateQueries({ queryKey: stateKey })
     }
+    return true
+  }
+
+  /** The pages draft of a request, as JSON. */
+  function snapshotOf(draft: DigitalReportDraft): string {
+    return JSON.stringify(draft.sitemap ?? null)
   }
 
   const build = useMutation({
-    mutationFn: async (request: BuildRequest) => {
-      const raw = await buildDigitalReportPreview(cycleId, request.draft, {
-        edit: request.edit,
-        focusScene: request.focusScene,
-      })
+    mutationFn: async (request: Numbered<BuildRequest>) => {
+      const raw = await buildDigitalReportPreview(cycleId, request.draft, { edit: true, focusScene: request.focusScene })
       return { preview: readPreview(raw), request }
     },
-    onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, request.edit),
+    onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
   })
 
-  const arrange = useMutation({
-    mutationFn: async (request: ArrangeRequest) => {
-      const raw = await arrangeDigitalReport(cycleId, request.draft, request.edit)
+  const suggest = useMutation({
+    mutationFn: async (request: Numbered<{ draft: DigitalReportDraft }>) => {
+      const raw = await arrangeDigitalReport(cycleId, request.draft, true)
       return { preview: readPreview(raw), request }
     },
-    onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, request.edit),
+    onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
   })
 
   const editLayout = useMutation({
-    mutationFn: async (request: EditRequest) => {
+    mutationFn: async (request: Numbered<EditRequest>) => {
       const raw = await editDigitalReportLayout(cycleId, request.draft, request.edit)
       return { preview: readPreview(raw), request }
     },
-    // An edit always answers in edit mode.
-    onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, true),
+    onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
+  })
+
+  const assistant = useMutation({
+    mutationFn: async (request: Numbered<AssistantRequest>) => {
+      const raw = await askDesignAssistant(cycleId, request.draft, request.message, request.target)
+      return { preview: readPreview(raw), request }
+    },
+    onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
   })
 
   const save = useMutation({
-    mutationFn: (draft: DigitalReportDraft) => saveDigitalReport(cycleId, draft),
+    mutationFn: async (draft: DigitalReportDraft) => readState(await saveDigitalReport(cycleId, draft)),
     onSuccess: (state, draft) => {
-      queryClient.setQueryData<DigitalReportState>(stateKey, state)
-      // The server's tidy copy of the layout becomes the draft, so the two match exactly.
+      const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
+      queryClient.setQueryData<DigitalReportState>(stateKey, { ...state, catalogue: cached?.catalogue ?? null })
+      // The server's tidy copy becomes the draft, so the two match exactly.
       setDraftLayout(state.layout)
+      if (state.design) setDraftDesign(state.design)
       // The pages were saved too: the Pages tab's "saved" is now the draft.
       if (draft.sitemap) {
         queryClient.setQueryData<WebSitemapResponse>(QUERY_KEYS.PM_CYCLE_WEB_SITEMAP(cycleId), (old) =>
@@ -159,5 +215,9 @@ export function useDigitalReport(cycleId: string) {
     onSuccess: ({ blob, fileName }) => saveFile(blob, fileName),
   })
 
-  return { stateQuery, draftLayout, setDraftLayout, draftReady, built, build, arrange, editLayout, save, download }
+  return {
+    stateQuery, draftReady,
+    draftLayout, setDraftLayout, draftDesign, setDraftDesign, draftBrief, setDraftBrief,
+    built, nextSequence, build, suggest, editLayout, assistant, save, download,
+  }
 }

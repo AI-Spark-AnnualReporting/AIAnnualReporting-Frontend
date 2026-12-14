@@ -13,6 +13,7 @@ import {
   MAX_DETAIL_CHARS, TOO_LONG_TEXT,
   buildButtonLabel, cleanLayout, cleanSaved, countsSummary, downloadBlockedReason, downloadFileName, previewErrorText,
   previewFromResponse, actionErrorText, layoutStatusText, readFrameMessage, sameLayout, saveStateOf,
+  cleanBrief, cleanCatalogue, cleanDesign,
   saveStatusText, savedWhenText, variantDescription, variantName,
 } from "./digitalReport.ts"
 import type { DigitalReportLayout } from "./api/digitalReport.ts"
@@ -26,7 +27,7 @@ const COUNTS = { pages: 9, scenes: 40, figures: 42, tables: 6, sections: 11, tex
   const preview = previewFromResponse({ html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS })
   assert.deepEqual(preview, {
     html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS, scenes: {}, layout: null,
-    fingerprint: "", saved: null,
+    fingerprint: "", saved: null, design: null, repairs: [],
   })
 }
 
@@ -196,12 +197,25 @@ assert.equal(layoutStatusText({ made_by: "pm", made_at: null }), "Your arrangeme
 assert.equal(layoutStatusText({ made_by: "ai", made_at: "not a date" }), "Arranged by AI")
 
 // Only our own message shape is read from the frame.
-assert.deepEqual(readFrameMessage({ source: "digital-report", type: "scene", id: "b3Bz.1" }), { type: "scene", id: "b3Bz.1" })
+// The studio's messages (2026-12-14).
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "ready" }), { type: "ready" })
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "pick-cancel" }), { type: "pick-cancel" })
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "pick", target: "scene:b3Bz.1", label: "Figures" }),
+  { type: "pick", target: "scene:b3Bz.1", label: "Figures" })
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "pick", target: "part:opener:page-2", label: 7 }),
+  { type: "pick", target: "part:opener:page-2", label: "" })
 assert.deepEqual(readFrameMessage({ source: "digital-report", type: "focus", id: "b3Bz.0" }), { type: "focus", id: "b3Bz.0" })
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "scroll", page: "page-2", ratio: 1.7 }),
+  { type: "scroll", page: "page-2", ratio: 1 })
 for (const junk of [
-  null, "scene", 42, {}, { type: "scene", id: "x" }, { source: "evil", type: "scene", id: "x" },
-  { source: "digital-report", type: "navigate", id: "x" }, { source: "digital-report", type: "scene", id: "" },
-  { source: "digital-report", type: "scene", id: 7 }, { source: "digital-report", type: "scene", id: "x".repeat(201) },
+  null, "scene", 42, {}, { type: "ready" }, { source: "evil", type: "ready" },
+  { source: "digital-report", type: "navigate", id: "x" }, { source: "digital-report", type: "focus", id: "" },
+  { source: "digital-report", type: "focus", id: 7 }, { source: "digital-report", type: "focus", id: "x".repeat(201) },
+  { source: "digital-report", type: "pick", target: "javascript:alert(1)" },
+  { source: "digital-report", type: "pick", target: "scene:<img src=x>" },
+  { source: "digital-report", type: "scroll", page: "p", ratio: "half" },
+  // The old edit-mode message is no longer read.
+  { source: "digital-report", type: "scene", id: "b3Bz.1" },
 ]) {
   assert.equal(readFrameMessage(junk), null, `expected null for ${JSON.stringify(junk)}`)
 }
@@ -289,5 +303,37 @@ assert.equal(actionErrorText({ status: 422, details: { detail: "Paragraphs stay 
 assert.equal(actionErrorText({ status: 500, details: { detail: "Traceback (most recent call last)" } }, "Couldn't save."),
   "Couldn't save.")
 assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
+
+// ── The design (design studio) ─────────────────────────────────────────────
+
+{
+  const design = { fonts: "classic", headings: "strong", colour: "dark", shape: "soft", spacing: "balanced",
+    accent: "none", cover: "split", opener: "number", navigation: "floating", motion: "lively", figures: "cards",
+    tables: "lined" }
+  const preview = previewFromResponse({ html: "<p>x</p>", design, repairs: [
+    { part: "cover", chosen: "split", shown: "statement", reason: "No headline figures yet." },
+    { part: "sparkle", chosen: "x", shown: "y", reason: "junk" },
+  ], assistant: { reply: "Done.", changes: [{ kind: "design", part: "colour", option: "dark" },
+    { kind: "block", block: "a.1", action: "look", look: "band" }, { kind: "design", part: "nope", option: "x" }],
+    suggestions: ["fonts", "nope", "motion"], cannot: "" } })
+  assert.deepEqual(preview?.design, design)
+  assert.deepEqual(preview?.repairs, [{ part: "cover", chosen: "split", shown: "statement", reason: "No headline figures yet." }])
+  assert.deepEqual(preview?.assistant?.changes, [{ kind: "design", part: "colour", option: "dark" },
+    { kind: "block", block: "a.1", action: "look", look: "band" }])
+  assert.deepEqual(preview?.assistant?.suggestions, ["fonts", "motion"])
+  // A design missing a part, or with odd values, is not trusted at all.
+  assert.equal(cleanDesign({ ...design, tables: undefined }), null)
+  assert.equal(cleanDesign({ ...design, colour: "<b>dark</b>" }), null)
+  assert.equal(cleanDesign("dark"), null)
+  assert.deepEqual(cleanBrief({ feel: "calm", readers: 3, colour: "dark", x: "y" }), { feel: "calm", colour: "dark" })
+  const catalogue = cleanCatalogue({ defaults: design, parts: [
+    { key: "fonts", name: "Fonts", about: "Typefaces.", options: [{ key: "brand", name: "Brand", line: "Yours" }] },
+    { key: "nope", name: "Nope", options: [{ key: "a", name: "A" }] },
+    { key: "shape", name: "Shape", options: [{ key: "soft", name: "" }] },
+  ], brief_questions: [{ key: "feel", question: "How?", answers: [{ key: "calm", name: "Calm", line: "" }] }] })
+  assert.deepEqual(catalogue?.parts.map((part) => part.key), ["fonts"])
+  assert.equal(catalogue?.brief_questions.length, 1)
+  assert.equal(cleanCatalogue({ parts: [], brief_questions: [] }), null)
+}
 
 console.log("digitalReport: all checks passed")

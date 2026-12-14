@@ -9,7 +9,13 @@
  * while nothing has changed since Save. A cycle's very first build is saved
  * straight away.
  *
- * Plan: Centriton/.claude/plans/digital-report-save-download-redesign.md.
+ * The design studio (2026-12-14) adds the DESIGN to the draft: twelve parts
+ * (fonts, colour, cover…), each applied to the whole website, plus the PM's
+ * brief (four answers). Tapping an option is a plain rebuild; only "Suggest
+ * a design" and a typed request (the assistant) use AI.
+ *
+ * Plans: Centriton/.claude/plans/digital-report-save-download-redesign.md,
+ * digital-report-design-studio.md.
  */
 import { downloadFileName } from "@/lib/digitalReport"
 
@@ -67,6 +73,73 @@ export interface SavedInfo {
   saved_by: string | null
 }
 
+/** The twelve design parts, each applied to the whole website. */
+export type DesignPartKey =
+  | "fonts" | "headings" | "colour" | "shape" | "spacing" | "accent"
+  | "cover" | "opener" | "navigation" | "motion" | "figures" | "tables"
+
+/** The website's design: one option per part. */
+export type SiteDesign = Record<DesignPartKey, string>
+
+/** One option of a part, as the studio shows it. */
+export interface DesignOption {
+  key: string
+  name: string
+  /** One line saying what it looks like. */
+  line: string
+}
+
+/** One part of the design, with its options (the default first). */
+export interface DesignPart {
+  key: DesignPartKey
+  name: string
+  about: string
+  /** The piece of the page this part draws, when the PM can select it there. */
+  piece?: "cover" | "opener" | "navigation"
+  options: DesignOption[]
+}
+
+/** One of the four questions of the first visit. */
+export interface BriefQuestion {
+  key: "feel" | "readers" | "stand_out" | "colour"
+  question: string
+  answers: DesignOption[]
+}
+
+/** The PM's answers to the four questions (any may be missing). */
+export type DesignBrief = Partial<Record<BriefQuestion["key"], string>>
+
+/** What the studio can offer, read from the server (the one source of truth). */
+export interface DesignCatalogue {
+  parts: DesignPart[]
+  brief_questions: BriefQuestion[]
+  defaults: SiteDesign
+}
+
+/** A choice this website can't draw yet, and what it shows instead. */
+export interface DesignRepair {
+  part: DesignPartKey
+  chosen: string
+  shown: string
+  reason: string
+}
+
+/** One change the assistant made. */
+export type AssistantChange =
+  | { kind: "design"; part: DesignPartKey; option: string }
+  | { kind: "block"; block: string; action: "look"; look: string }
+  | { kind: "block"; block: string; action: "move"; direction: "up" | "down" }
+
+/** The assistant's answer to one typed request. */
+export interface AssistantAnswer {
+  reply: string
+  changes: AssistantChange[]
+  /** Up to four parts worth a look next. */
+  suggestions: DesignPartKey[]
+  /** Why it couldn't do it ("" when it could). */
+  cannot: string
+}
+
 /** A built preview: the whole website as one HTML document, plus what the PM needs around it. */
 export interface DigitalReportPreview {
   html: string
@@ -81,8 +154,14 @@ export interface DigitalReportPreview {
   fingerprint: string
   /** The saved copy, or null before the first save. */
   saved: SavedInfo | null
-  /** Only after Arrange with AI: false when the AI failed and the standard arrangement came back. */
+  /** Only after Suggest a design: false when the AI failed and the standard design came back. */
   arranged_by_ai?: boolean
+  /** The design it was built from (the new draft design). Null when the server sent none. */
+  design: SiteDesign | null
+  /** Choices this website can't draw yet (the preview shows the fallback). */
+  repairs: DesignRepair[]
+  /** Only after a typed request: the assistant's answer. */
+  assistant?: AssistantAnswer
 }
 
 /** The screen's saved state on load. */
@@ -90,6 +169,10 @@ export interface DigitalReportState {
   saved: SavedInfo | null
   /** The saved layout: where the PM's draft starts. */
   layout: DigitalReportLayout | null
+  /** The saved design (every part), the PM's brief, and the parts on offer. */
+  design?: SiteDesign | null
+  brief?: DesignBrief
+  catalogue?: DesignCatalogue | null
 }
 
 /** A layout edit: a block's look, a move, or back to the standard arrangement. */
@@ -98,10 +181,15 @@ export type LayoutEdit =
   | { action: "move"; scene: string; direction: "up" | "down" }
   | { action: "reset"; to: "rules" }
 
-/** The PM's unsaved work, sent with every call. Leaving `sitemap` out means "the saved pages". */
+/**
+ * The PM's unsaved work, sent with every call. Leaving `sitemap` out means
+ * "the saved pages"; leaving `design` or `brief` out means "the saved one".
+ */
 export interface DigitalReportDraft {
   layout: DigitalReportLayout | null
   sitemap?: WebSitemap | null
+  design?: SiteDesign | null
+  brief?: DesignBrief
 }
 
 /**
@@ -112,16 +200,20 @@ export interface DigitalReportDraft {
 export const DIGITAL_REPORT_TIMEOUT_MS = 180000
 /** Arrange with AI adds the AI's answer (up to three minutes) to a build. */
 export const ARRANGE_TIMEOUT_MS = 360000
+/** A typed request: the assistant (up to 45 s) and a build. */
+export const ASSISTANT_TIMEOUT_MS = 240000
 
 /** The digital report routes of one cycle. */
 function baseUrl(cycleId: string): string {
   return `/pm/cycles/${encodeURIComponent(cycleId)}/digital-report`
 }
 
-/** The draft as the server reads it: layout always (null is meaningful), sitemap when there is one. */
+/** The draft as the server reads it: layout always (null is meaningful), the rest when there is one. */
 function draftBody(draft: DigitalReportDraft): Record<string, unknown> {
   const body: Record<string, unknown> = { layout: draft.layout }
   if (draft.sitemap) body.sitemap = draft.sitemap
+  if (draft.design) body.design = draft.design
+  if (draft.brief) body.brief = draft.brief
   return body
 }
 
@@ -161,7 +253,7 @@ export async function buildDigitalReportPreview(
   return data
 }
 
-/** "Arrange with AI": the AI picks every block's look; returns the preview of it as the new draft (raw). */
+/** "Suggest a design": the AI picks the design parts and every block's look (guided by the draft's brief); returns the preview of it as the new draft (raw). */
 export async function arrangeDigitalReport(cycleId: string, draft: DigitalReportDraft, edit: boolean): Promise<unknown> {
   const { data } = await apiClient.post(`${baseUrl(cycleId)}/arrange`, { edit, ...draftBody(draft) }, {
     timeout: ARRANGE_TIMEOUT_MS,
@@ -178,6 +270,22 @@ export async function editDigitalReportLayout(
   const { data } = await apiClient.put(`${baseUrl(cycleId)}/layout`, { ...edit, ...draftBody(draft) }, {
     timeout: DIGITAL_REPORT_TIMEOUT_MS,
   })
+  return data
+}
+
+/**
+ * One typed request (up to 200 characters) to the design assistant, about
+ * the draft and the selected piece (`target`: "scene:<id>", "part:cover"…).
+ * Returns the preview of the new draft (raw), with the assistant's answer.
+ */
+export async function askDesignAssistant(
+  cycleId: string,
+  draft: DigitalReportDraft,
+  message: string,
+  target: string | null,
+): Promise<unknown> {
+  const body = { message, target, edit: true, ...draftBody(draft) }
+  const { data } = await apiClient.post(`${baseUrl(cycleId)}/assistant`, body, { timeout: ASSISTANT_TIMEOUT_MS })
   return data
 }
 

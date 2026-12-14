@@ -7,7 +7,9 @@
  */
 
 import type {
-  DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo, SceneInfo, SceneType,
+  AssistantAnswer, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignOption, DesignPart,
+  DesignPartKey, DesignRepair, DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo,
+  SceneInfo, SceneType, SiteDesign,
 } from "./api/digitalReport.ts"
 
 export const APPROVAL_NEEDED_TEXT = "The digital report opens once the report is approved."
@@ -88,9 +90,160 @@ export function previewFromResponse(raw: unknown): DigitalReportPreview | null {
     layout: cleanLayout(body.layout),
     fingerprint: typeof body.fingerprint === "string" ? body.fingerprint : "",
     saved: cleanSaved(body.saved),
+    design: cleanDesign(body.design),
+    repairs: cleanRepairs(body.repairs),
   }
   if (typeof body.arranged_by_ai === "boolean") preview.arranged_by_ai = body.arranged_by_ai
+  const assistant = cleanAssistant(body.assistant)
+  if (assistant) preview.assistant = assistant
   return preview
+}
+
+// ---------------------------------------------------------------------------
+// The design (design studio, 2026-12-14): read from the server, never trusted.
+// ---------------------------------------------------------------------------
+
+/** The twelve design parts, in the catalogue's order. */
+export const DESIGN_PART_KEYS: readonly DesignPartKey[] = [
+  "fonts", "headings", "colour", "shape", "spacing", "accent",
+  "cover", "opener", "navigation", "motion", "figures", "tables",
+]
+
+/** True for one of the twelve part keys. */
+export function isDesignPartKey(value: unknown): value is DesignPartKey {
+  return typeof value === "string" && (DESIGN_PART_KEYS as readonly string[]).includes(value)
+}
+
+/** A short plain key ("classic", "stand_out"), or null. Keys are only used as lookups. */
+function shortKey(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z_]{1,24}$/.test(value) ? value : null
+}
+
+/** A design with every part set to a short key, or null when any part is missing. */
+export function cleanDesign(value: unknown): SiteDesign | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  const design = {} as SiteDesign
+  for (const part of DESIGN_PART_KEYS) {
+    const option = shortKey(raw[part])
+    if (option === null) return null
+    design[part] = option
+  }
+  return design
+}
+
+/** The choices the site can't draw yet; anything malformed is left out. */
+export function cleanRepairs(value: unknown): DesignRepair[] {
+  if (!Array.isArray(value)) return []
+  const repairs: DesignRepair[] = []
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue
+    const raw = item as Record<string, unknown>
+    const chosen = shortKey(raw.chosen)
+    const shown = shortKey(raw.shown)
+    if (!isDesignPartKey(raw.part) || !chosen || !shown || typeof raw.reason !== "string") continue
+    repairs.push({ part: raw.part, chosen, shown, reason: raw.reason.trim().slice(0, MAX_DETAIL_CHARS) })
+  }
+  return repairs
+}
+
+/** One change the assistant reports, or null. */
+function cleanAssistantChange(value: unknown): AssistantChange | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  if (raw.kind === "design") {
+    const option = shortKey(raw.option)
+    return isDesignPartKey(raw.part) && option ? { kind: "design", part: raw.part, option } : null
+  }
+  if (raw.kind !== "block" || typeof raw.block !== "string" || raw.block.length > 200) return null
+  if (raw.action === "look") {
+    const look = shortKey(raw.look)
+    return look ? { kind: "block", block: raw.block, action: "look", look } : null
+  }
+  if (raw.action === "move" && (raw.direction === "up" || raw.direction === "down")) {
+    return { kind: "block", block: raw.block, action: "move", direction: raw.direction }
+  }
+  return null
+}
+
+/** The assistant's answer, tidied; undefined when there is none. */
+export function cleanAssistant(value: unknown): AssistantAnswer | undefined {
+  if (!value || typeof value !== "object") return undefined
+  const raw = value as Record<string, unknown>
+  const changes: AssistantChange[] = []
+  for (const item of Array.isArray(raw.changes) ? raw.changes : []) {
+    const change = cleanAssistantChange(item)
+    if (change) changes.push(change)
+  }
+  const suggestions = (Array.isArray(raw.suggestions) ? raw.suggestions : []).filter(isDesignPartKey).slice(0, 4)
+  return {
+    reply: textOrEmpty(raw.reply).trim().slice(0, MAX_DETAIL_CHARS),
+    changes,
+    suggestions,
+    cannot: textOrEmpty(raw.cannot).trim().slice(0, MAX_DETAIL_CHARS),
+  }
+}
+
+/** The PM's brief: only short keys. */
+export function cleanBrief(value: unknown): DesignBrief {
+  const brief: DesignBrief = {}
+  if (!value || typeof value !== "object" || Array.isArray(value)) return brief
+  const raw = value as Record<string, unknown>
+  for (const key of ["feel", "readers", "stand_out", "colour"] as const) {
+    const answer = shortKey(raw[key])
+    if (answer) brief[key] = answer
+  }
+  return brief
+}
+
+/** One option of the catalogue, or null. */
+function cleanOption(value: unknown): DesignOption | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  const key = shortKey(raw.key)
+  if (!key || typeof raw.name !== "string" || !raw.name.trim()) return null
+  return { key, name: raw.name.trim(), line: textOrEmpty(raw.line).trim() }
+}
+
+/** The options of a list, or [] when any is unreadable. */
+function cleanOptions(value: unknown): DesignOption[] {
+  if (!Array.isArray(value)) return []
+  const options: DesignOption[] = []
+  for (const item of value) {
+    const option = cleanOption(item)
+    if (!option) return []
+    options.push(option)
+  }
+  return options
+}
+
+/**
+ * The parts and questions the studio offers, or null when the server sent
+ * none (then the studio still works, without its menus).
+ */
+export function cleanCatalogue(value: unknown): DesignCatalogue | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  const defaults = cleanDesign(raw.defaults)
+  if (!defaults || !Array.isArray(raw.parts) || !Array.isArray(raw.brief_questions)) return null
+  const parts: DesignPart[] = []
+  for (const item of raw.parts) {
+    const part = (item && typeof item === "object" ? item : {}) as Record<string, unknown>
+    const options = cleanOptions(part.options)
+    if (!isDesignPartKey(part.key) || typeof part.name !== "string" || options.length === 0) continue
+    const piece = part.piece === "cover" || part.piece === "opener" || part.piece === "navigation" ? part.piece : undefined
+    parts.push({ key: part.key, name: part.name, about: textOrEmpty(part.about), options, ...(piece ? { piece } : {}) })
+  }
+  const questions: BriefQuestion[] = []
+  for (const item of raw.brief_questions) {
+    const question = (item && typeof item === "object" ? item : {}) as Record<string, unknown>
+    const answers = cleanOptions(question.answers)
+    const key = question.key
+    if ((key !== "feel" && key !== "readers" && key !== "stand_out" && key !== "colour") ||
+        typeof question.question !== "string" || answers.length === 0) continue
+    questions.push({ key, question: question.question, answers })
+  }
+  return { parts, brief_questions: questions, defaults }
 }
 
 const SCENE_TYPES: readonly SceneType[] = ["prose", "figures", "statement", "table", "people"]
@@ -247,26 +400,59 @@ export function layoutStatusText(layout: Pick<DigitalReportLayout, "made_by" | "
 // Messages from the preview frame (edit mode).
 // ---------------------------------------------------------------------------
 
-/** What the website says to the app: a block was picked (or focused after an edit), or the page changed. */
-export interface FrameMessage {
-  type: "scene" | "focus" | "page"
-  id: string
+/**
+ * What the website says to the studio (edit mode):
+ * - ready: a (re)built website has loaded and can take messages;
+ * - pick: the PM selected a piece in Select mode ("scene:<id>", "part:cover"…);
+ * - pick-cancel: the PM left Select mode or let go of the piece (Esc);
+ * - focus: after an edit, the website opened on this block;
+ * - page / scroll: where the PM is reading (to come back there after a rebuild).
+ */
+export type FrameMessage =
+  | { type: "ready" }
+  | { type: "pick"; target: string; label: string }
+  | { type: "pick-cancel" }
+  | { type: "focus"; id: string }
+  | { type: "page"; id: string }
+  | { type: "scroll"; page: string; ratio: number }
+
+/** A piece's pick value: "scene:<block id>" or "part:<name>[:<page id>]". */
+export function isPickTarget(value: unknown): value is string {
+  return typeof value === "string" && /^(scene:[A-Za-z0-9._=-]{1,190}|part:[a-z]{1,20}(:[A-Za-z0-9._-]{1,80})?)$/.test(value)
+}
+
+/** A short id (a block or a page), or null. */
+function frameId(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= 200 ? value : null
 }
 
 /**
  * Read a postMessage from the preview frame, or null when it isn't one of ours.
  *
  * The frame is sandboxed with no origin of its own, so the SOURCE window is
- * what the caller checks; this checks the shape, and the id stays a short
- * plain string that is only ever used as a lookup key.
+ * what the caller checks; this checks the shape. Ids and labels stay short
+ * plain strings, only ever used as lookup keys or shown as text.
  */
 export function readFrameMessage(data: unknown): FrameMessage | null {
   if (!data || typeof data !== "object") return null
   const raw = data as Record<string, unknown>
   if (raw.source !== "digital-report") return null
-  if (raw.type !== "scene" && raw.type !== "focus" && raw.type !== "page") return null
-  if (typeof raw.id !== "string" || raw.id.length === 0 || raw.id.length > 200) return null
-  return { type: raw.type, id: raw.id }
+  if (raw.type === "ready" || raw.type === "pick-cancel") return { type: raw.type }
+  if (raw.type === "pick") {
+    if (!isPickTarget(raw.target)) return null
+    const label = typeof raw.label === "string" ? raw.label.slice(0, 80) : ""
+    return { type: "pick", target: raw.target, label }
+  }
+  if (raw.type === "focus" || raw.type === "page") {
+    const id = frameId(raw.id)
+    return id ? { type: raw.type, id } : null
+  }
+  if (raw.type === "scroll") {
+    const page = frameId(raw.page)
+    const ratio = typeof raw.ratio === "number" && Number.isFinite(raw.ratio) ? Math.min(1, Math.max(0, raw.ratio)) : null
+    return page && ratio !== null ? { type: "scroll", page, ratio } : null
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@
 import { Globe, Loader2, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
-import styles from "@/components/report/digital-report/digitalReport.module.css"
+import styles from "@/components/report/digital-report/studio/studio.module.css"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { PageLoader } from "@/components/ui/spinner"
 import { SitemapEditor } from "@/components/report/web/SitemapEditor"
