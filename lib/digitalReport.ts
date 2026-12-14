@@ -1,13 +1,13 @@
 /**
  * The Digital report screen's small rules: reading the server's answer, what a
- * failed build says, how far the phone frame shrinks to fit, and the line that
- * sums up a preview.
+ * failed build says, whether the PM's work is saved, and the line that sums up
+ * a preview.
  *
  * Pure functions, so they run under plain node (see digitalReport.test.ts).
  */
 
 import type {
-  DigitalReportCounts, DigitalReportPreview, LayoutSummary, PublishState, SceneInfo, SceneType,
+  DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo, SceneInfo, SceneType,
 } from "./api/digitalReport.ts"
 
 export const APPROVAL_NEEDED_TEXT = "The digital report opens once the report is approved."
@@ -18,15 +18,6 @@ export const EMPTY_PREVIEW_TEXT = "The preview came back empty. Try again."
 
 /** A server sentence longer than this is cut, so one bad answer can't fill the screen. */
 export const MAX_DETAIL_CHARS = 300
-
-/** The phone the preview imitates: a common modern phone, in CSS pixels. */
-export const PHONE_SIZE = { width: 390, height: 844 } as const
-/** The dark rim drawn around the phone screen, on each side. */
-export const PHONE_BEZEL = 10
-/** The space kept between the phone and the edge of the preview area. */
-export const STAGE_PADDING = 24
-/** Below this the phone is too small to read, so it stops shrinking (the area scrolls). */
-export const MIN_PHONE_SCALE = 0.3
 
 /** Raised when the server answered "OK" but sent no page to show. */
 export class EmptyPreviewError extends Error {
@@ -95,6 +86,8 @@ export function previewFromResponse(raw: unknown): DigitalReportPreview | null {
     },
     scenes: cleanScenes(body.scenes),
     layout: cleanLayout(body.layout),
+    fingerprint: typeof body.fingerprint === "string" ? body.fingerprint : "",
+    saved: cleanSaved(body.saved),
   }
   if (typeof body.arranged_by_ai === "boolean") preview.arranged_by_ai = body.arranged_by_ai
   return preview
@@ -142,12 +135,36 @@ function cleanScenes(value: unknown): Record<string, SceneInfo> {
   return scenes
 }
 
-/** The saved layout summary, or null. */
-function cleanLayout(value: unknown): LayoutSummary | null {
+/**
+ * The layout a preview was built from (the PM's new draft), or null for the
+ * standard arrangement. Kept whole: the browser sends it back unchanged and
+ * the server checks it every time.
+ */
+export function cleanLayout(value: unknown): DigitalReportLayout | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (!raw.sections || typeof raw.sections !== "object" || Array.isArray(raw.sections)) return null
+  return {
+    ...raw,
+    made_by: typeof raw.made_by === "string" ? raw.made_by : "pm",
+    made_at: typeof raw.made_at === "string" ? raw.made_at : null,
+    sections: raw.sections as Record<string, unknown>,
+    home_figures: Array.isArray(raw.home_figures)
+      ? raw.home_figures.filter((item): item is string => typeof item === "string")
+      : [],
+  }
+}
+
+/** The saved copy's info, or null when there is none (or it is unreadable). */
+export function cleanSaved(value: unknown): SavedInfo | null {
   if (!value || typeof value !== "object") return null
   const raw = value as Record<string, unknown>
-  if (typeof raw.made_by !== "string") return null
-  return { made_by: raw.made_by, made_at: typeof raw.made_at === "string" ? raw.made_at : null }
+  if (typeof raw.fingerprint !== "string" || !raw.fingerprint) return null
+  return {
+    fingerprint: raw.fingerprint,
+    saved_at: typeof raw.saved_at === "string" ? raw.saved_at : null,
+    saved_by: typeof raw.saved_by === "string" ? raw.saved_by : null,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +235,7 @@ export function whenText(iso: string | null | undefined): string {
 }
 
 /** The line about who arranged the website ("Arranged by AI · 13 Dec 2026, 10:42"). */
-export function layoutStatusText(layout: LayoutSummary | null): string {
+export function layoutStatusText(layout: Pick<DigitalReportLayout, "made_by" | "made_at"> | null): string {
   if (!layout) return "Standard layout"
   const when = whenText(layout.made_at)
   const who =
@@ -253,33 +270,96 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 }
 
 // ---------------------------------------------------------------------------
-// Publishing.
+// Saved or not (Save and Download are never both on).
 // ---------------------------------------------------------------------------
 
 /**
- * The public link of a published website.
- *
- * The server's own address when it knows it; otherwise Centriyon's address
- * (the app forwards /r/* to the server) plus the site's path. Null when
- * neither is known.
+ * Where the PM's work stands:
+ * - "none": nothing saved yet (before the first build);
+ * - "saved": what is on screen is the saved copy;
+ * - "unsaved": the PM changed something (a look, a move, the pages);
+ * - "changed": the PM changed nothing, but the report did (Create Design, the
+ *   brand), so the saved copy is out of date.
  */
-export function publicLink(state: PublishState | null, centriyonBase: string): string | null {
-  if (!state || !state.slug) return null
-  if (state.url) return state.url
-  const base = centriyonBase.replace(/\/+$/, "")
-  return base ? `${base}/r/${state.slug}/` : null
+export type SaveState = "none" | "saved" | "unsaved" | "changed"
+
+/** What decides the save state. */
+export interface SaveStateInput {
+  saved: SavedInfo | null
+  /** The fingerprint of the preview on screen, or null before one is built. */
+  previewFingerprint: string | null
+  /** The PM's pages have edits that are not saved. */
+  pagesChanged: boolean
+  /** The PM's layout draft is not the saved layout. */
+  layoutChanged: boolean
 }
 
-/** The status line: live (which version, since when) or offline. */
-export function publishStatusText(state: PublishState | null): string {
-  if (!state) return "Not published yet"
-  if (state.unpublished_at) return `Offline since ${whenText(state.unpublished_at) || "recently"}`
-  const live = state.versions.find((version) => version.n === state.live_version)
-  const when = whenText(live?.published_at ?? state.published_at ?? null)
-  return when ? `Live: version ${state.live_version}, published ${when}` : `Live: version ${state.live_version}`
+/** The save state (see SaveState). The fingerprint decides when the website itself is the same. */
+export function saveStateOf(input: SaveStateInput): SaveState {
+  if (!input.saved) return "none"
+  if (input.pagesChanged) return "unsaved"
+  if (input.previewFingerprint === null || input.previewFingerprint === input.saved.fingerprint) return "saved"
+  return input.layoutChanged ? "unsaved" : "changed"
 }
 
-/** What to tell the PM when a layout edit or a publishing action fails. */
+/** A value with its object keys sorted, so two equal layouts give the same text. */
+function sortedValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedValue)
+  if (value && typeof value === "object") {
+    const sorted: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = sortedValue((value as Record<string, unknown>)[key])
+    }
+    return sorted
+  }
+  return value
+}
+
+/** True when two layouts hold the same blocks, looks and order (who made them, and when, aside). */
+export function sameLayout(first: DigitalReportLayout | null, second: DigitalReportLayout | null): boolean {
+  const key = (layout: DigitalReportLayout | null) =>
+    layout ? JSON.stringify(sortedValue({ sections: layout.sections, home: layout.home_figures })) : "standard"
+  return key(first) === key(second)
+}
+
+/** A time as "14:38" when it is today, else "13 Dec, 14:38"; "" when unreadable. */
+export function savedWhenText(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  if (date.toDateString() === now.toDateString()) return time
+  return `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`
+}
+
+/** The status pill's words. */
+export function saveStatusText(state: SaveState, saved: SavedInfo | null, now: Date = new Date()): string {
+  if (state === "none") return "Not saved yet"
+  if (state === "unsaved") return "Unsaved changes"
+  if (state === "changed") return "The report changed since you saved"
+  const when = savedWhenText(saved?.saved_at, now)
+  return when ? `Saved · ${when}` : "Saved"
+}
+
+/**
+ * The downloaded file's name, from the server's Content-Disposition header:
+ * kept only when it is a plain "something.html" (no folders, no odd
+ * characters), else "digital-report.html".
+ */
+export function downloadFileName(disposition: string): string {
+  const match = /filename="([^"]+)"/.exec(disposition)
+  const name = match ? match[1] : ""
+  return /^[\w.-]+\.html$/.test(name) && !name.startsWith(".") ? name : "digital-report.html"
+}
+
+/** Why Download is greyed out, or null when it can be used. */
+export function downloadBlockedReason(state: SaveState, hasPreview: boolean): string | null {
+  if (!hasPreview || state === "none") return "Build the digital report first."
+  if (state !== "saved") return "Save your changes first, then download."
+  return null
+}
+
+/** What to tell the PM when a layout edit, a save or a download fails. */
 export function actionErrorText(error: unknown, fallback: string): string {
   const failed = (error && typeof error === "object" ? error : {}) as FailedRequest
   if (failed.status === 409) return backendDetail(failed) ?? APPROVAL_NEEDED_TEXT
@@ -344,30 +424,6 @@ export function previewErrorText(error: unknown): string {
   return backendDetail(failed) ?? GENERIC_ERROR_TEXT
 }
 
-/**
- * How much to shrink the phone frame so all of it fits in the preview area.
- *
- * The website inside keeps its 390 px width (that is the point of the phone
- * view); only the picture of it gets smaller.
- *
- * @param stageWidth  width of the preview area, in CSS pixels
- * @param stageHeight height of the preview area, in CSS pixels
- * @returns a scale between MIN_PHONE_SCALE and 1, rounded down to 2 decimals
- */
-export function phoneFrameScale(stageWidth: number, stageHeight: number): number {
-  // Not measured yet (or hidden): show it at full size rather than at zero.
-  if (!(stageWidth > 0) || !(stageHeight > 0)) return 1
-
-  const frameWidth = PHONE_SIZE.width + 2 * PHONE_BEZEL
-  const frameHeight = PHONE_SIZE.height + 2 * PHONE_BEZEL
-  const roomWidth = stageWidth - 2 * STAGE_PADDING
-  const roomHeight = stageHeight - 2 * STAGE_PADDING
-
-  const scale = Math.min(1, roomWidth / frameWidth, roomHeight / frameHeight)
-  const rounded = Math.floor(scale * 100) / 100
-  return Math.max(MIN_PHONE_SCALE, rounded)
-}
-
 /** "1 page", "9 pages". */
 function countText(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`
@@ -390,5 +446,5 @@ export function countsSummary(counts: DigitalReportCounts): string {
 export function buildButtonLabel(hasPreview: boolean, building: boolean): string {
   if (building) return "Building…"
   if (hasPreview) return "Rebuild"
-  return "Build preview"
+  return "Build digital report"
 }

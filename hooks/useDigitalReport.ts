@@ -1,32 +1,40 @@
 /**
- * The Digital report screen's data: the saved state, the preview, and the
- * publishing actions.
+ * The Digital report screen's data: the saved copy, the PM's draft layout,
+ * the preview, and Save / Download.
  *
- * The preview itself is not saved anywhere, so it lives in this hook's state.
- * A build, an "Arrange with AI" and a layout edit all answer with a fresh
- * preview; a failed one leaves the last good preview on screen (with the error
- * above it) rather than blanking the page.
+ * The draft lives here (in the browser) until Save; every build, "Arrange
+ * with AI" and block edit sends it and gets the new draft back with the new
+ * preview. The saved copy's info sits in the react-query cache, so Save, the
+ * first build (which the server saves straight away) and a reload all agree.
+ * A failed call leaves the last good preview on screen (with the error above
+ * it) rather than blanking the page.
+ *
+ * Plan: Centriton/.claude/plans/digital-report-save-download-redesign.md.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
 import {
-  arrangeDigitalReport, buildDigitalReportPreview, editDigitalReportLayout, getDigitalReportState,
-  makeDigitalReportVersionLive, publishDigitalReport, setDigitalReportVisibility, unpublishDigitalReport,
-  type DigitalReportPreview, type DigitalReportState, type LayoutEdit, type PublishState,
+  arrangeDigitalReport, buildDigitalReportPreview, downloadDigitalReport, editDigitalReportLayout,
+  getDigitalReportState, saveDigitalReport,
+  type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview, type DigitalReportState,
+  type LayoutEdit,
 } from "@/lib/api/digitalReport"
+import { saveFile } from "@/lib/api/reportReview"
+import type { WebSitemapResponse } from "@/lib/api/webSitemap"
+import { QUERY_KEYS } from "@/lib/constants"
 import { EmptyPreviewError, previewFromResponse } from "@/lib/digitalReport"
 
-/** A built preview, and the saved pages (sitemap) it was built from. */
+/** A built preview, and the pages (sitemap) it was built from. */
 export interface BuiltPreview {
   preview: DigitalReportPreview
-  /** The saved sitemap at build time, as JSON, to tell when the pages changed since. */
+  /** The pages draft at build time, as JSON, to tell when the pages changed since. */
   sitemapSnapshot: string
   /** Built in edit mode (every block can be picked). */
   edit: boolean
 }
 
-/** The react-query key of one cycle's digital report state. */
+/** The react-query key of one cycle's saved copy. */
 export function digitalReportStateKey(cycleId: string) {
   return ["pm", "cycle", cycleId, "digital-report"] as const
 }
@@ -38,18 +46,9 @@ function readPreview(raw: unknown): DigitalReportPreview {
   return preview
 }
 
-/** The saved layout summary and the publishing state of a cycle. */
-export function useDigitalReportState(cycleId: string) {
-  return useQuery<DigitalReportState>({
-    queryKey: digitalReportStateKey(cycleId),
-    queryFn: () => getDigitalReportState(cycleId),
-    enabled: Boolean(cycleId),
-    staleTime: 30_000,
-  })
-}
-
 /** What a build is asked for. */
 export interface BuildRequest {
+  draft: DigitalReportDraft
   sitemapSnapshot: string
   edit: boolean
   focusScene?: string | null
@@ -57,38 +56,67 @@ export interface BuildRequest {
 
 /** What an Arrange with AI is asked for. */
 export interface ArrangeRequest {
+  draft: DigitalReportDraft
   sitemapSnapshot: string
   edit: boolean
 }
 
 /** What a layout edit is asked for. */
 export interface EditRequest {
+  draft: DigitalReportDraft
   sitemapSnapshot: string
   edit: LayoutEdit
 }
 
 /**
- * The preview of one cycle's digital report, and the three ways to make one.
+ * Everything the Digital report screen does with the server.
  *
  * @param cycleId the reporting cycle
- * @returns `built` (the last good preview, or null) and the build, arrange
- *          and edit mutations
+ * @returns the saved copy (query), the draft layout and its setter, the last
+ *          good preview, and the build / arrange / edit / save / download calls
  */
-export function useDigitalReportPreview(cycleId: string) {
+export function useDigitalReport(cycleId: string) {
   const queryClient = useQueryClient()
+  const stateKey = digitalReportStateKey(cycleId)
+  const stateQuery = useQuery<DigitalReportState>({
+    queryKey: stateKey,
+    queryFn: () => getDigitalReportState(cycleId),
+    enabled: Boolean(cycleId),
+    staleTime: 30_000,
+  })
+
+  // The draft starts as the saved layout, once it has loaded. Set during
+  // render rather than in an effect, so there is never a frame with no draft
+  // (React's "adjusting state when a prop changes" pattern).
+  const [draftLayout, setDraftLayout] = useState<DigitalReportLayout | null>(null)
+  const [draftReady, setDraftReady] = useState(false)
+  if (!draftReady && stateQuery.data) {
+    setDraftReady(true)
+    setDraftLayout(stateQuery.data.layout)
+  }
+
   const [built, setBuilt] = useState<BuiltPreview | null>(null)
 
-  /** Keep a new preview, and refresh the saved state (the layout may have changed). */
+  /** Keep a new preview and its layout as the draft; learn about a save the server made. */
   function keep(preview: DigitalReportPreview, sitemapSnapshot: string, edit: boolean) {
     setBuilt({ preview, sitemapSnapshot, edit })
-    void queryClient.invalidateQueries({ queryKey: digitalReportStateKey(cycleId) })
+    setDraftLayout(preview.layout)
+    const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
+    if (preview.saved && !cached?.saved) {
+      // The cycle's first build: the server saved it straight away.
+      queryClient.setQueryData<DigitalReportState>(stateKey, { saved: preview.saved, layout: preview.layout })
+    } else if (preview.saved && cached?.saved && cached.saved.fingerprint !== preview.saved.fingerprint) {
+      // Saved meanwhile, in another tab: read the saved copy again.
+      void queryClient.invalidateQueries({ queryKey: stateKey })
+    }
   }
 
   const build = useMutation({
-    // The snapshot is only carried along to be stored with the result: the
-    // server reads the saved sitemap itself.
     mutationFn: async (request: BuildRequest) => {
-      const raw = await buildDigitalReportPreview(cycleId, { edit: request.edit, focusScene: request.focusScene })
+      const raw = await buildDigitalReportPreview(cycleId, request.draft, {
+        edit: request.edit,
+        focusScene: request.focusScene,
+      })
       return { preview: readPreview(raw), request }
     },
     onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, request.edit),
@@ -96,7 +124,7 @@ export function useDigitalReportPreview(cycleId: string) {
 
   const arrange = useMutation({
     mutationFn: async (request: ArrangeRequest) => {
-      const raw = await arrangeDigitalReport(cycleId, request.edit)
+      const raw = await arrangeDigitalReport(cycleId, request.draft, request.edit)
       return { preview: readPreview(raw), request }
     },
     onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, request.edit),
@@ -104,41 +132,32 @@ export function useDigitalReportPreview(cycleId: string) {
 
   const editLayout = useMutation({
     mutationFn: async (request: EditRequest) => {
-      const raw = await editDigitalReportLayout(cycleId, request.edit)
+      const raw = await editDigitalReportLayout(cycleId, request.draft, request.edit)
       return { preview: readPreview(raw), request }
     },
     // An edit always answers in edit mode.
     onSuccess: ({ preview, request }) => keep(preview, request.sitemapSnapshot, true),
   })
 
-  return { built, build, arrange, editLayout }
-}
-
-/**
- * Publish, roll back, take offline, and show on Google. Each answers with the
- * new publishing state, which is put straight into the saved-state cache.
- *
- * @param cycleId the reporting cycle
- */
-export function useDigitalReportPublishing(cycleId: string) {
-  const queryClient = useQueryClient()
-
-  /** Put a new publishing state into the cached screen state. */
-  function store(publish: PublishState) {
-    queryClient.setQueryData<DigitalReportState | undefined>(digitalReportStateKey(cycleId), (current) =>
-      current ? { ...current, publish } : { layout: null, has_ai_layout: false, publish },
-    )
-  }
-
-  const publish = useMutation({ mutationFn: () => publishDigitalReport(cycleId), onSuccess: store })
-  const makeLive = useMutation({
-    mutationFn: (version: number) => makeDigitalReportVersionLive(cycleId, version),
-    onSuccess: store,
+  const save = useMutation({
+    mutationFn: (draft: DigitalReportDraft) => saveDigitalReport(cycleId, draft),
+    onSuccess: (state, draft) => {
+      queryClient.setQueryData<DigitalReportState>(stateKey, state)
+      // The server's tidy copy of the layout becomes the draft, so the two match exactly.
+      setDraftLayout(state.layout)
+      // The pages were saved too: the Pages tab's "saved" is now the draft.
+      if (draft.sitemap) {
+        queryClient.setQueryData<WebSitemapResponse>(QUERY_KEYS.PM_CYCLE_WEB_SITEMAP(cycleId), (old) =>
+          old ? { ...old, sitemap: draft.sitemap ?? old.sitemap } : old,
+        )
+      }
+    },
   })
-  const unpublish = useMutation({ mutationFn: () => unpublishDigitalReport(cycleId), onSuccess: store })
-  const setVisibility = useMutation({
-    mutationFn: (isPublic: boolean) => setDigitalReportVisibility(cycleId, isPublic),
-    onSuccess: store,
+
+  const download = useMutation({
+    mutationFn: () => downloadDigitalReport(cycleId),
+    onSuccess: ({ blob, fileName }) => saveFile(blob, fileName),
   })
-  return { publish, makeLive, unpublish, setVisibility }
+
+  return { stateQuery, draftLayout, setDraftLayout, draftReady, built, build, arrange, editLayout, save, download }
 }

@@ -4,18 +4,18 @@
  *
  * Pins how the server's answer is read (a blank page is refused, odd notes
  * and counts are tidied, report text is never changed), what each kind of
- * failure says, how far the phone frame shrinks, and the summary line.
+ * failure says, the summary line, and Save vs Download (never both on).
  */
 
 import assert from "node:assert/strict"
 import {
   APPROVAL_NEEDED_TEXT, EMPTY_PREVIEW_TEXT, ENGINE_DOWN_TEXT, EmptyPreviewError, GENERIC_ERROR_TEXT,
-  MAX_DETAIL_CHARS, MIN_PHONE_SCALE, PHONE_BEZEL, PHONE_SIZE, STAGE_PADDING, TOO_LONG_TEXT,
-  buildButtonLabel, countsSummary, phoneFrameScale, previewErrorText, previewFromResponse,
-  actionErrorText, layoutStatusText, publicLink, publishStatusText, readFrameMessage,
-  variantDescription, variantName,
+  MAX_DETAIL_CHARS, TOO_LONG_TEXT,
+  buildButtonLabel, cleanLayout, cleanSaved, countsSummary, downloadBlockedReason, downloadFileName, previewErrorText,
+  previewFromResponse, actionErrorText, layoutStatusText, readFrameMessage, sameLayout, saveStateOf,
+  saveStatusText, savedWhenText, variantDescription, variantName,
 } from "./digitalReport.ts"
-import type { PublishState } from "./api/digitalReport.ts"
+import type { DigitalReportLayout } from "./api/digitalReport.ts"
 
 const COUNTS = { pages: 9, scenes: 40, figures: 42, tables: 6, sections: 11, text_only_sections: 2 }
 
@@ -26,6 +26,7 @@ const COUNTS = { pages: 9, scenes: 40, figures: 42, tables: 6, sections: 11, tex
   const preview = previewFromResponse({ html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS })
   assert.deepEqual(preview, {
     html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS, scenes: {}, layout: null,
+    fingerprint: "", saved: null,
   })
 }
 
@@ -127,42 +128,6 @@ for (const odd of [null, undefined, "boom", 42, new Error("TypeError: x is undef
   assert.equal(previewErrorText(odd), GENERIC_ERROR_TEXT, `expected the general text for ${String(odd)}`)
 }
 
-// ── phoneFrameScale ─────────────────────────────────────────────────────────
-
-const FRAME_W = PHONE_SIZE.width + 2 * PHONE_BEZEL
-const FRAME_H = PHONE_SIZE.height + 2 * PHONE_BEZEL
-
-// Plenty of room: full size, never bigger.
-assert.equal(phoneFrameScale(3000, 3000), 1)
-assert.equal(phoneFrameScale(FRAME_W + 2 * STAGE_PADDING, FRAME_H + 2 * STAGE_PADDING), 1)
-
-// Short area (a laptop): shrinks to fit the height.
-{
-  const scale = phoneFrameScale(1200, 600)
-  assert.ok(scale < 1)
-  assert.ok(FRAME_H * scale <= 600 - 2 * STAGE_PADDING, "the phone fits the height")
-}
-
-// Narrow area (the app on a phone): shrinks to fit the width.
-{
-  const scale = phoneFrameScale(340, 2000)
-  assert.ok(FRAME_W * scale <= 340 - 2 * STAGE_PADDING, "the phone fits the width")
-}
-
-// Not measured yet, hidden, or nonsense: full size rather than zero.
-for (const [w, h] of [[0, 0], [0, 800], [800, 0], [-5, 800], [Number.NaN, 800]]) {
-  assert.equal(phoneFrameScale(w, h), 1)
-}
-
-// Tiny area: stops at the readable minimum.
-assert.equal(phoneFrameScale(60, 60), MIN_PHONE_SCALE)
-
-// Rounded down to 2 decimals, so it never pokes out by a fraction of a pixel.
-{
-  const scale = phoneFrameScale(1200, 700)
-  assert.equal(scale, Math.floor(scale * 100) / 100)
-}
-
 // ── countsSummary ───────────────────────────────────────────────────────────
 
 assert.equal(countsSummary(COUNTS), "9 pages · 42 figures · 6 tables")
@@ -172,7 +137,7 @@ assert.equal(countsSummary({ ...COUNTS, pages: 0, figures: 0, tables: 0 }), "0 p
 
 // ── buildButtonLabel ────────────────────────────────────────────────────────
 
-assert.equal(buildButtonLabel(false, false), "Build preview")
+assert.equal(buildButtonLabel(false, false), "Build digital report")
 assert.equal(buildButtonLabel(true, false), "Rebuild")
 assert.equal(buildButtonLabel(false, true), "Building…")
 assert.equal(buildButtonLabel(true, true), "Building…")
@@ -193,13 +158,17 @@ assert.equal(buildButtonLabel(true, true), "Building…")
       "bad.2": { type: "figures", variant: "nope", variants: ["cards"] },
       "bad.3": "junk",
     },
-    layout: { made_by: "ai", made_at: "2026-12-13T10:42:00Z" },
+    layout: { made_by: "ai", made_at: "2026-12-13T10:42:00Z", sections: {}, home_figures: [] },
+    fingerprint: "abc",
+    saved: { fingerprint: "abc", saved_at: "2026-12-14T09:00:00Z", saved_by: "Sara" },
     arranged_by_ai: true,
   })
   assert.deepEqual(Object.keys(preview?.scenes ?? {}), ["b3Bz.1"])
   assert.equal(preview?.scenes["b3Bz.1"].can_move_down, false)
   assert.equal(preview?.layout?.made_by, "ai")
   assert.equal(preview?.arranged_by_ai, true)
+  assert.equal(preview?.fingerprint, "abc")
+  assert.equal(preview?.saved?.saved_by, "Sara")
 }
 
 // A layout that isn't an object, and scenes that aren't an object, are ignored.
@@ -237,33 +206,88 @@ for (const junk of [
   assert.equal(readFrameMessage(junk), null, `expected null for ${JSON.stringify(junk)}`)
 }
 
-// ── Slice 3: publishing ─────────────────────────────────────────────────────
+// ── The draft layout and the saved copy ─────────────────────────────────────
 
-const LIVE: PublishState = {
-  slug: "nahr-2025-k7f3q9", url: null, live_version: 2, public: false, unpublished_at: null,
-  versions: [{ n: 2, published_at: "2026-12-13T10:00:00Z" }, { n: 1, published_at: "2026-12-12T09:00:00Z" }],
+// A layout is kept whole (the browser sends it back); without a sections map it isn't one.
+{
+  const layout = cleanLayout({ made_by: "pm", made_at: null, sections: { ops: { scenes: [] } }, home_figures: ["a/f0", 3], v: 1 })
+  assert.deepEqual(layout?.sections, { ops: { scenes: [] } })
+  assert.deepEqual(layout?.home_figures, ["a/f0"])
+  assert.equal(layout?.v, 1)
+  for (const junk of [null, "x", [], {}, { sections: [] }, { sections: "x" }]) {
+    assert.equal(cleanLayout(junk), null, `expected null for ${JSON.stringify(junk)}`)
+  }
+  assert.equal(cleanLayout({ sections: {} })?.made_by, "pm")
 }
 
-// The link: the server's own, else Centriyon's address + /r/<slug>/, else none.
-assert.equal(publicLink({ ...LIVE, url: "https://app.centriyon.com/r/nahr-2025-k7f3q9/" }, "http://x"),
-  "https://app.centriyon.com/r/nahr-2025-k7f3q9/")
-assert.equal(publicLink(LIVE, "http://localhost:8080/"), "http://localhost:8080/r/nahr-2025-k7f3q9/")
-assert.equal(publicLink(LIVE, ""), null)
-assert.equal(publicLink(null, "http://localhost:8080"), null)
+// The saved copy needs a fingerprint.
+assert.equal(cleanSaved({ fingerprint: "" }), null)
+assert.equal(cleanSaved({ saved_at: "x" }), null)
+assert.deepEqual(cleanSaved({ fingerprint: "f", saved_at: 7 }), { fingerprint: "f", saved_at: null, saved_by: null })
 
-// The status line.
-assert.equal(publishStatusText(null), "Not published yet")
-assert.ok(publishStatusText(LIVE).startsWith("Live: version 2, published "))
-assert.ok(publishStatusText({ ...LIVE, unpublished_at: "2026-12-13T11:00:00Z" }).startsWith("Offline since "))
+// Two layouts are the same when their blocks are, whatever the key order or who made them.
+{
+  const first: DigitalReportLayout = { made_by: "ai", made_at: "1", sections: { a: { x: 1, y: [1, 2] }, b: {} }, home_figures: ["f"] }
+  const second: DigitalReportLayout = { made_by: "pm", made_at: "2", sections: { b: {}, a: { y: [1, 2], x: 1 } }, home_figures: ["f"] }
+  assert.equal(sameLayout(first, second), true)
+  assert.equal(sameLayout(first, { ...second, home_figures: [] }), false)
+  assert.equal(sameLayout(first, null), false)
+  assert.equal(sameLayout(null, null), true)
+}
+
+// ── Save vs Download ────────────────────────────────────────────────────────
+
+const SAVED = { fingerprint: "abc", saved_at: "2026-12-14T09:38:00Z", saved_by: "Sara" }
+
+// Nothing saved yet.
+assert.equal(saveStateOf({ saved: null, previewFingerprint: "abc", pagesChanged: false, layoutChanged: false }), "none")
+// What is on screen is what was saved.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged: false, layoutChanged: false }), "saved")
+// Still loading the saved website: saved.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: null, pagesChanged: false, layoutChanged: false }), "saved")
+// The PM changed a block, or the pages.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "xyz", pagesChanged: false, layoutChanged: true }), "unsaved")
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged: true, layoutChanged: false }), "unsaved")
+// The same website by another route (e.g. back to the standard arrangement after editing): saved.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged: false, layoutChanged: true }), "saved")
+// Nothing changed by the PM, but the report did.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "xyz", pagesChanged: false, layoutChanged: false }), "changed")
+
+// Download only when everything is saved; never both buttons on.
+assert.equal(downloadBlockedReason("saved", true), null)
+assert.ok(downloadBlockedReason("unsaved", true)?.includes("Save"))
+assert.ok(downloadBlockedReason("changed", true)?.includes("Save"))
+assert.ok(downloadBlockedReason("none", false)?.includes("Build"))
+assert.ok(downloadBlockedReason("saved", false)?.includes("Build"))
+
+// The status pill's words.
+{
+  const today = new Date("2026-12-14T12:00:00Z")
+  assert.ok(saveStatusText("saved", SAVED, today).startsWith("Saved · "))
+  assert.equal(saveStatusText("saved", null, today), "Saved")
+  assert.equal(saveStatusText("unsaved", SAVED, today), "Unsaved changes")
+  assert.equal(saveStatusText("changed", SAVED, today), "The report changed since you saved")
+  assert.equal(saveStatusText("none", null, today), "Not saved yet")
+  assert.equal(savedWhenText("not a date", today), "")
+  assert.equal(savedWhenText(null, today), "")
+  // Another day shows the date too.
+  assert.ok(savedWhenText("2026-12-01T09:00:00Z", today).includes(","))
+}
+
+// The downloaded file's name: the server's, when it is a plain .html name.
+assert.equal(downloadFileName('attachment; filename="nahr-water-2025-digital-report.html"'), "nahr-water-2025-digital-report.html")
+assert.equal(downloadFileName('attachment; filename="../../evil.sh"'), "digital-report.html")
+assert.equal(downloadFileName(""), "digital-report.html")
+assert.equal(downloadFileName('attachment; filename=".html"'), "digital-report.html")
 
 // Failed actions say what happened, never a crash's text.
-assert.equal(actionErrorText({ status: 409, details: { detail: "The digital report hasn't been published yet." } }, "x"),
-  "The digital report hasn't been published yet.")
+assert.equal(actionErrorText({ status: 409, details: { detail: "The report changed since you saved. Save again, then download." } }, "x"),
+  "The report changed since you saved. Save again, then download.")
 assert.equal(actionErrorText({ status: 409 }, "x"), APPROVAL_NEEDED_TEXT)
 assert.equal(actionErrorText({ status: 422, details: { detail: "Paragraphs stay in the report's order." } }, "x"),
   "Paragraphs stay in the report's order.")
-assert.equal(actionErrorText({ status: 500, details: { detail: "Traceback (most recent call last)" } }, "Couldn't publish."),
-  "Couldn't publish.")
+assert.equal(actionErrorText({ status: 500, details: { detail: "Traceback (most recent call last)" } }, "Couldn't save."),
+  "Couldn't save.")
 assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
 
 console.log("digitalReport: all checks passed")
