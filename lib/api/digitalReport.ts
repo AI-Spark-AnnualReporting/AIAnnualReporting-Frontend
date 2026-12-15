@@ -75,9 +75,11 @@ export interface SavedInfo {
 
 /** The twenty design parts, each applied to the whole website. */
 export type DesignPartKey =
-  | "fonts" | "headings" | "titles" | "colour" | "shape" | "spacing" | "accent" | "buttons"
-  | "home" | "contents" | "layout"
-  | "cover" | "opener" | "header" | "navigation" | "next" | "dividers" | "motion" | "figures" | "tables"
+  | "fonts" | "headings" | "titles" | "reading" | "colour" | "palette" | "surface" | "shape" | "depth" | "spacing"
+  | "width" | "accent" | "kickers" | "buttons"
+  | "home" | "contents" | "layout" | "sections"
+  | "cover" | "opener" | "header" | "navigation" | "next" | "dividers" | "footer" | "motion" | "figures" | "tables"
+  | "charts"
 
 /** The website's design: one option per part. */
 export type SiteDesign = Record<DesignPartKey, string>

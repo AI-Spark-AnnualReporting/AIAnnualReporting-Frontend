@@ -21,14 +21,14 @@ import {
   ArrowDown, ArrowUp, BarChart3, Compass, Crosshair, Globe, Heart, Hexagon, Moon, Palette, Quote,
   RotateCcw, Sparkles, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
 } from "lucide-react"
-import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 
 import type {
   BriefQuestion, DesignBrief, DesignCatalogue, DesignPartKey, DesignRepair, SceneInfo, SiteDesign,
 } from "@/lib/api/digitalReport"
 import { variantDescription, variantName } from "@/lib/digitalReport"
 import {
-  MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
+  MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, shownGroupLabel, type GroupChoice, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
   placeholderFor, questionProgress, siteWideNote, styleName, targetTitle, tidyMessage, type StudioTarget,
 } from "@/lib/digitalReportStudio"
 import { cn } from "@/lib/utils"
@@ -480,6 +480,11 @@ function Dock({ props }: { props: StudioChatProps }) {
   const counter = counterText(message)
   const tooLong = tidyMessage(message).length > MAX_MESSAGE_CHARS
   const canSend = hasWebsite && !busy && !thinking && chatBlockedReason === null && messageProblem(message) === null
+  // The topic row shows one group at a time (29 topics in one row were too many to scan).
+  const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null)
+  const openPart = step.kind === "topic" ? step.part : null
+  const shownGroup = shownGroupLabel(groupChoice, openPart)
+  const group = TOPIC_GROUPS.find((candidate) => candidate.label === shownGroup) ?? TOPIC_GROUPS[0]
 
   // The box grows with the text, up to four lines.
   useEffect(() => {
@@ -518,6 +523,26 @@ function Dock({ props }: { props: StudioChatProps }) {
       )}
 
       {hasWebsite && catalogue && (
+        <div role="group" aria-label="Topic groups" className="mb-1.5 flex w-full items-center gap-0.5 rounded-full bg-slate-100 p-0.5">
+          {TOPIC_GROUPS.map((candidate) => {
+            const current = candidate.label === group.label
+            return (
+              <button key={candidate.label} type="button" aria-pressed={current}
+                      onClick={() => setGroupChoice({ label: candidate.label, openPart })}
+                      className={cn(
+                        styles.press,
+                        "h-7 min-w-0 flex-auto truncate rounded-full px-2 text-[11.5px] font-semibold transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                        current ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5" : "text-slate-500 hover:text-slate-800",
+                      )}>
+                {candidate.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {hasWebsite && catalogue && (
         <div role="toolbar" aria-label="Design topics" className={cn(styles.topicRow, "-mx-3 mb-2 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5")}>
           <TopicChip label="Suggest a design" active={false} onClick={props.onSuggest}
                      disabled={busy || props.suggestBlockedReason !== null} icon={<Sparkles className="h-3.5 w-3.5 text-brand" />} />
@@ -525,22 +550,16 @@ function Dock({ props }: { props: StudioChatProps }) {
             <TopicChip label="Style" active={step.kind === "styles"} onClick={() => props.onOpenStyles(step.kind !== "styles")}
                        disabled={props.designBusy} icon={<Palette className="h-3.5 w-3.5" />} />
           )}
-          {TOPIC_GROUPS.map((group) => (
-            <div key={group.label} role="group" aria-label={group.label} className="flex shrink-0 items-center gap-1.5">
-              <span aria-hidden className="ms-1.5 shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                {group.label}
-              </span>
-              {group.parts.map((key) => {
-                const part = findPart(catalogue, key)
-                if (!part) return null
-                const active = step.kind === "topic" && step.part === key
-                return (
-                  <TopicChip key={key} label={part.name} active={active}
-                             onClick={() => props.onOpenTopic(active ? null : key)} disabled={props.designBusy} />
-                )
-              })}
-            </div>
-          ))}
+          <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-slate-200" />
+          {group.parts.map((key) => {
+            const part = findPart(catalogue, key)
+            if (!part) return null
+            const active = step.kind === "topic" && step.part === key
+            return (
+              <TopicChip key={key} label={part.name} active={active}
+                         onClick={() => props.onOpenTopic(active ? null : key)} disabled={props.designBusy} />
+            )
+          })}
         </div>
       )}
 

@@ -5,7 +5,8 @@
  *
  * Plain SVG. Colours are stand-ins for each colour mode, not the company's
  * brand: the card shows the STYLE, the website shows the brand.
- * Plan: Centriton/.claude/plans/digital-report-more-designs.md
+ * Plan: Centriton/.claude/plans/digital-report-more-designs.md (palette and
+ * surface: digital-report-design-variety.md)
  */
 
 import type { ReactNode } from "react"
@@ -29,6 +30,33 @@ const PALETTES: Record<string, Palette> = {
   dark: { page: "#111827", ground: "#0b1020", onGround: "#f8fafc", ink: "#f1f5f9", line: "#273349", accent: "#f2a541", tile: "#1c2742" },
   mono: { page: "#fafaff", ground: "#3a3ab0", onGround: "#ffffff", ink: "#14143a", line: "#dcdcf3", accent: "#9c9ce4", tile: "#26268a" },
   paper: { page: "#f6f1e7", ground: "#e7dfd0", onGround: "#1f1a14", ink: "#1f1a14", line: "#dcd2bf", accent: "#4040c8", tile: "#ece4d5" },
+}
+
+/**
+ * The stand-in colours rearranged by the style's palette (2026-12-15): a strong
+ * background changes on rich and monochrome pages, only the accent on pale ones.
+ */
+function arrangedPalette(base: Palette, colour: string, arrangement: string): Palette {
+  const strongGround = colour === "rich" || colour === "mono"
+  if (arrangement === "swapped") {
+    return strongGround ? { ...base, ground: "#1f5f55", tile: "#267567" } : { ...base, accent: "#2e8b7a" }
+  }
+  if (arrangement === "muted") {
+    return strongGround ? { ...base, ground: "#4a5068", tile: "#5a6180", accent: "#c9a979" } : { ...base, accent: "#7a7aa8" }
+  }
+  if (arrangement === "deep") {
+    return strongGround ? { ...base, ground: "#121a3d", tile: "#1a2452", accent: "#c98a2a" } : { ...base, accent: "#262680" }
+  }
+  return base
+}
+
+/** The page background's texture under the home sketch (grid lines or a soft glow). */
+function surfaceSketch(surface: string, palette: Palette): ReactNode {
+  if (surface === "grid") {
+    return [56, 66, 76, 86].map((y) => <rect key={y} x="0" y={y} width="160" height="0.5" fill={palette.line} />)
+  }
+  if (surface === "wash") return <circle cx="152" cy="92" r="34" fill={palette.accent} opacity="0.16" />
+  return null
 }
 
 /** A system font close to each font option, for the tiny title. */
@@ -112,7 +140,7 @@ function homeSketch(design: SiteDesign, palette: Palette, radius: number): React
  * @param design the direction's full design
  */
 export function DirectionVisual({ design }: { design: SiteDesign }) {
-  const palette = PALETTES[design.colour] ?? PALETTES.rich
+  const palette = arrangedPalette(PALETTES[design.colour] ?? PALETTES.rich, design.colour, design.palette)
   const family = FAMILIES[design.fonts] ?? SANS
   const radius = radiusFor(design.shape)
   const caps = design.titles === "caps"
@@ -145,6 +173,7 @@ export function DirectionVisual({ design }: { design: SiteDesign }) {
       {design.cover === "split" && [12, 22, 32].map((y) => (
         <rect key={y} x="118" y={y} width="32" height="5" rx="1" fill={palette.accent} opacity="0.95" />
       ))}
+      {surfaceSketch(design.surface, palette)}
       {homeSketch(design, palette, radius)}
     </svg>
   )

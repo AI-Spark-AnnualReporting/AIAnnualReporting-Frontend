@@ -84,12 +84,14 @@ export function partsForTarget(target: StudioTarget | null, scenes: Record<strin
   }
   const scene = target.sceneId ? scenes[target.sceneId] : undefined
   if (!scene) return []
+  // A chart is a table drawn with the "chart" look.
+  if (scene.type === "table" && scene.variant === "chart") return ["charts", "tables"]
   const byType: Record<string, DesignPartKey[]> = {
     figures: ["figures"],
     table: ["tables"],
     statement: ["titles", "layout"],
-    prose: ["layout", "fonts", "spacing"],
-    people: ["shape"],
+    prose: ["layout", "fonts", "spacing", "reading"],
+    people: ["shape", "depth"],
   }
   return byType[scene.type] ?? []
 }
@@ -202,11 +204,36 @@ export function designSummary(catalogue: DesignCatalogue | null, design: SiteDes
 
 /** The topics, grouped as the topic row shows them. */
 export const TOPIC_GROUPS: { label: string; parts: DesignPartKey[] }[] = [
-  { label: "Look", parts: ["fonts", "headings", "titles", "colour", "shape", "spacing", "accent", "motion"] },
-  { label: "Pages", parts: ["home", "contents", "layout", "cover", "opener", "next"] },
+  { label: "Look", parts: ["fonts", "headings", "titles", "reading", "shape", "spacing", "accent", "kickers", "motion"] },
+  { label: "Colour", parts: ["colour", "palette", "surface", "depth"] },
+  { label: "Pages", parts: ["home", "contents", "layout", "width", "sections", "cover", "opener", "next", "footer"] },
   { label: "Navigation", parts: ["header", "navigation"] },
-  { label: "Details", parts: ["buttons", "dividers", "figures", "tables"] },
+  { label: "Details", parts: ["buttons", "dividers", "figures", "tables", "charts"] },
 ]
+
+/** The label of the topic group a part belongs to (the first group when it is in none). */
+export function groupOfPart(part: DesignPartKey): string {
+  for (const group of TOPIC_GROUPS) {
+    if (group.parts.includes(part)) return group.label
+  }
+  return TOPIC_GROUPS[0].label
+}
+
+/** The group the PM last picked, and the topic that was open at that moment. */
+export interface GroupChoice {
+  label: string
+  openPart: DesignPartKey | null
+}
+
+/**
+ * The topic group the row shows: the PM's last pick, unless another topic
+ * opened since (from the page or the assistant): then the row follows that
+ * topic, so its chip is always in view.
+ */
+export function shownGroupLabel(choice: GroupChoice | null, openPart: DesignPartKey | null): string {
+  if (openPart && (!choice || choice.openPart !== openPart)) return groupOfPart(openPart)
+  return choice ? choice.label : TOPIC_GROUPS[0].label
+}
 
 /** Up to this many parts may differ and the design still counts as "based on" a style. */
 export const ADJUSTED_LIMIT = 5

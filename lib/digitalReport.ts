@@ -105,12 +105,14 @@ export function previewFromResponse(raw: unknown): DigitalReportPreview | null {
 
 /** The twelve design parts, in the catalogue's order. */
 export const DESIGN_PART_KEYS: readonly DesignPartKey[] = [
-  "fonts", "headings", "titles", "colour", "shape", "spacing", "accent", "buttons",
-  "home", "contents", "layout",
-  "cover", "opener", "header", "navigation", "next", "dividers", "motion", "figures", "tables",
+  "fonts", "headings", "titles", "reading", "colour", "palette", "surface", "shape", "depth", "spacing",
+  "width", "accent", "kickers", "buttons",
+  "home", "contents", "layout", "sections",
+  "cover", "opener", "header", "navigation", "next", "dividers", "footer", "motion", "figures", "tables",
+  "charts",
 ]
 
-/** True for one of the twelve part keys. */
+/** True for one of the design part keys. */
 export function isDesignPartKey(value: unknown): value is DesignPartKey {
   return typeof value === "string" && (DESIGN_PART_KEYS as readonly string[]).includes(value)
 }

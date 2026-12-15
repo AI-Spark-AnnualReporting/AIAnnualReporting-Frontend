@@ -715,7 +715,215 @@ function dividersVisual(option: string): ReactNode {
   )
 }
 
+// ── Variety parts (2026-12-15, third batch) ────────────────────────────────
+// Plan: Centriton/.claude/plans/digital-report-design-variety.md
+
+const TEAL = "#2e8b7a"
+
+/** Text size: the same text, smaller and tighter or larger and looser. */
+function readingVisual(option: string): ReactNode {
+  const height = option === "compact" ? 2 : option === "large" ? 3.6 : 2.6
+  const gap = option === "compact" ? 5 : option === "large" ? 8.5 : 6.5
+  const widths = option === "compact" ? [92, 86, 90, 70, 84, 60] : option === "large" ? [92, 84, 88, 56] : [92, 86, 90, 70, 58]
+  return (
+    <Sketch background="#ffffff">
+      <rect x="14" y="9" width="40" height="5" rx="1.5" fill={INK} />
+      {widths.map((width, index) => (
+        <rect key={index} x={14} y={20 + index * gap} width={width} height={height} rx={height / 2} fill={LINE} />
+      ))}
+    </Sketch>
+  )
+}
+
+/** Palette: the brand's colours, as given, swapped, muted or deep. */
+function paletteVisual(option: string): ReactNode {
+  const sets: Record<string, string[]> = {
+    brand: [BRAND, TEAL, WARM],
+    swapped: [TEAL, BRAND, WARM],
+    muted: ["#6b6b9e", "#5d7f78", "#c9a979"],
+    deep: ["#262680", "#1c5a4f", "#b67618"],
+  }
+  const [lead, second, accent] = sets[option] ?? sets.brand
+  return (
+    <Sketch background="#ffffff">
+      <rect width="120" height="30" fill={lead} />
+      <rect x="12" y="11" width="44" height="7" rx="2" fill="#ffffff" />
+      <circle cx="96" cy="15" r="7" fill={accent} />
+      <circle cx="22" cy="46" r="8" fill={lead} />
+      <circle cx="42" cy="46" r="8" fill={second} />
+      <circle cx="62" cy="46" r="8" fill={accent} />
+      <TextLines x={78} y={41} widths={[30, 22]} />
+    </Sketch>
+  )
+}
+
+/** Surface: the background behind a page card. */
+function surfaceVisual(option: string): ReactNode {
+  const grain = [[8, 6], [20, 14], [33, 4], [47, 12], [61, 5], [74, 15], [88, 7], [101, 13], [113, 4], [6, 26], [16, 40],
+    [9, 55], [24, 58], [104, 28], [112, 41], [99, 56], [111, 59], [40, 60], [58, 61], [77, 59], [90, 61]]
+  return (
+    <Sketch background={option === "grain" ? "#f3efe8" : "#f8fafc"}>
+      {option === "grid" && [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110].map((x) => (
+        <rect key={`v${x}`} x={x} y="0" width="0.6" height="64" fill="#dbe2ea" />
+      ))}
+      {option === "grid" && [10, 20, 30, 40, 50, 60].map((y) => <rect key={`h${y}`} x="0" y={y} width="120" height="0.6" fill="#dbe2ea" />)}
+      {option === "grain" && grain.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="0.9" fill="#b8ad9c" />)}
+      {option === "wash" && <circle cx="112" cy="2" r="40" fill={WARM} opacity="0.22" />}
+      {option === "wash" && <circle cx="4" cy="66" r="38" fill={BRAND} opacity="0.14" />}
+      <rect x="28" y="14" width="64" height="36" rx="4" fill="#ffffff" stroke={option === "plain" ? LINE : "none"} />
+      <rect x="36" y="21" width="30" height="5" rx="1.5" fill={INK} />
+      <TextLines x={36} y={31} widths={[46, 40, 30]} />
+    </Sketch>
+  )
+}
+
+/** Depth: two cards, with soft, no, deep shadows or a crisp outline. */
+function depthVisual(option: string): ReactNode {
+  const cards = [12, 64]
+  return (
+    <Sketch>
+      {cards.map((x) => (
+        <g key={x}>
+          {option === "soft" && <rect x={x + 1} y={15} width="44" height="40" rx="5" fill="#0f172a" opacity="0.07" />}
+          {option === "raised" && <rect x={x + 2} y={18} width="44" height="40" rx="5" fill="#0f172a" opacity="0.16" />}
+          <rect x={x} y={option === "raised" ? 10 : 12} width="44" height="40" rx="5" fill="#ffffff"
+                stroke={option === "outlined" ? INK : "none"} strokeWidth={option === "outlined" ? 1.1 : 0} />
+          <rect x={x + 7} y={option === "raised" ? 18 : 20} width="20" height="5" rx="1.5" fill={INK} />
+          <TextLines x={x + 7} y={option === "raised" ? 28 : 30} widths={[30, 24]} />
+        </g>
+      ))}
+    </Sketch>
+  )
+}
+
+/** Page width: how much of a wide screen the content uses. */
+function widthVisual(option: string): ReactNode {
+  const column = option === "narrow" ? 46 : option === "wide" ? 100 : 74
+  const left = (120 - column) / 2
+  return (
+    <Sketch background="#ffffff">
+      <rect x="0" y="0" width="120" height="8" fill={SOFT} />
+      <rect x={left} y="8" width={column} height="56" fill="#f8fafc" />
+      <rect x={left + 4} y="15" width={column * 0.5} height="5" rx="1.5" fill={INK} />
+      <TextLines x={left + 4} y={26} widths={[column - 8, column - 14, column - 8, column * 0.6]} />
+    </Sketch>
+  )
+}
+
+/** Labels: the small words above a title. */
+function kickersVisual(option: string): ReactNode {
+  return (
+    <Sketch background="#ffffff">
+      {option === "pill" && <rect x="12" y="9" width="32" height="10" rx="5" fill={BRAND} opacity="0.14" />}
+      <rect x={option === "pill" ? 18 : 12} y="12.6" width="20" height="2.8" rx="1.4" fill={BRAND} />
+      {option === "underline" && <rect x="12" y="19" width="20" height="1.2" fill={BRAND} />}
+      <rect x="12" y="25" width="62" height="8" rx="2" fill={INK} />
+      <TextLines x={12} y={40} widths={[92, 84, 60]} />
+    </Sketch>
+  )
+}
+
+/** Section titles: how a section starts inside a page. */
+function sectionsVisual(option: string): ReactNode {
+  if (option === "banner") {
+    return (
+      <Sketch background="#ffffff">
+        <rect x="0" y="6" width="120" height="26" fill={BRAND} />
+        <rect x="12" y="15.5" width="56" height="7" rx="2" fill="#ffffff" />
+        <TextLines x={12} y={42} widths={[92, 76, 54]} />
+      </Sketch>
+    )
+  }
+  if (option === "number") {
+    return (
+      <Sketch background="#ffffff">
+        <text x="12" y="24" fontFamily="system-ui, sans-serif" fontWeight={800} fontSize="20" fill="none"
+              stroke={WARM} strokeWidth="0.9">01</text>
+        <rect x="12" y="29" width="58" height="7" rx="2" fill={INK} />
+        <TextLines x={12} y={44} widths={[92, 70]} />
+      </Sketch>
+    )
+  }
+  const centred = option === "centred"
+  return (
+    <Sketch background="#ffffff">
+      <rect x={centred ? 31 : 12} y="12" width="58" height="7" rx="2" fill={INK} />
+      <rect x={centred ? 52 : 12} y="24" width="16" height="2.4" rx="1.2" fill={WARM} />
+      <TextLines x={14} y={36} widths={[92, 84, 60]} />
+    </Sketch>
+  )
+}
+
+/** Footer: the end of the website. */
+function footerVisual(option: string): ReactNode {
+  const band = option === "compact" ? 12 : option === "signature" ? 34 : 30
+  const top = 64 - band
+  return (
+    <Sketch background="#ffffff">
+      <TextLines x={12} y={8} widths={[92, 80, 86, 54].slice(0, option === "compact" ? 4 : 3)} />
+      <rect x="0" y={top} width="120" height={band} fill="#1e293b" />
+      {option === "full" && (
+        <>
+          <rect x="10" y={top + 7} width="26" height="4" rx="1.5" fill="#ffffff" />
+          {[50, 73, 96].map((x) => <TextLines key={x} x={x} y={top + 7} widths={[16, 12, 14]} gap={5} colour="#64748b" />)}
+        </>
+      )}
+      {option === "compact" && (
+        <>
+          <rect x="10" y={top + 4.6} width="22" height="2.8" rx="1.4" fill="#ffffff" />
+          <rect x="36" y={top + 4.6} width="30" height="2.8" rx="1.4" fill="#64748b" />
+        </>
+      )}
+      {option === "signature" && (
+        <>
+          <rect x="10" y={top + 7} width="92" height="13" rx="2" fill="#ffffff" />
+          <rect x="10" y={top + 25} width="100" height="0.6" fill="#475569" />
+        </>
+      )}
+    </Sketch>
+  )
+}
+
+/** Charts: bar weight and colour, and a ring. */
+function chartsVisual(option: string): ReactNode {
+  const height = option === "fine" ? 2.4 : option === "bold" ? 9 : 5.5
+  const ring = option === "fine" ? 2.2 : option === "bold" ? 7 : 4.4
+  const colours = option === "mono" ? [BRAND, "#7b7bd9", "#b3b3eb"] : [BRAND, WARM, TEAL]
+  const bars = [52, 38, 26]
+  const shares = [45, 30, 25]
+  let offset = 0
+  return (
+    <Sketch background="#ffffff">
+      {bars.map((width, index) => (
+        <g key={width}>
+          <rect x="10" y={14 + index * 15} width="56" height={height} rx={height / 2} fill={SOFT} />
+          <rect x="10" y={14 + index * 15} width={width} height={height} rx={height / 2}
+                fill={option === "mono" ? colours[index] : index === 0 ? BRAND : "#a5a5e6"} />
+        </g>
+      ))}
+      {shares.map((share, index) => {
+        const segment = (
+          <circle key={share + index} cx="94" cy="32" r="14" fill="none" stroke={colours[index]} strokeWidth={ring}
+                  pathLength="100" strokeDasharray={`${share - 1.5} ${100 - share + 1.5}`} strokeDashoffset={-offset}
+                  transform="rotate(-90 94 32)" />
+        )
+        offset += share
+        return segment
+      })}
+    </Sketch>
+  )
+}
+
 const DRAWERS: Record<DesignPartKey, (option: string) => ReactNode> = {
+  reading: readingVisual,
+  palette: paletteVisual,
+  surface: surfaceVisual,
+  depth: depthVisual,
+  width: widthVisual,
+  kickers: kickersVisual,
+  sections: sectionsVisual,
+  footer: footerVisual,
+  charts: chartsVisual,
   buttons: buttonsVisual,
   header: headerVisual,
   next: nextVisual,

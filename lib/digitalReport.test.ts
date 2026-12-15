@@ -310,7 +310,8 @@ assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
   const design = { fonts: "classic", headings: "strong", titles: "caps", colour: "dark", shape: "soft", spacing: "balanced",
     accent: "none", buttons: "pill", home: "story", contents: "list", layout: "bands", cover: "split", opener: "number",
     header: "clear", navigation: "floating", next: "big", dividers: "none", motion: "lively", figures: "cards",
-    tables: "lined" }
+    tables: "lined", reading: "large", palette: "muted", surface: "grain", depth: "flat", width: "narrow",
+    kickers: "pill", sections: "banner", footer: "signature", charts: "mono" }
   const preview = previewFromResponse({ html: "<p>x</p>", design, repairs: [
     { part: "cover", chosen: "split", shown: "statement", reason: "No headline figures yet." },
     { part: "sparkle", chosen: "x", shown: "y", reason: "junk" },
@@ -324,6 +325,7 @@ assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
   assert.deepEqual(preview?.assistant?.suggestions, ["fonts", "motion"])
   // A design missing a part, or with odd values, is not trusted at all.
   assert.equal(cleanDesign({ ...design, tables: undefined }), null)
+  assert.equal(cleanDesign({ ...design, charts: undefined }), null)
   assert.equal(cleanDesign({ ...design, colour: "<b>dark</b>" }), null)
   assert.equal(cleanDesign("dark"), null)
   assert.deepEqual(cleanBrief({ feel: "calm", readers: 3, colour: "dark", x: "y" }), { feel: "calm", colour: "dark" })

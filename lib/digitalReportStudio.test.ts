@@ -11,17 +11,18 @@ import assert from "node:assert/strict"
 
 import type { DesignCatalogue, SceneInfo, SiteDesign } from "./api/digitalReport.ts"
 import {
-  MAX_MESSAGE_CHARS, MAX_UNDO, TOPIC_GROUPS, answerName, changeText, closestDirection, counterText,
+  MAX_MESSAGE_CHARS, MAX_UNDO, TOPIC_GROUPS, answerName, groupOfPart, shownGroupLabel, changeText, closestDirection, counterText,
   designDifferences, designSummary, matchingDirection, partsDiffering, styleName,
   isTyping, isUndoKey, messageProblem, nextQuestion, optionName, partsForTarget, placeholderFor, pushUndo,
   questionProgress, siteWideNote, targetFrom, targetTitle, tidyMessage,
 } from "./digitalReportStudio.ts"
 
 const DEFAULTS: SiteDesign = {
-  fonts: "brand", headings: "strong", titles: "normal", colour: "rich", shape: "soft", spacing: "balanced", accent: "none",
-  buttons: "pill", home: "classic", contents: "cards", layout: "centred",
+  fonts: "brand", headings: "strong", titles: "normal", reading: "standard", colour: "rich", palette: "brand",
+  surface: "plain", shape: "soft", depth: "soft", spacing: "balanced", width: "standard", accent: "none",
+  kickers: "plain", buttons: "pill", home: "classic", contents: "cards", layout: "centred", sections: "rule",
   cover: "statement", opener: "number", header: "clear", navigation: "floating", next: "big", dividers: "none",
-  motion: "lively", figures: "cards", tables: "lined",
+  footer: "full", motion: "lively", figures: "cards", tables: "lined", charts: "standard",
 }
 const SWISS: SiteDesign = {
   ...DEFAULTS, fonts: "technical", titles: "caps", colour: "light", shape: "sharp", accent: "index", home: "index",
@@ -53,6 +54,8 @@ const SCENES: Record<string, SceneInfo> = {
              page: "Our year", can_move_up: false, can_move_down: true, fixed_order: false },
   "aGk.1": { type: "table", variant: "table", variants: ["table"], label: "Table", section: "",
              page: "Our year", can_move_up: true, can_move_down: false, fixed_order: false },
+  "aGk.2": { type: "table", variant: "chart", variants: ["table", "chart"], label: "Chart", section: "",
+             page: "Our year", can_move_up: true, can_move_down: false, fixed_order: false },
 }
 
 // ── Targets ─────────────────────────────────────────────────────────────────
@@ -78,6 +81,7 @@ assert.deepEqual(partsForTarget(targetFrom("part:contents"), SCENES), ["contents
 assert.equal(targetTitle(targetFrom("part:contents")!, SCENES), "Chapter list")
 assert.deepEqual(partsForTarget(targetFrom("scene:aGk.0"), SCENES), ["figures"])
 assert.deepEqual(partsForTarget(targetFrom("scene:aGk.1"), SCENES), ["tables"])
+assert.deepEqual(partsForTarget(targetFrom("scene:aGk.2"), SCENES), ["charts", "tables"])
 assert.deepEqual(partsForTarget(targetFrom("scene:gone.9"), SCENES), [])
 assert.deepEqual(partsForTarget(null, SCENES), [])
 
@@ -141,13 +145,24 @@ assert.equal(closestDirection({ ...CATALOGUE, directions: [] }, SWISS), null)
 // Every part is in exactly one topic group.
 {
   const grouped = TOPIC_GROUPS.flatMap((group) => group.parts)
-  assert.equal(grouped.length, 20)
-  assert.equal(new Set(grouped).size, 20)
+  assert.equal(grouped.length, 29)
+  assert.equal(new Set(grouped).size, 29)
+  assert.deepEqual(TOPIC_GROUPS.map((group) => group.label), ["Look", "Colour", "Pages", "Navigation", "Details"])
 }
+
+// The topic row shows one group: the PM's pick, or the group of a topic opened since.
+assert.equal(groupOfPart("palette"), "Colour")
+assert.equal(groupOfPart("charts"), "Details")
+assert.equal(shownGroupLabel(null, null), "Look")
+assert.equal(shownGroupLabel(null, "footer"), "Pages")
+assert.equal(shownGroupLabel({ label: "Details", openPart: null }, null), "Details")
+assert.equal(shownGroupLabel({ label: "Details", openPart: "fonts" }, "fonts"), "Details")
+assert.equal(shownGroupLabel({ label: "Details", openPart: "fonts" }, "surface"), "Colour")
+assert.equal(shownGroupLabel({ label: "Navigation", openPart: "fonts" }, null), "Navigation")
 
 assert.deepEqual(designDifferences(DEFAULTS, { ...DEFAULTS, shape: "sharp" }), [{ part: "shape", option: "sharp" }])
 assert.deepEqual(designDifferences(DEFAULTS, DEFAULTS), [])
-assert.equal(designDifferences(null, DEFAULTS).length, 20)
+assert.equal(designDifferences(null, DEFAULTS).length, 29)
 assert.deepEqual(designDifferences(DEFAULTS, null), [])
 
 // ── The four questions ──────────────────────────────────────────────────────
