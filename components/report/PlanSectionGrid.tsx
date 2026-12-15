@@ -46,7 +46,6 @@ import {
   type PendingSources,
 } from "@/lib/pendingSectionSources"
 import { FeederPicker, type FeederDepartment } from "./FeederPicker"
-import { isAssistedStatement } from "./StatementSourcePicker"
 
 interface PlanSectionGridProps {
   cycleId: string
@@ -105,11 +104,11 @@ export interface LaterBatchChoice {
 
 /**
  * The sections "Draft it for me" offers in Batch 1: the Chairman's Statement,
- * the CEO's Review and About the Company (manual sections the AI drafts on request).
+ * the CEO's Review and About the Company. The backend decides, because a company's
+ * own outline names them its own way ("Chairman's Message", "About Almarai").
  */
 export function isDraftedForYou(section: CycleReportSection): boolean {
-  if (section.mode !== "manual") return false
-  return isAssistedStatement(section.section_code) || section.section_code === "about_company"
+  return section.drafted_for_you === true
 }
 
 /**

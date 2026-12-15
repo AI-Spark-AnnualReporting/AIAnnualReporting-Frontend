@@ -58,7 +58,6 @@ import { formatDate, deptLeadLabel } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { pickReportBuilderDestination } from "@/lib/reportBuilderDestination"
 import { toast } from "sonner"
-import { useAuth } from "@/contexts/AuthContext"
 import { useCycleShares } from "@/hooks/useShare"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
@@ -167,7 +166,6 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   // Module 1-6 additions
   const [numQuestions, setNumQuestions] = useState(12)
   const [questionStyle, setQuestionStyle] = useState<QuestionStyle>("short")
-  const { user } = useAuth()
   // Locally selected kickoff document — NOT uploaded until the PM clicks Submit
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   // Prominent inline warning when the picked/uploaded document isn't in the
