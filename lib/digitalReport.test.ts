@@ -307,8 +307,9 @@ assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
 // ── The design (design studio) ─────────────────────────────────────────────
 
 {
-  const design = { fonts: "classic", headings: "strong", colour: "dark", shape: "soft", spacing: "balanced",
-    accent: "none", cover: "split", opener: "number", navigation: "floating", motion: "lively", figures: "cards",
+  const design = { fonts: "classic", headings: "strong", titles: "caps", colour: "dark", shape: "soft", spacing: "balanced",
+    accent: "none", buttons: "pill", home: "story", contents: "list", layout: "bands", cover: "split", opener: "number",
+    header: "clear", navigation: "floating", next: "big", dividers: "none", motion: "lively", figures: "cards",
     tables: "lined" }
   const preview = previewFromResponse({ html: "<p>x</p>", design, repairs: [
     { part: "cover", chosen: "split", shown: "statement", reason: "No headline figures yet." },
@@ -330,8 +331,12 @@ assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
     { key: "fonts", name: "Fonts", about: "Typefaces.", options: [{ key: "brand", name: "Brand", line: "Yours" }] },
     { key: "nope", name: "Nope", options: [{ key: "a", name: "A" }] },
     { key: "shape", name: "Shape", options: [{ key: "soft", name: "" }] },
-  ], brief_questions: [{ key: "feel", question: "How?", answers: [{ key: "calm", name: "Calm", line: "" }] }] })
+  ], directions: [{ key: "swiss", name: "Swiss precise", line: "Grid", design },
+    { key: "broken", name: "Broken", design: { fonts: "classic" } }, { key: "x", design }],
+  brief_questions: [{ key: "feel", question: "How?", answers: [{ key: "calm", name: "Calm", line: "" }] }] })
   assert.deepEqual(catalogue?.parts.map((part) => part.key), ["fonts"])
+  // A direction is kept only with a name and a full design.
+  assert.deepEqual(catalogue?.directions.map((direction) => direction.key), ["swiss"])
   assert.equal(catalogue?.brief_questions.length, 1)
   assert.equal(cleanCatalogue({ parts: [], brief_questions: [] }), null)
 }

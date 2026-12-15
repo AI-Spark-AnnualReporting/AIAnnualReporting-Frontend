@@ -89,7 +89,8 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const [picking, setPicking] = useState(false)
   const [targetValue, setTargetValue] = useState<string | null>(null)
   const target = targetFrom(targetValue)
-  const [openTopic, setOpenTopic] = useState<DesignPartKey | null>(null)
+  // A design part's options, or "styles" for the style directions.
+  const [openTopic, setOpenTopic] = useState<DesignPartKey | "styles" | null>(null)
   const [skippedQuestions, setSkippedQuestions] = useState(false)
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
@@ -164,6 +165,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
       return { kind: "start" }
     }
     if (target) return { kind: "target" }
+    if (openTopic === "styles") return { kind: "styles" }
     if (openTopic) return { kind: "topic", part: openTopic }
     return { kind: "none" }
   }
@@ -271,6 +273,31 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   }
 
   // ── Changes (no AI) ─────────────────────────────────────────────────────
+
+  /**
+   * One style direction: every part at once. On the first visit it is the
+   * first build (saved straight away, like the standard design); later it is
+   * one change, undone in one step.
+   */
+  function chooseDirection(key: string) {
+    const direction = catalogue?.directions.find((item) => item.key === key)
+    if (!direction) return
+    const next: SiteDesign = { ...direction.design }
+    if (!hasWebsite) {
+      report.setDraftDesign(next)
+      say({ who: "pm", kind: "text", text: direction.name })
+      runBuild(draftWith({ design: next, layout: null }), () => {
+        say({ who: "assistant", kind: "text", text: `Here is the ${direction.name} style. ` + NEXT_STEPS_TEXT })
+      })
+      return
+    }
+    if (design && designDifferences(design, next).length === 0) return
+    const label = `Style → ${direction.name}`
+    const undoId = rememberUndo(label, { design, layout: report.draftLayout })
+    report.setDraftDesign(next)
+    say({ who: "assistant", kind: "changes", text: direction.line, chips: [label], undoId })
+    runBuild(draftWith({ design: next }))
+  }
 
   function chooseOption(part: DesignPartKey, option: string) {
     if (!design || design[part] === option) return
@@ -510,6 +537,11 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
             setOpenTopic(part)
             if (part) setTargetValue(null)
           }}
+          onOpenStyles={(open) => {
+            setOpenTopic(open ? "styles" : null)
+            if (open) setTargetValue(null)
+          }}
+          onChooseDirection={chooseDirection}
           onChooseOption={chooseOption}
           onChooseLook={(sceneId, look) => editBlock(sceneId, { look })}
           onMove={(sceneId, direction) => editBlock(sceneId, { direction })}

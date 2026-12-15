@@ -18,7 +18,7 @@
  */
 
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, BarChart3, Compass, Crosshair, Globe, Heart, Hexagon, Moon, Palette, Quote,
+  ArrowDown, ArrowUp, BarChart3, Compass, Crosshair, Globe, Heart, Hexagon, Moon, Palette, Quote,
   RotateCcw, Sparkles, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
 } from "lucide-react"
 import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
@@ -28,11 +28,13 @@ import type {
 } from "@/lib/api/digitalReport"
 import { variantDescription, variantName } from "@/lib/digitalReport"
 import {
-  MAX_MESSAGE_CHARS, counterText, findPart, messageProblem, optionName, partsForTarget, placeholderFor,
-  questionProgress, siteWideNote, targetTitle, tidyMessage, type StudioTarget,
+  MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
+  placeholderFor, questionProgress, siteWideNote, styleName, targetTitle, tidyMessage, type StudioTarget,
 } from "@/lib/digitalReportStudio"
 import { cn } from "@/lib/utils"
 
+import { BlockLookVisual } from "./BlockLookVisual"
+import { DirectionVisual } from "./DirectionVisual"
 import { OptionGrid, type OptionCardItem } from "./OptionCard"
 import { OptionVisual } from "./OptionVisual"
 import styles from "./studio.module.css"
@@ -50,6 +52,7 @@ export type ChatEntry =
 export type ChatStep =
   | { kind: "question"; question: BriefQuestion }
   | { kind: "start" }
+  | { kind: "styles" }
   | { kind: "topic"; part: DesignPartKey }
   | { kind: "target" }
   | { kind: "none" }
@@ -84,6 +87,10 @@ interface StudioChatProps {
   onSuggest: () => void
   onStandard: () => void
   onOpenTopic: (part: DesignPartKey | null) => void
+  /** Open the style directions (or close them with false). */
+  onOpenStyles: (open: boolean) => void
+  /** One style direction, every part at once. */
+  onChooseDirection: (key: string) => void
   onChooseOption: (part: DesignPartKey, option: string) => void
   onChooseLook: (sceneId: string, look: string) => void
   onMove: (sceneId: string, direction: "up" | "down") => void
@@ -237,6 +244,14 @@ function StepView({ props }: { props: StudioChatProps }) {
   if (step.kind === "question") return <QuestionStep props={props} question={step.question} />
   if (step.kind === "start") return <StartStep props={props} />
   if (step.kind === "target") return <TargetStep props={props} />
+  if (step.kind === "styles") {
+    return (
+      <StepCard title="Style" detail={`Six designed starting points. Now: ${styleName(catalogue, props.design)}.`}
+                onClose={() => props.onOpenStyles(false)}>
+        <DirectionGrid props={props} />
+      </StepCard>
+    )
+  }
   const part = findPart(catalogue, step.part)
   if (!part) return null
   return (
@@ -287,6 +302,22 @@ function PartOptions({ props, part }: { props: StudioChatProps; part: DesignPart
   return (
     <OptionGrid label={found.name} items={items} selected={props.design[part]}
                 onChoose={(option) => props.onChooseOption(part, option)} disabled={props.designBusy || !props.hasWebsite} />
+  )
+}
+
+/** The style directions as cards, each a tiny website in that style. */
+function DirectionGrid({ props }: { props: StudioChatProps }) {
+  const directions = props.catalogue?.directions ?? []
+  if (directions.length === 0) return null
+  const items: OptionCardItem[] = directions.map((direction) => ({
+    key: direction.key,
+    name: direction.name,
+    line: direction.line,
+    visual: <DirectionVisual design={direction.design} />,
+  }))
+  return (
+    <OptionGrid label="Style" items={items} selected={matchingDirection(props.catalogue, props.design)}
+                onChoose={props.onChooseDirection} disabled={props.designBusy} tall />
   )
 }
 
@@ -349,6 +380,16 @@ function StartStep({ props }: { props: StudioChatProps }) {
           </span>
         </button>
       </div>
+      {(props.catalogue?.directions.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <p className="mb-2 flex items-center gap-2 px-0.5 text-[12px] font-semibold text-slate-500">
+            <span className="h-px flex-1 bg-slate-200" />
+            Or choose a style yourself
+            <span className="h-px flex-1 bg-slate-200" />
+          </p>
+          <DirectionGrid props={{ ...props, designBusy: props.busy }} />
+        </div>
+      )}
     </StepCard>
   )
 }
@@ -368,10 +409,9 @@ function TargetStep({ props }: { props: StudioChatProps }) {
           <OptionGrid
             label="Look of this block"
             items={scene.variants.map((look) => ({ key: look, name: variantName(scene.type, look), line: variantDescription(scene.type, look),
-              visual: <LookIcon /> }))}
+              visual: <BlockLookVisual type={scene.type} look={look} /> }))}
             selected={scene.variant}
             onChoose={(look) => props.onChooseLook(target.sceneId as string, look)}
-            look="icon"
             disabled={props.busy}
           />
         </div>
@@ -397,11 +437,6 @@ function TargetStep({ props }: { props: StudioChatProps }) {
       })}
     </StepCard>
   )
-}
-
-/** The small mark on a block-look card. */
-function LookIcon() {
-  return <ArrowUpRight className="h-4 w-4" />
 }
 
 /** Move up / Move down. */
@@ -483,13 +518,28 @@ function Dock({ props }: { props: StudioChatProps }) {
       )}
 
       {hasWebsite && catalogue && (
-        <div role="toolbar" aria-label="Design topics" className={cn(styles.topicRow, "-mx-3 mb-2 flex gap-1.5 overflow-x-auto px-3 pb-0.5")}>
+        <div role="toolbar" aria-label="Design topics" className={cn(styles.topicRow, "-mx-3 mb-2 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5")}>
           <TopicChip label="Suggest a design" active={false} onClick={props.onSuggest}
                      disabled={busy || props.suggestBlockedReason !== null} icon={<Sparkles className="h-3.5 w-3.5 text-brand" />} />
-          {catalogue.parts.map((part) => (
-            <TopicChip key={part.key} label={part.name} active={step.kind === "topic" && step.part === part.key}
-                       onClick={() => props.onOpenTopic(step.kind === "topic" && step.part === part.key ? null : part.key)}
-                       disabled={props.designBusy} />
+          {catalogue.directions.length > 0 && (
+            <TopicChip label="Style" active={step.kind === "styles"} onClick={() => props.onOpenStyles(step.kind !== "styles")}
+                       disabled={props.designBusy} icon={<Palette className="h-3.5 w-3.5" />} />
+          )}
+          {TOPIC_GROUPS.map((group) => (
+            <div key={group.label} role="group" aria-label={group.label} className="flex shrink-0 items-center gap-1.5">
+              <span aria-hidden className="ms-1.5 shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                {group.label}
+              </span>
+              {group.parts.map((key) => {
+                const part = findPart(catalogue, key)
+                if (!part) return null
+                const active = step.kind === "topic" && step.part === key
+                return (
+                  <TopicChip key={key} label={part.name} active={active}
+                             onClick={() => props.onOpenTopic(active ? null : key)} disabled={props.designBusy} />
+                )
+              })}
+            </div>
           ))}
         </div>
       )}

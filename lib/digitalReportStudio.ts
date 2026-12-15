@@ -8,8 +8,8 @@
  */
 
 import type {
-  AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignPart, DesignPartKey, DigitalReportLayout,
-  SceneInfo, SiteDesign,
+  AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignPart, DesignPartKey,
+  DigitalReportLayout, SceneInfo, SiteDesign,
 } from "./api/digitalReport.ts"
 import { DESIGN_PART_KEYS, SCENE_TYPE_NAMES, variantName } from "./digitalReport.ts"
 
@@ -41,6 +41,8 @@ const PIECE_NAMES: Record<string, string> = {
   opener: "Chapter openers",
   navigation: "Navigation",
   glance: "At a glance",
+  contents: "Chapter list",
+  home: "Home page",
   next: "Up next",
 }
 
@@ -73,8 +75,11 @@ export function partsForTarget(target: StudioTarget | null, scenes: Record<strin
   if (target.kind === "piece") {
     if (target.piece === "cover") return ["cover", "headings"]
     if (target.piece === "opener") return ["opener", "accent"]
-    if (target.piece === "navigation") return ["navigation"]
-    if (target.piece === "glance") return ["figures"]
+    if (target.piece === "navigation") return ["header", "navigation"]
+    if (target.piece === "glance") return ["home", "figures"]
+    if (target.piece === "contents") return ["contents", "home"]
+    if (target.piece === "home") return ["home", "contents"]
+    if (target.piece === "next") return ["next", "dividers"]
     return ["headings", "motion"]
   }
   const scene = target.sceneId ? scenes[target.sceneId] : undefined
@@ -82,8 +87,8 @@ export function partsForTarget(target: StudioTarget | null, scenes: Record<strin
   const byType: Record<string, DesignPartKey[]> = {
     figures: ["figures"],
     table: ["tables"],
-    statement: ["headings", "accent"],
-    prose: ["fonts", "spacing"],
+    statement: ["titles", "layout"],
+    prose: ["layout", "fonts", "spacing"],
     people: ["shape"],
   }
   return byType[scene.type] ?? []
@@ -94,6 +99,8 @@ export function siteWideNote(part: DesignPart): string {
   if (part.key === "opener") return "This changes every chapter opener, so the website stays consistent."
   if (part.key === "navigation") return "This changes the navigation on every page."
   if (part.key === "cover") return "The cover appears once, on the first screen."
+  if (part.key === "home" || part.key === "contents") return "This is the home page, after the cover."
+  if (part.key === "layout") return "This lays out every page the same way."
   return `${part.name} changes the whole website, so every page stays consistent.`
 }
 
@@ -171,16 +178,75 @@ export function changeText(
   return `${name} moved ${change.direction}`
 }
 
-/** The design's choices that differ from the defaults, as chips ("Fonts: Classic"). */
+/**
+ * The design as chips: its style first ("Style: Swiss precise"), then the
+ * parts that differ from that style (or from the defaults when it is the
+ * PM's own style), e.g. "Fonts: Classic".
+ */
 export function designSummary(catalogue: DesignCatalogue | null, design: SiteDesign | null): string[] {
   if (!catalogue || !design) return []
-  const chips: string[] = []
+  const closest = closestDirection(catalogue, design)
+  const base = closest ? closest.direction.design : catalogue.defaults
+  const chips: string[] = [`Style: ${styleName(catalogue, design)}`]
   for (const part of catalogue.parts) {
-    if (design[part.key] !== catalogue.defaults[part.key]) {
+    if (design[part.key] !== base[part.key]) {
       chips.push(`${part.name}: ${optionName(catalogue, part.key, design[part.key])}`)
     }
   }
   return chips
+}
+
+// ---------------------------------------------------------------------------
+// Style directions and the grouped topics
+// ---------------------------------------------------------------------------
+
+/** The topics, grouped as the topic row shows them. */
+export const TOPIC_GROUPS: { label: string; parts: DesignPartKey[] }[] = [
+  { label: "Look", parts: ["fonts", "headings", "titles", "colour", "shape", "spacing", "accent", "motion"] },
+  { label: "Pages", parts: ["home", "contents", "layout", "cover", "opener", "next"] },
+  { label: "Navigation", parts: ["header", "navigation"] },
+  { label: "Details", parts: ["buttons", "dividers", "figures", "tables"] },
+]
+
+/** Up to this many parts may differ and the design still counts as "based on" a style. */
+export const ADJUSTED_LIMIT = 5
+
+/** How many parts two designs differ in. */
+export function partsDiffering(first: SiteDesign, second: SiteDesign): number {
+  return designDifferences(first, second).length
+}
+
+/**
+ * The style direction a design is closest to: {direction, differing} with the
+ * fewest differing parts, or null when none is within ADJUSTED_LIMIT (the PM's
+ * own style).
+ */
+export function closestDirection(
+  catalogue: DesignCatalogue | null,
+  design: SiteDesign | null,
+): { direction: DesignDirection; differing: number } | null {
+  if (!catalogue || !design) return null
+  let best: { direction: DesignDirection; differing: number } | null = null
+  for (const direction of catalogue.directions) {
+    const differing = partsDiffering(direction.design, design)
+    if (best === null || differing < best.differing) best = { direction, differing }
+  }
+  return best && best.differing <= ADJUSTED_LIMIT ? best : null
+}
+
+/** "Swiss precise", "Swiss precise, adjusted", or "The standard design" / "Your own style". */
+export function styleName(catalogue: DesignCatalogue | null, design: SiteDesign | null): string {
+  if (!catalogue || !design) return ""
+  if (partsDiffering(catalogue.defaults, design) === 0) return "The standard design"
+  const closest = closestDirection(catalogue, design)
+  if (!closest) return "Your own style"
+  return closest.differing === 0 ? closest.direction.name : `${closest.direction.name}, adjusted`
+}
+
+/** The key of the direction a design matches exactly, or null. */
+export function matchingDirection(catalogue: DesignCatalogue | null, design: SiteDesign | null): string | null {
+  const closest = closestDirection(catalogue, design)
+  return closest && closest.differing === 0 ? closest.direction.key : null
 }
 
 // ---------------------------------------------------------------------------

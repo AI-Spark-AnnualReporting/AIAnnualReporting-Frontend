@@ -61,6 +61,11 @@ function fontsVisual(option: string): ReactNode {
   if (option === "technical") return <FontSample family="ui-monospace, 'SF Mono', Menlo, monospace" weight={600} tracking={-0.5} />
   if (option === "expressive") return <FontSample family="Georgia, serif" weight={800} tracking={-0.5} colour={BRAND} />
   if (option === "geometric") return <FontSample family="Avenir, 'Century Gothic', 'Trebuchet MS', sans-serif" weight={700} tracking={-1} />
+  if (option === "slab") return <FontSample family="Rockwell, 'Roboto Slab', 'Courier New', serif" weight={700} />
+  if (option === "condensed") return <FontSample family="'Arial Narrow', 'Helvetica Neue Condensed', 'Roboto Condensed', sans-serif" weight={700} tracking={-0.4} />
+  if (option === "contrast") return <FontSample family="Didot, 'Bodoni 72', 'Playfair Display', Georgia, serif" weight={700} />
+  if (option === "rounded") return <FontSample family="'Arial Rounded MT Bold', 'Nunito', 'Trebuchet MS', sans-serif" weight={700} />
+  if (option === "typewriter") return <FontSample family="ui-monospace, 'Courier New', monospace" weight={700} tracking={-1.4} />
   return (
     <Sketch>
       <text x="14" y="38" fontFamily="system-ui, sans-serif" fontWeight={700} fontSize="28" fill={INK}>Aa</text>
@@ -84,6 +89,26 @@ function headingsVisual(option: string): ReactNode {
 
 /** Colour: a small page in each mode. */
 function colourVisual(option: string): ReactNode {
+  if (option === "mono") {
+    return (
+      <Sketch background="#ffffff">
+        <rect width="120" height="30" fill={BRAND} />
+        <rect x="12" y="11" width="44" height="7" rx="2" fill="#ffffff" />
+        <rect x="12" y="38" width="30" height="16" rx="3" fill="#2a2a8a" />
+        <rect x="46" y="38" width="30" height="16" rx="3" fill="#8f8fdc" />
+        <rect x="80" y="38" width="28" height="16" rx="3" fill="#d4d4f3" />
+      </Sketch>
+    )
+  }
+  if (option === "paper") {
+    return (
+      <Sketch background="#f6f1e7">
+        <rect x="12" y="12" width="50" height="7" rx="1" fill="#1f1a14" />
+        <TextLines x={12} y={26} widths={[92, 86, 64]} colour="#cfc4ae" />
+        <rect x="12" y="46" width="22" height="3" fill={BRAND} />
+      </Sketch>
+    )
+  }
   if (option === "dark") {
     return (
       <Sketch background="#111827">
@@ -151,6 +176,9 @@ function accentVisual(option: string): ReactNode {
     titleX = 22
   } else if (option === "band") {
     detail = <rect x="14" y="11" width="18" height="5" fill={BRAND} />
+  } else if (option === "dot") {
+    detail = <circle cx="17" cy="26" r="3" fill={BRAND} />
+    titleX = 24
   }
   return (
     <Sketch>
@@ -195,6 +223,25 @@ function coverVisual(option: string): ReactNode {
       </Sketch>
     )
   }
+  if (option === "panel") {
+    return (
+      <Sketch background={ground}>
+        <circle cx="96" cy="20" r="12" fill={WARM} opacity="0.85" />
+        <rect x="8" y="22" width="64" height="34" rx="5" fill="#33407a" opacity="0.95" stroke="#4b5a9a" />
+        <rect x="14" y="30" width="46" height="6" rx="1.5" fill="#ffffff" />
+        <rect x="14" y="44" width="20" height="6" rx="3" fill={WARM} />
+      </Sketch>
+    )
+  }
+  if (option === "minimal") {
+    return (
+      <Sketch background={ground}>
+        <rect x="10" y="18" width="22" height="1.5" fill="#ffffff" />
+        <rect x="10" y="24" width="78" height="11" rx="1.5" fill="#ffffff" />
+        <rect x="10" y="39" width="56" height="11" rx="1.5" fill="#ffffff" />
+      </Sketch>
+    )
+  }
   return (
     <Sketch background={ground}>
       <text x="62" y="34" fontFamily="system-ui, sans-serif" fontWeight={800} fontSize="26" fill="none" stroke="#ffffff" strokeOpacity="0.35" strokeWidth="0.8">2025</text>
@@ -227,6 +274,24 @@ function openerVisual(option: string): ReactNode {
       </Sketch>
     )
   }
+  if (option === "band") {
+    return (
+      <Sketch background={ground}>
+        <circle cx="86" cy="18" r="9" fill={WARM} />
+        <rect y="34" width="120" height="20" fill="#33407a" />
+        <rect x="10" y="40" width="52" height="7" rx="1.5" fill="#ffffff" />
+      </Sketch>
+    )
+  }
+  if (option === "index") {
+    return (
+      <Sketch background={ground}>
+        <text x="8" y="52" fontFamily="system-ui, sans-serif" fontWeight={800} fontSize="30" fill={WARM}>01</text>
+        <rect x="58" y="34" width="52" height="7" rx="1.5" fill="#ffffff" />
+        <rect x="58" y="45" width="34" height="5" rx="1.5" fill="#ffffff" opacity="0.6" />
+      </Sketch>
+    )
+  }
   if (option === "centred") {
     return (
       <Sketch background={ground}>
@@ -245,6 +310,15 @@ function openerVisual(option: string): ReactNode {
 
 /** Navigation: how readers move between chapters. */
 function navigationVisual(option: string): ReactNode {
+  if (option === "minimal") {
+    return (
+      <Sketch>
+        <rect x="92" y="6" width="20" height="9" rx="4.5" fill="#ffffff" stroke={LINE} />
+        <rect x="97" y="9.5" width="10" height="1.2" fill={INK} />
+        <TextLines x={12} y={24} widths={[70, 80, 74, 50]} />
+      </Sketch>
+    )
+  }
   if (option === "bar") {
     return (
       <Sketch>
@@ -346,6 +420,24 @@ function figuresVisual(option: string): ReactNode {
 /** Tables: four rows in each style. */
 function tablesVisual(option: string): ReactNode {
   const rows = [22, 31, 40, 49]
+  if (option === "boxed") {
+    return (
+      <Sketch background="#ffffff">
+        <rect x="12" y="8" width="96" height="10" rx="2" fill="#1e2a5a" />
+        <rect x="16" y="11.5" width="30" height="3" rx="1" fill="#ffffff" />
+        <rect x="70" y="11.5" width="14" height="3" rx="1" fill={WARM} />
+        <rect x="90" y="11.5" width="14" height="3" rx="1" fill="#ffffff" />
+        {rows.map((y, index) => (
+          <g key={y}>
+            {index % 2 === 1 && <rect x="12" y={y - 3.5} width="96" height="9" fill="#f1f3fa" />}
+            <rect x="16" y={y} width="34" height="2.4" rx="1.2" fill={LINE} />
+            <rect x="70" y={y} width="14" height="2.4" rx="1.2" fill="#94a3b8" />
+            <rect x="90" y={y} width="14" height="2.4" rx="1.2" fill="#94a3b8" />
+          </g>
+        ))}
+      </Sketch>
+    )
+  }
   return (
     <Sketch background="#ffffff">
       {option === "minimal" ? (
@@ -367,9 +459,273 @@ function tablesVisual(option: string): ReactNode {
   )
 }
 
+/** Heading style: the same title set four ways. */
+function titlesVisual(option: string): ReactNode {
+  const text = option === "caps" ? "ANNUAL" : option === "smallcaps" ? "Annual" : "Annual"
+  return (
+    <Sketch>
+      <text x="12" y="34" fontFamily="Georgia, serif" fontSize={option === "caps" ? 17 : 21}
+            fontWeight={option === "light" ? 400 : 700} letterSpacing={option === "caps" ? 2.4 : option === "smallcaps" ? 1.2 : -0.4}
+            fill={INK} style={option === "smallcaps" ? { fontVariantCaps: "all-small-caps" } : undefined}>{text}</text>
+      <TextLines x={12} y={44} widths={[92, 70]} />
+    </Sketch>
+  )
+}
+
+/** Home page: what follows the cover. */
+function homeVisual(option: string): ReactNode {
+  const cover = <rect width="120" height="18" fill="#1e2a5a" />
+  if (option === "figures") {
+    return (
+      <Sketch>
+        {cover}
+        <rect x="8" y="23" width="50" height="35" rx="3" fill="#1e2a5a" />
+        <rect x="14" y="44" width="26" height="7" rx="1.5" fill={WARM} />
+        {[[62, 23], [91, 23], [62, 42], [91, 42]].map(([x, y]) => (
+          <g key={`${x}-${y}`}>
+            <rect x={x} y={y} width="25" height="16" rx="2.5" fill="#ffffff" stroke={SOFT} />
+            <rect x={x + 4} y={y + 5} width="13" height="4" rx="1" fill={BRAND} />
+          </g>
+        ))}
+      </Sketch>
+    )
+  }
+  if (option === "index") {
+    return (
+      <Sketch>
+        {cover}
+        {[25, 34, 43, 52].map((y, index) => (
+          <g key={y}>
+            <text x="10" y={y + 4} fontFamily="system-ui, sans-serif" fontWeight={700} fontSize="5" fill={BRAND}>{`0${index + 1}`}</text>
+            <rect x="24" y={y} width={[60, 72, 48, 66][index]} height="4.5" rx="1" fill={INK} />
+            <rect x="10" y={y + 7} width="100" height="0.6" fill={LINE} />
+          </g>
+        ))}
+      </Sketch>
+    )
+  }
+  if (option === "story") {
+    return (
+      <Sketch>
+        {cover}
+        <rect y="20" width="120" height="44" fill="#26357a" />
+        <text x="10" y="40" fontFamily="system-ui, sans-serif" fontWeight={800} fontSize="15" fill="none" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="0.6">01</text>
+        <rect x="10" y="45" width="50" height="7" rx="1.5" fill="#ffffff" />
+        <circle cx="94" cy="36" r="9" fill={WARM} />
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch>
+      {cover}
+      {[8, 38, 68, 98].map((x) => <rect key={x} x={x} y="23" width="16" height="7" rx="1.5" fill={WARM} opacity="0.9" />)}
+      {[8, 46, 84].map((x) => <rect key={x} x={x} y="36" width="30" height="22" rx="3" fill="#1e2a5a" />)}
+    </Sketch>
+  )
+}
+
+/** Chapter list: four chapters in each look. */
+function contentsVisual(option: string): ReactNode {
+  if (option === "list" || option === "bigtype") {
+    const big = option === "bigtype"
+    return (
+      <Sketch>
+        {[10, 26, 42].map((y, index) => (
+          <g key={y}>
+            <rect x="10" y={y} width="100" height="0.7" fill={LINE} />
+            {big ? (
+              <>
+                <rect x="10" y={y + 3} width="8" height="2.5" rx="1" fill={BRAND} />
+                <rect x="10" y={y + 7} width={[78, 92, 60][index]} height="7" rx="1.5" fill={INK} />
+              </>
+            ) : (
+              <>
+                <text x="10" y={y + 10} fontFamily="system-ui, sans-serif" fontWeight={700} fontSize="6" fill={BRAND}>{`0${index + 1}`}</text>
+                <rect x="26" y={y + 5.5} width={[56, 70, 44][index]} height="5" rx="1" fill={INK} />
+              </>
+            )}
+          </g>
+        ))}
+      </Sketch>
+    )
+  }
+  if (option === "tiles") {
+    return (
+      <Sketch>
+        {[[8, 6], [62, 6], [8, 35], [62, 35]].map(([x, y], index) => (
+          <g key={`${x}-${y}`}>
+            <rect x={x} y={y} width="50" height="24" rx="3" fill={["#1e2a5a", "#26357a", "#2c4a6e", "#1b2544"][index]} />
+            <text x={x + 5} y={y + 11} fontFamily="system-ui, sans-serif" fontWeight={800} fontSize="8" fill={WARM}>{`0${index + 1}`}</text>
+            <rect x={x + 5} y={y + 16} width="26" height="3" rx="1" fill="#ffffff" />
+          </g>
+        ))}
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch>
+      {[[8, 6], [62, 6], [8, 35], [62, 35]].map(([x, y]) => (
+        <g key={`${x}-${y}`}>
+          <rect x={x} y={y} width="50" height="24" rx="3" fill="#1e2a5a" />
+          <circle cx={x + 36} cy={y + 9} r="5" fill={WARM} />
+          <rect x={x + 5} y={y + 16} width="24" height="3" rx="1" fill="#ffffff" />
+        </g>
+      ))}
+    </Sketch>
+  )
+}
+
+/** Page layout: one page of text in each arrangement. */
+function layoutVisual(option: string): ReactNode {
+  if (option === "editorial") {
+    return (
+      <Sketch>
+        <rect x="10" y="12" width="26" height="6" rx="1.5" fill={INK} />
+        <TextLines x={46} y={12} widths={[62, 58, 62, 50, 60, 40]} gap={7} />
+      </Sketch>
+    )
+  }
+  if (option === "magazine") {
+    return (
+      <Sketch>
+        <rect x="38" y="8" width="44" height="6" rx="1.5" fill={INK} />
+        <TextLines x={10} y={22} widths={[46, 42, 46, 30]} gap={7} />
+        <rect x="59.5" y="22" width="0.6" height="26" fill={LINE} />
+        <TextLines x={64} y={22} widths={[46, 44, 40, 46]} gap={7} />
+      </Sketch>
+    )
+  }
+  if (option === "bands") {
+    return (
+      <Sketch background="#ffffff">
+        <rect y="0" width="120" height="20" fill="#ffffff" />
+        <TextLines x={14} y={7} widths={[80, 64]} />
+        <rect y="21" width="120" height="21" fill="#e5e7f7" />
+        <TextLines x={14} y={28} widths={[86, 58]} colour="#b9bce6" />
+        <rect y="43" width="120" height="21" fill="#1e2a5a" />
+        <rect x="14" y="50" width="46" height="6" rx="1.5" fill="#ffffff" />
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch>
+      <rect x="32" y="12" width="56" height="6" rx="1.5" fill={INK} />
+      <TextLines x={26} y={24} widths={[68, 62, 68, 50, 64]} gap={7} />
+    </Sketch>
+  )
+}
+
+/** Buttons: the same button four ways. */
+function buttonsVisual(option: string): ReactNode {
+  const shared = { x: 30, y: 24, width: 60, height: 16 }
+  if (option === "text") {
+    return (
+      <Sketch>
+        <rect x="36" y="28" width="40" height="5" rx="1" fill={BRAND} />
+        <rect x="36" y="37" width="48" height="1.6" fill={BRAND} />
+        <path d="M80 30.5h6m-2.5-2.5 2.5 2.5-2.5 2.5" stroke={BRAND} strokeWidth="1.4" fill="none" />
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch>
+      <rect {...shared} rx={option === "square" ? 2 : 8}
+            fill={option === "outline" ? "none" : BRAND} stroke={option === "outline" ? BRAND : "none"} strokeWidth="1.6" />
+      <rect x="44" y="30" width="26" height="4" rx="1" fill={option === "outline" ? BRAND : "#ffffff"} />
+    </Sketch>
+  )
+}
+
+/** Header: the bar over the cover. */
+function headerVisual(option: string): ReactNode {
+  const ground = "#1e2a5a"
+  if (option === "capsule") {
+    return (
+      <Sketch background={ground}>
+        <rect x="8" y="6" width="104" height="13" rx="6.5" fill="#ffffff" opacity="0.92" />
+        <rect x="13" y="9.5" width="16" height="6" rx="3" fill={INK} opacity="0.85" />
+        <rect x="94" y="9.5" width="14" height="6" rx="3" fill="none" stroke={INK} />
+        <rect x="10" y="38" width="56" height="8" rx="1.5" fill="#ffffff" />
+      </Sketch>
+    )
+  }
+  if (option === "solid") {
+    return (
+      <Sketch background={ground}>
+        <rect width="120" height="17" fill="#ffffff" />
+        <rect x="8" y="5.5" width="16" height="6" rx="1.5" fill={INK} opacity="0.85" />
+        <rect x="96" y="5.5" width="16" height="6" rx="3" fill="none" stroke={INK} />
+        <rect x="10" y="38" width="56" height="8" rx="1.5" fill="#ffffff" />
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch background={ground}>
+      <rect x="8" y="6" width="16" height="7" rx="1.5" fill="#ffffff" />
+      {option === "minimal"
+        ? <g><rect x="102" y="8" width="10" height="1.4" fill="#ffffff" /><rect x="102" y="11" width="10" height="1.4" fill="#ffffff" /></g>
+        : <rect x="94" y="5.5" width="18" height="8" rx="4" fill="none" stroke="#ffffff" />}
+      <rect x="10" y="38" width="56" height="8" rx="1.5" fill="#ffffff" />
+    </Sketch>
+  )
+}
+
+/** Up next: the end of a page. */
+function nextVisual(option: string): ReactNode {
+  if (option === "card") {
+    return (
+      <Sketch>
+        <rect x="10" y="14" width="100" height="36" rx="5" fill="#ffffff" stroke={SOFT} />
+        <rect x="18" y="22" width="16" height="3" rx="1" fill="#94a3b8" />
+        <rect x="18" y="30" width="54" height="8" rx="1.5" fill={INK} />
+        <circle cx="96" cy="32" r="7" fill="none" stroke={WARM} strokeWidth="1.6" />
+      </Sketch>
+    )
+  }
+  if (option === "minimal") {
+    return (
+      <Sketch>
+        <rect x="10" y="26" width="100" height="0.8" fill={LINE} />
+        <rect x="10" y="33" width="44" height="6" rx="1.5" fill={INK} />
+        <circle cx="104" cy="36" r="4.5" fill="none" stroke={WARM} strokeWidth="1.4" />
+      </Sketch>
+    )
+  }
+  return (
+    <Sketch>
+      <rect x="10" y="12" width="16" height="3" rx="1" fill="#94a3b8" />
+      <rect x="10" y="22" width="78" height="16" rx="2" fill={INK} />
+      <circle cx="102" cy="30" r="11" fill="none" stroke={WARM} strokeWidth="2" />
+    </Sketch>
+  )
+}
+
+/** Dividers: what sits between two blocks. */
+function dividersVisual(option: string): ReactNode {
+  return (
+    <Sketch>
+      <TextLines x={14} y={8} widths={[92, 80, 60]} />
+      {option === "line" && <rect x="14" y="31.5" width="92" height="0.8" fill="#94a3b8" />}
+      {option === "ornament" && [54, 60, 66].map((x) => <circle key={x} cx={x} cy="32" r="1.6" fill={BRAND} />)}
+      {option === "numbered" && (
+        <text x="14" y="44" fontFamily="system-ui, sans-serif" fontWeight={700} fontSize="5.5" letterSpacing="1" fill={BRAND}>02</text>
+      )}
+      <TextLines x={14} y={option === "numbered" ? 50 : 42} widths={[88, 70]} />
+    </Sketch>
+  )
+}
+
 const DRAWERS: Record<DesignPartKey, (option: string) => ReactNode> = {
+  buttons: buttonsVisual,
+  header: headerVisual,
+  next: nextVisual,
+  dividers: dividersVisual,
   fonts: fontsVisual,
   headings: headingsVisual,
+  titles: titlesVisual,
+  home: homeVisual,
+  contents: contentsVisual,
+  layout: layoutVisual,
   colour: colourVisual,
   shape: shapeVisual,
   spacing: spacingVisual,

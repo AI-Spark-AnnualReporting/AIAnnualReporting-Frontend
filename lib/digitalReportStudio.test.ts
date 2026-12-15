@@ -11,18 +11,27 @@ import assert from "node:assert/strict"
 
 import type { DesignCatalogue, SceneInfo, SiteDesign } from "./api/digitalReport.ts"
 import {
-  MAX_MESSAGE_CHARS, MAX_UNDO, answerName, changeText, counterText, designDifferences, designSummary,
+  MAX_MESSAGE_CHARS, MAX_UNDO, TOPIC_GROUPS, answerName, changeText, closestDirection, counterText,
+  designDifferences, designSummary, matchingDirection, partsDiffering, styleName,
   isTyping, isUndoKey, messageProblem, nextQuestion, optionName, partsForTarget, placeholderFor, pushUndo,
   questionProgress, siteWideNote, targetFrom, targetTitle, tidyMessage,
 } from "./digitalReportStudio.ts"
 
 const DEFAULTS: SiteDesign = {
-  fonts: "brand", headings: "strong", colour: "rich", shape: "soft", spacing: "balanced", accent: "none",
-  cover: "statement", opener: "number", navigation: "floating", motion: "lively", figures: "cards", tables: "lined",
+  fonts: "brand", headings: "strong", titles: "normal", colour: "rich", shape: "soft", spacing: "balanced", accent: "none",
+  buttons: "pill", home: "classic", contents: "cards", layout: "centred",
+  cover: "statement", opener: "number", header: "clear", navigation: "floating", next: "big", dividers: "none",
+  motion: "lively", figures: "cards", tables: "lined",
+}
+const SWISS: SiteDesign = {
+  ...DEFAULTS, fonts: "technical", titles: "caps", colour: "light", shape: "sharp", accent: "index", home: "index",
+  contents: "list", layout: "editorial", cover: "year", opener: "quiet", navigation: "index", motion: "calm",
+  figures: "ledger", tables: "minimal",
 }
 
 const CATALOGUE: DesignCatalogue = {
   defaults: DEFAULTS,
+  directions: [{ key: "swiss", name: "Swiss precise", line: "Grid-sharp", design: SWISS }],
   parts: [
     { key: "fonts", name: "Fonts", about: "Typefaces.", options: [
       { key: "brand", name: "Brand", line: "" }, { key: "classic", name: "Classic", line: "" }] },
@@ -62,7 +71,11 @@ assert.equal(targetTitle(targetFrom("part:opener:p-1")!, SCENES), "Chapter opene
 
 // The options a piece gets, most relevant first.
 assert.deepEqual(partsForTarget(targetFrom("part:cover"), SCENES), ["cover", "headings"])
-assert.deepEqual(partsForTarget(targetFrom("part:navigation"), SCENES), ["navigation"])
+assert.deepEqual(partsForTarget(targetFrom("part:navigation"), SCENES), ["header", "navigation"])
+assert.deepEqual(partsForTarget(targetFrom("part:next"), SCENES), ["next", "dividers"])
+assert.deepEqual(partsForTarget(targetFrom("part:glance"), SCENES), ["home", "figures"])
+assert.deepEqual(partsForTarget(targetFrom("part:contents"), SCENES), ["contents", "home"])
+assert.equal(targetTitle(targetFrom("part:contents")!, SCENES), "Chapter list")
 assert.deepEqual(partsForTarget(targetFrom("scene:aGk.0"), SCENES), ["figures"])
 assert.deepEqual(partsForTarget(targetFrom("scene:aGk.1"), SCENES), ["tables"])
 assert.deepEqual(partsForTarget(targetFrom("scene:gone.9"), SCENES), [])
@@ -105,13 +118,36 @@ assert.equal(changeText(CATALOGUE, { kind: "block", block: "aGk.0", action: "mov
 assert.equal(changeText(CATALOGUE, { kind: "block", block: "gone", action: "move", direction: "up" }, SCENES),
   "Block moved up")
 
-assert.deepEqual(designSummary(CATALOGUE, DEFAULTS), [])
-assert.deepEqual(designSummary(CATALOGUE, { ...DEFAULTS, fonts: "classic", shape: "sharp" }), ["Fonts: Classic", "Shape: Sharp"])
+assert.deepEqual(designSummary(CATALOGUE, DEFAULTS), ["Style: The standard design"])
+assert.deepEqual(designSummary(CATALOGUE, { ...DEFAULTS, fonts: "classic", shape: "sharp" }),
+  ["Style: Your own style", "Fonts: Classic", "Shape: Sharp"])
 assert.deepEqual(designSummary(null, DEFAULTS), [])
+
+// ── Style directions ────────────────────────────────────────────────────────
+
+assert.equal(styleName(CATALOGUE, SWISS), "Swiss precise")
+assert.equal(matchingDirection(CATALOGUE, SWISS), "swiss")
+// A few parts changed: still "based on" the style, and the chips say what changed.
+assert.equal(styleName(CATALOGUE, { ...SWISS, shape: "soft", colour: "dark" }), "Swiss precise, adjusted")
+assert.equal(matchingDirection(CATALOGUE, { ...SWISS, shape: "soft" }), null)
+assert.deepEqual(designSummary(CATALOGUE, { ...SWISS, shape: "soft" }), ["Style: Swiss precise, adjusted", "Shape: Soft"])
+// Too far from every style: the PM's own.
+assert.equal(closestDirection(CATALOGUE, { ...DEFAULTS, fonts: "classic" }), null)
+assert.equal(styleName(CATALOGUE, DEFAULTS), "The standard design")
+assert.equal(styleName(null, DEFAULTS), "")
+assert.equal(partsDiffering(SWISS, SWISS), 0)
+assert.equal(closestDirection({ ...CATALOGUE, directions: [] }, SWISS), null)
+
+// Every part is in exactly one topic group.
+{
+  const grouped = TOPIC_GROUPS.flatMap((group) => group.parts)
+  assert.equal(grouped.length, 20)
+  assert.equal(new Set(grouped).size, 20)
+}
 
 assert.deepEqual(designDifferences(DEFAULTS, { ...DEFAULTS, shape: "sharp" }), [{ part: "shape", option: "sharp" }])
 assert.deepEqual(designDifferences(DEFAULTS, DEFAULTS), [])
-assert.equal(designDifferences(null, DEFAULTS).length, 12)
+assert.equal(designDifferences(null, DEFAULTS).length, 20)
 assert.deepEqual(designDifferences(DEFAULTS, null), [])
 
 // ── The four questions ──────────────────────────────────────────────────────

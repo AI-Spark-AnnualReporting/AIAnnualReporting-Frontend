@@ -40,6 +40,8 @@ interface OptionGridProps {
   disabled?: boolean
   /** "sketch": a drawing above the words. "icon": a small icon beside them. */
   look?: "sketch" | "icon"
+  /** A taller drawing (the style directions' tiny websites). */
+  tall?: boolean
 }
 
 /** Move focus between the cards with the arrow keys (two columns). */
@@ -58,7 +60,7 @@ function nextIndex(key: string, index: number, count: number, columns: number): 
  *
  * @param props see OptionGridProps
  */
-export function OptionGrid({ label, items, selected, onChoose, disabled = false, look = "sketch" }: OptionGridProps) {
+export function OptionGrid({ label, items, selected, onChoose, disabled = false, look = "sketch", tall = false }: OptionGridProps) {
   const cards = useRef<(HTMLButtonElement | null)[]>([])
   const focusable = selected !== null && items.some((item) => item.key === selected) ? selected : items[0]?.key
 
@@ -99,7 +101,7 @@ export function OptionGrid({ label, items, selected, onChoose, disabled = false,
             )}
           >
             {look === "sketch" ? (
-              <span className="block h-[62px] w-full overflow-hidden border-b border-slate-100">{item.visual}</span>
+              <span className={cn("block w-full overflow-hidden border-b border-slate-100", tall ? "h-[92px]" : "h-[62px]")}>{item.visual}</span>
             ) : (
               <span
                 className={cn(

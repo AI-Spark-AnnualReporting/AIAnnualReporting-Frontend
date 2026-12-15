@@ -7,7 +7,7 @@
  */
 
 import type {
-  AssistantAnswer, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignOption, DesignPart,
+  AssistantAnswer, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignOption, DesignPart,
   DesignPartKey, DesignRepair, DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo,
   SceneInfo, SceneType, SiteDesign,
 } from "./api/digitalReport.ts"
@@ -105,8 +105,9 @@ export function previewFromResponse(raw: unknown): DigitalReportPreview | null {
 
 /** The twelve design parts, in the catalogue's order. */
 export const DESIGN_PART_KEYS: readonly DesignPartKey[] = [
-  "fonts", "headings", "colour", "shape", "spacing", "accent",
-  "cover", "opener", "navigation", "motion", "figures", "tables",
+  "fonts", "headings", "titles", "colour", "shape", "spacing", "accent", "buttons",
+  "home", "contents", "layout",
+  "cover", "opener", "header", "navigation", "next", "dividers", "motion", "figures", "tables",
 ]
 
 /** True for one of the twelve part keys. */
@@ -243,7 +244,15 @@ export function cleanCatalogue(value: unknown): DesignCatalogue | null {
         typeof question.question !== "string" || answers.length === 0) continue
     questions.push({ key, question: question.question, answers })
   }
-  return { parts, brief_questions: questions, defaults }
+  const directions: DesignDirection[] = []
+  for (const item of Array.isArray(raw.directions) ? raw.directions : []) {
+    const direction = (item && typeof item === "object" ? item : {}) as Record<string, unknown>
+    const key = shortKey(direction.key)
+    const design = cleanDesign(direction.design)
+    if (!key || !design || typeof direction.name !== "string" || !direction.name.trim()) continue
+    directions.push({ key, name: direction.name.trim(), line: textOrEmpty(direction.line).trim(), design })
+  }
+  return { parts, directions, brief_questions: questions, defaults }
 }
 
 const SCENE_TYPES: readonly SceneType[] = ["prose", "figures", "statement", "table", "people"]
@@ -339,16 +348,23 @@ export const VARIANT_TEXT: Record<SceneType, Record<string, { name: string; desc
     flow: { name: "Side heading", description: "The heading stays beside the text as you scroll." },
     columns: { name: "Two columns", description: "The heading across the top, the text in two columns." },
     focus: { name: "Focused", description: "One narrow, larger column, for a letter or key message." },
+    lead: { name: "Big introduction", description: "The first paragraph set large, the rest below it." },
+    card: { name: "Card", description: "The text on a raised panel with a coloured edge." },
   },
   figures: {
     cards: { name: "Cards", description: "A grid of cards that expand on hover." },
     spotlight: { name: "Spotlight", description: "The first figure huge across the screen, the rest as cards." },
     stack: { name: "Stacking deck", description: "Cards pin and pile up like a deck as you scroll." },
     band: { name: "Sliding band", description: "The cards slide sideways as you scroll down." },
+    row: { name: "Row", description: "Every figure in one row, divided by thin rules." },
+    list: { name: "List", description: "Label and value rows, like a financial statement." },
+    big: { name: "Big numbers", description: "Each figure huge on its own line, the comparison beside it." },
   },
   statement: {
     lit: { name: "Light-up words", description: "The words light up one by one as you scroll." },
     poster: { name: "Poster", description: "A full-width colour block with giant quote marks." },
+    centred: { name: "Centred", description: "Calm and centred, the key phrase highlighted." },
+    split: { name: "Split", description: "The quote mark and the name beside the quote." },
   },
   table: {
     table: { name: "Full table", description: "Every row, with the header and first column held in place." },
@@ -364,6 +380,7 @@ export const VARIANT_TEXT: Record<SceneType, Record<string, { name: string; desc
   people: {
     cards: { name: "Cards", description: "A grid of people that expand to their bio." },
     list: { name: "List", description: "Full-width rows, for a board or a long list." },
+    wall: { name: "Wall", description: "Compact faces and names, many per row." },
   },
 }
 

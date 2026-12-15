@@ -73,10 +73,11 @@ export interface SavedInfo {
   saved_by: string | null
 }
 
-/** The twelve design parts, each applied to the whole website. */
+/** The twenty design parts, each applied to the whole website. */
 export type DesignPartKey =
-  | "fonts" | "headings" | "colour" | "shape" | "spacing" | "accent"
-  | "cover" | "opener" | "navigation" | "motion" | "figures" | "tables"
+  | "fonts" | "headings" | "titles" | "colour" | "shape" | "spacing" | "accent" | "buttons"
+  | "home" | "contents" | "layout"
+  | "cover" | "opener" | "header" | "navigation" | "next" | "dividers" | "motion" | "figures" | "tables"
 
 /** The website's design: one option per part. */
 export type SiteDesign = Record<DesignPartKey, string>
@@ -109,9 +110,18 @@ export interface BriefQuestion {
 /** The PM's answers to the four questions (any may be missing). */
 export type DesignBrief = Partial<Record<BriefQuestion["key"], string>>
 
+/** A curated style direction: every part set at once (a starting point). */
+export interface DesignDirection {
+  key: string
+  name: string
+  line: string
+  design: SiteDesign
+}
+
 /** What the studio can offer, read from the server (the one source of truth). */
 export interface DesignCatalogue {
   parts: DesignPart[]
+  directions: DesignDirection[]
   brief_questions: BriefQuestion[]
   defaults: SiteDesign
 }
