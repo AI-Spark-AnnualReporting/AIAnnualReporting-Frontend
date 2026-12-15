@@ -6,6 +6,7 @@ import {
   useSession,
   useAdditionalInsights,
   useSetInsightInclusion,
+  useIncludeAllInsights,
   useInsightSources,
 } from "@/hooks/useSessions"
 import { PageLoader, Spinner } from "@/components/ui/spinner"
@@ -111,6 +112,7 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
   const { data: sessionData, isLoading: sessionLoading } = useSession(id)
   const { data, isLoading, isFetching, isError } = useAdditionalInsights(id)
   const setInclusion = useSetInsightInclusion(id)
+  const includeAll = useIncludeAllInsights(id)
 
   // One card's source open at a time — the source blocks are long, and two
   // expanded at once makes them hard to tell apart.
@@ -130,6 +132,7 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
 
   const items = data?.items ?? []
   const hasContent = data?.has_content ?? items.length > 0
+  const allIncluded = items.length > 0 && items.every((item) => item.included)
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -170,6 +173,34 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
             <span className="font-medium text-slate-600">Show verbatim source</span> on
             any card to read exactly what will be used.
           </p>
+        </div>
+      )}
+
+      {hasContent && items.length > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-slate-500">
+            {items.filter((item) => item.included).length} of {items.length} included
+          </p>
+          <Button
+            size="sm"
+            variant={allIncluded ? "default" : "outline"}
+            className={
+              allIncluded
+                ? "h-9 rounded-lg bg-indigo-600 text-white hover:bg-indigo-600"
+                : "h-9 rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }
+            disabled={allIncluded || includeAll.isPending || setInclusion.isPending}
+            onClick={() => includeAll.mutate()}
+          >
+            {includeAll.isPending ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : allIncluded ? (
+              <Check className="mr-1.5 h-3.5 w-3.5" />
+            ) : (
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            {allIncluded ? "All included" : "Include all"}
+          </Button>
         </div>
       )}
 
@@ -216,7 +247,7 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
                           ? "h-8 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
                           : "h-8 rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                       }
-                      disabled={isPending}
+                      disabled={isPending || includeAll.isPending}
                       onClick={() =>
                         setInclusion.mutate({ insightId: item.id, included: !item.included })
                       }

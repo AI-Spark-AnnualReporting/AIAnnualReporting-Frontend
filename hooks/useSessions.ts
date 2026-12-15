@@ -268,6 +268,24 @@ export function useSetInsightInclusion(sessionId: string) {
 }
 
 /**
+ * Include every insight card in one call. Like the single toggle, the response
+ * is the full list and goes straight into the cache (no refetch, so no LLM
+ * re-run).
+ */
+export function useIncludeAllInsights(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => departmentApi.includeAllInsights(sessionId),
+    onSuccess: (data) => {
+      qc.setQueryData(["session", sessionId, "additional-insights"], data)
+    },
+    onError: () => {
+      toast.error("Couldn't include all the cards — please try again.")
+    },
+  })
+}
+
+/**
  * The verbatim source chunks behind one insight card.
  * Only runs once `insightId` is non-empty — the page passes "" until a card is
  * expanded, the same enable-by-truthy-id idiom used elsewhere in this file.

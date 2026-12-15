@@ -218,6 +218,15 @@ export const departmentApi = {
   // Flip one insight card's included flag. Fast (no LLM/embedding work) — just
   // toggles a stored field. Takes effect on the next outline/draft generation,
   // not retroactively. Returns the full updated list.
+  // Include every additional-insights card in one write. Returns the full
+  // updated list, like the single-card toggle.
+  includeAllInsights: async (sessionId: string): Promise<AdditionalInsightsResponse> => {
+    const { data } = await apiClient.post(
+      `/department/sessions/${sessionId}/additional-insights/include-all`
+    )
+    return data
+  },
+
   setInsightInclusion: async (
     sessionId: string,
     insightId: string,
@@ -326,10 +335,14 @@ export const departmentApi = {
 
   // Download the session's questions as a PDF. The backend regenerates the file
   // on every call (not stored), so the response is a binary stream.
-  downloadQuestions: async (sessionId: string): Promise<{ blob: Blob; filename: string }> => {
+  // withAnswers adds each question's SAVED answer under it.
+  downloadQuestions: async (
+    sessionId: string,
+    withAnswers: boolean = false,
+  ): Promise<{ blob: Blob; filename: string }> => {
     const response = await apiClient.get(
       `/department/sessions/${sessionId}/questions/download`,
-      { responseType: "blob" }
+      { responseType: "blob", params: { with_answers: withAnswers } }
     )
     const disposition = response.headers["content-disposition"] as string | undefined
     const filename =
