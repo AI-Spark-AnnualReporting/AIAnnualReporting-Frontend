@@ -21,7 +21,7 @@
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import {
-  ArrowLeft, Code2, Globe, Layers, ListChecks, Loader2, Palette, PanelLeftClose, PanelLeftOpen,
+  ArrowLeft, Globe, Layers, ListChecks, Loader2, Palette, PanelLeftClose, PanelLeftOpen,
   RefreshCw,
 } from "lucide-react"
 import Link from "next/link"
@@ -88,7 +88,6 @@ import { TemplateCardGrid } from "./TemplateCardGrid"
 import { TEMPLATE_NAMES } from "./TemplateMini"
 import { CoverDesignPanel } from "./CoverDesignPanel"
 import { TocDesignPanel } from "./TocDesignPanel"
-import { UnitJsonPanel } from "./UnitJsonPanel"
 
 // Mirrors the engine's template list. Appended to a section's saved cards so
 // the column always offers every choice, even when the recommendation lookup
@@ -321,7 +320,6 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
   const [previewKey, setPreviewKey] = useState<string | null>(null)
   // The "create a custom template" panel, in place of the page on the right.
   const [customOpen, setCustomOpen] = useState(false)
-  const [jsonOpen, setJsonOpen] = useState(false)
   const [previewMode, setPreviewMode] = useState(false)
   // Collapsed to a sliver so the preview gets the screen. Driven from the
   // handlers below rather than from an effect on previewMode: an effect would
@@ -1093,15 +1091,6 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                     variant="ghost"
                     size="sm"
                     className="h-8"
-                    onClick={() => setJsonOpen(true)}
-                  >
-                    <Code2 className="mr-1.5 h-3.5 w-3.5" />
-                    View JSON
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8"
                     onClick={() => reExtract(section.section_code)}
                     disabled={extract.isPending || extractCredits.blocked}
                     title={extractCredits.reason ?? undefined}
@@ -1256,7 +1245,6 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
         </div>
       </div>
 
-      <UnitJsonPanel unit={unit} open={jsonOpen} onOpenChange={setJsonOpen} />
       {/* The colours modal — the same one the other report kinds use, narrowed
           to its palette half. It seeds itself from the design record (own
           colours, else the company default), so nothing is passed in here but

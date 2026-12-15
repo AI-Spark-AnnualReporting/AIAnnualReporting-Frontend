@@ -18,14 +18,12 @@ import {
   TriangleAlert,
 } from "lucide-react"
 import type { DesignSection } from "@/lib/api/createDesign"
-import { CUSTOM_TEMPLATE_KEY, SHOW_CUSTOM_TEMPLATES } from "@/lib/customTemplate"
 import {
   LANDSCAPE_COVER_NAMES, LANDSCAPE_TOC_NAMES, pickedKey, type Orientation,
 } from "@/lib/orientation"
 import { isReportGeneratedSection } from "@/lib/section-filters"
 import { cn } from "@/lib/utils"
 
-import { TEMPLATE_NAMES } from "./TemplateMini"
 
 export interface RailSelection {
   code: string
@@ -218,9 +216,8 @@ export function CreateDesignRail({
         const active = selected?.code === section.section_code
         const busy = busyCode === section.section_code
         const only = units[0]
-        const picked = only ? pickedKey(only, orientation) : null
-        // While custom templates are hidden, a saved custom pick shows no chip.
-        const onlyPick = picked === CUSTOM_TEMPLATE_KEY && !SHOW_CUSTOM_TEMPLATES ? null : picked
+        // No template-name chip next to the title (removed 2026-12-09, user's
+        // call): the rail shows only status chips (not laid out, changed, retry).
 
         return (
           <div key={section.section_code}>
@@ -289,17 +286,6 @@ export function CreateDesignRail({
                 >
                   Retry
                 </button>
-              ) : onlyPick ? (
-                <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-                  {TEMPLATE_NAMES[onlyPick] ?? onlyPick}
-                </span>
-              ) : only && orientation === "landscape" ? (
-                // Not an error: an unpicked landscape section still prints,
-                // in the plain two-column layout. Muted to say "nothing chosen
-                // yet" rather than "something is wrong".
-                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">
-                  Plain layout
-                </span>
               ) : null}
             </div>
 
