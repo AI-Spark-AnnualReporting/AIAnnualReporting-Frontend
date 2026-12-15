@@ -18,7 +18,14 @@
  * a time, instant press feedback, critically damped motion, materials only
  * over the website).
  *
- * Plan: Centriton/.claude/plans/digital-report-design-studio.md
+ * Speed (2026-12-15): an option that only switches a style (most of them)
+ * shows on the website at once; the build behind it asks for no page and
+ * only brings the new Saved / Unsaved state. Everything else builds the
+ * website again, from a report read the server keeps for the studio's
+ * clicks (Rebuild reads the report again).
+ *
+ * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
+ * digital-report-studio-speed.md
  */
 
 import { useRouter } from "next/navigation"
@@ -31,14 +38,14 @@ import { useDigitalReport } from "@/hooks/useDigitalReport"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { useSitemapDraft } from "@/hooks/useWebSitemap"
 import type {
-  DesignPartKey, DigitalReportDraft, DigitalReportLayout, DigitalReportPreview, SiteDesign,
+  DesignPartKey, DigitalReportDraft, DigitalReportLayout, DigitalReportPreview, ReportRead, SiteDesign,
 } from "@/lib/api/digitalReport"
 import {
   actionErrorText, downloadBlockedReason, previewErrorText, sameLayout, saveStateOf, saveStatusText,
 } from "@/lib/digitalReport"
 import {
-  answerName, changeText, designDifferences, designSummary, isTyping, isUndoKey, messageProblem, nextQuestion,
-  optionName, partName, pushUndo, targetFrom, tidyMessage, type UndoEntry,
+  answerName, canSwitchInstantly, changeText, designDifferences, designSummary, isTyping, isUndoKey, messageProblem,
+  nextQuestion, optionName, partName, pushUndo, shownDesign, targetFrom, tidyMessage, type UndoEntry,
 } from "@/lib/digitalReportStudio"
 import { SCENE_TYPE_NAMES, variantName } from "@/lib/digitalReport"
 import { cn } from "@/lib/utils"
@@ -126,20 +133,25 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const sitemapSnapshot = JSON.stringify(sitemap.draft)
   const pagesOutdated = built !== null && built.sitemapSnapshot !== sitemapSnapshot
   const designChanged = design !== null && savedDesign !== null && designDifferences(savedDesign, design).length > 0
+  // A build of instant options draws no page: the website already shows the
+  // change, so nothing covers or dims it (Save waits for it, a second at most).
+  const quietBuild = build.isPending && build.variables?.withPage === false
+  const fullBuild = build.isPending && !quietBuild
   const saveState = saveStateOf({
     saved,
     previewFingerprint: preview?.fingerprint ?? null,
     pagesChanged: sitemap.dirty || pagesOutdated,
     layoutChanged: !sameLayout(report.draftLayout, savedLayout) || designChanged,
+    draftPending: build.isPending,
   })
   const work: StudioWork = suggest.isPending
     ? "suggest"
     : assistant.isPending
       ? "assistant"
-      : build.isPending || editLayout.isPending
+      : fullBuild || editLayout.isPending
         ? hasWebsite ? "update" : "first"
         : null
-  const busy = work !== null || save.isPending
+  const busy = work !== null || save.isPending || quietBuild
   // Design options stay open while the website updates from an earlier
   // option (the latest answer wins), but not while blocks are moving.
   const designBusy = work === "first" || work === "suggest" || work === "assistant" || editLayout.isPending || save.isPending
@@ -155,6 +167,8 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
       : null
 
   const topUndoId = undoStack.length ? undoStack[undoStack.length - 1].id : null
+  // What the website should look like now; the canvas switches the instant parts of it at once.
+  const shown = design ? shownDesign(design, preview?.repairs ?? []) : null
 
   /** The live step at the end of the conversation. */
   function currentStep(): ChatStep {
@@ -186,11 +200,33 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     download.reset()
   }
 
-  /** Build the website from a draft; `then` runs with the new preview. */
-  function runBuild(draft: DigitalReportDraft, then?: (preview: DigitalReportPreview) => void) {
+  /**
+   * Build the website from a draft; `then` runs with the new preview.
+   *
+   * @param reportRead "opening" (the studio just opened) or "fresh"
+   *        (Rebuild): how recent the server's read of the report must be.
+   *        Such a build always draws the page.
+   */
+  function runBuild(draft: DigitalReportDraft, then?: (preview: DigitalReportPreview) => void,
+                    reportRead?: ReportRead) {
     clearErrors()
-    retry.current = () => runBuild(draft, then)
-    build.mutate({ draft, sequence: report.nextSequence() }, { onSuccess: (result) => then?.(result.preview) })
+    retry.current = () => runBuild(draft, then, reportRead)
+    const withPage = reportRead !== undefined || !websiteShowsDraft(draft)
+    build.mutate({ draft, sequence: report.nextSequence(), withPage, reportRead },
+      { onSuccess: (result) => then?.(result.preview) })
+  }
+
+  /**
+   * True when the website on screen can show this draft by itself: the same
+   * pages and blocks, and only instant options changed (the canvas switches
+   * them at once). Never while a build that draws a page is on its way: its
+   * page must not be skipped.
+   */
+  function websiteShowsDraft(draft: DigitalReportDraft): boolean {
+    if (!built || fullBuild) return false
+    if (JSON.stringify(draft.sitemap ?? null) !== built.sitemapSnapshot) return false
+    if (!sameLayout(draft.layout, built.preview.layout)) return false
+    return canSwitchInstantly(catalogue, built.preview.design, draft.design ?? null)
   }
 
   /** Remember how to take a change back. */
@@ -206,7 +242,8 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     if (openedSaved.current || !report.draftReady || sitemap.query.isLoading) return
     if (!saved || built !== null || build.isPending) return
     openedSaved.current = true
-    runBuild(draftWith())
+    // The server started reading the report when the studio opened.
+    runBuild(draftWith(), undefined, "opening")
     // runBuild is a plain function of this render; the guard above makes it run once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report.draftReady, sitemap.query.isLoading, saved, built, build.isPending])
@@ -474,7 +511,10 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         errorText={canvasError}
         onRetry={() => retry.current?.()}
         pagesOutdated={pagesOutdated}
-        onRebuild={() => runBuild(draftWith())}
+        onRebuild={() => runBuild(draftWith(), undefined, "fresh")}
+        onShowPages={() => runBuild(draftWith())}
+        catalogue={catalogue}
+        shownDesign={shown}
         picking={picking}
         onPickingChange={setPicking}
         target={targetValue}

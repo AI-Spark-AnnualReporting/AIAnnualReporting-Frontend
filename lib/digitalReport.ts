@@ -64,19 +64,23 @@ function cleanNotes(value: unknown): string[] {
  * counts are tidied instead of breaking the screen.
  *
  * @param raw the response body
- * @returns the preview, or null when there is no page in it
+ * @param withoutPage the build asked for no page (an instant option): then
+ *        an answer without `html` is expected, and its html is ""
+ * @returns the preview, or null when there is no page in it (or, without a
+ *          page, when it is not a preview answer at all)
  */
-export function previewFromResponse(raw: unknown): DigitalReportPreview | null {
+export function previewFromResponse(raw: unknown, withoutPage = false): DigitalReportPreview | null {
   if (!raw || typeof raw !== "object") return null
   const body = raw as Record<string, unknown>
-  if (typeof body.html !== "string" || !body.html.trim()) return null
+  const hasPage = typeof body.html === "string" && body.html.trim() !== ""
+  if (withoutPage ? typeof body.fingerprint !== "string" || !body.fingerprint : !hasPage) return null
 
   const counts = (body.counts && typeof body.counts === "object" ? body.counts : {}) as Record<
     string,
     unknown
   >
   const preview: DigitalReportPreview = {
-    html: body.html,
+    html: hasPage ? (body.html as string) : "",
     notes: cleanNotes(body.notes),
     counts: {
       pages: countOrZero(counts.pages),
@@ -205,7 +209,10 @@ function cleanOption(value: unknown): DesignOption | null {
   const raw = value as Record<string, unknown>
   const key = shortKey(raw.key)
   if (!key || typeof raw.name !== "string" || !raw.name.trim()) return null
-  return { key, name: raw.name.trim(), line: textOrEmpty(raw.line).trim() }
+  const option: DesignOption = { key, name: raw.name.trim(), line: textOrEmpty(raw.line).trim() }
+  // Only a real true: anything else builds the website again (the safe way).
+  if (raw.instant === true) option.instant = true
+  return option
 }
 
 /** The options of a list, or [] when any is unreadable. */
@@ -497,12 +504,21 @@ export interface SaveStateInput {
   pagesChanged: boolean
   /** The PM's layout draft is not the saved layout. */
   layoutChanged: boolean
+  /**
+   * A build of the draft is on its way, so the preview's fingerprint is the
+   * one from before the change. Until it answers, the draft alone decides:
+   * changed from the saved copy = unsaved at once (it used to say "Saved"
+   * until the build answered), back to it = saved (not a false "the report
+   * changed"). The answer then settles "changed" as usual.
+   */
+  draftPending?: boolean
 }
 
 /** The save state (see SaveState). The fingerprint decides when the website itself is the same. */
 export function saveStateOf(input: SaveStateInput): SaveState {
   if (!input.saved) return "none"
   if (input.pagesChanged) return "unsaved"
+  if (input.draftPending) return input.layoutChanged ? "unsaved" : "saved"
   if (input.previewFingerprint === null || input.previewFingerprint === input.saved.fingerprint) return "saved"
   return input.layoutChanged ? "unsaved" : "changed"
 }

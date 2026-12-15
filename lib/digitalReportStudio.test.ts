@@ -15,6 +15,7 @@ import {
   designDifferences, designSummary, matchingDirection, partsDiffering, styleName,
   isTyping, isUndoKey, messageProblem, nextQuestion, optionName, partsForTarget, placeholderFor, pushUndo,
   questionProgress, siteWideNote, targetFrom, targetTitle, tidyMessage,
+  canSwitchInstantly, instantSwitches, isInstantOption, shownDesign,
 } from "./digitalReportStudio.ts"
 
 const DEFAULTS: SiteDesign = {
@@ -197,5 +198,64 @@ assert.equal(isTyping({ tagName: "INPUT" }), true)
 assert.equal(isTyping({ tagName: "DIV", isContentEditable: true }), true)
 assert.equal(isTyping({ tagName: "BUTTON" }), false)
 assert.equal(isTyping(null), false)
+
+// ── Instant options (2026-12-15) ────────────────────────────────────────────
+
+{
+  // As the server marks them: fonts rebuild; shape, headings and spacing switch;
+  // cover switches except Split.
+  const option = (key: string, instant: boolean) => ({ key, name: key, line: "", ...(instant ? { instant: true } : {}) })
+  const INSTANT: DesignCatalogue = {
+    ...CATALOGUE,
+    parts: [
+      { key: "fonts", name: "Fonts", about: "", options: [option("brand", false), option("classic", false)] },
+      { key: "shape", name: "Shape", about: "", options: [option("soft", true), option("sharp", true)] },
+      { key: "headings", name: "Headings", about: "", options: [option("strong", true), option("dramatic", true)] },
+      { key: "spacing", name: "Spacing", about: "", options: [option("balanced", true), option("compact", true)] },
+      { key: "cover", name: "Cover", about: "", options: [option("statement", true), option("split", false),
+        option("year", true)] },
+    ],
+  }
+  assert.equal(isInstantOption(INSTANT, "shape", "sharp"), true)
+  assert.equal(isInstantOption(INSTANT, "fonts", "classic"), false)
+  assert.equal(isInstantOption(INSTANT, "cover", "split"), false)
+  assert.equal(isInstantOption(INSTANT, "width", "wide"), false)       // not in the catalogue: rebuild
+  assert.equal(isInstantOption(null, "shape", "sharp"), false)
+
+  // Only instant parts changed: switch on the page at once.
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, DEFAULTS), true)
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, { ...DEFAULTS, shape: "sharp", headings: "dramatic" }), true)
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, { ...DEFAULTS, cover: "year" }), true)
+  // Anything else rebuilds: a rebuild part, an option that redraws (either way), no catalogue, no design.
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, { ...DEFAULTS, shape: "sharp", fonts: "classic" }), false)
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, { ...DEFAULTS, cover: "split" }), false)
+  assert.equal(canSwitchInstantly(INSTANT, { ...DEFAULTS, cover: "split" }, DEFAULTS), false)
+  assert.equal(canSwitchInstantly(null, DEFAULTS, { ...DEFAULTS, shape: "sharp" }), false)
+  assert.equal(canSwitchInstantly(INSTANT, null, DEFAULTS), false)
+  // A style direction that changes fonts rebuilds; one that only changes instant parts doesn't.
+  assert.equal(canSwitchInstantly(INSTANT, DEFAULTS, SWISS), false)
+
+  // What the website draws: the server's repairs while they still apply, and Dramatic + Compact.
+  const year = { ...DEFAULTS, cover: "year" }
+  const repair = { part: "cover" as const, chosen: "year", shown: "statement", reason: "" }
+  assert.equal(shownDesign(year, [repair]).cover, "statement")
+  assert.equal(shownDesign({ ...DEFAULTS, cover: "centred" }, [repair]).cover, "centred")   // moved on: repair is old
+  assert.equal(shownDesign({ ...DEFAULTS, headings: "dramatic", spacing: "compact" }, []).spacing, "balanced")
+  assert.equal(shownDesign({ ...DEFAULTS, headings: "strong", spacing: "compact" }, []).spacing, "compact")
+  assert.deepEqual(shownDesign(DEFAULTS, []), DEFAULTS)
+  assert.equal(year.cover, "year")                                       // the chosen design is untouched
+
+  // What to switch on one website: instant parts only, and only where its own page can take them.
+  const shown = shownDesign({ ...DEFAULTS, shape: "sharp", cover: "year", fonts: "classic" }, [])
+  assert.deepEqual(instantSwitches(INSTANT, DEFAULTS, shown),
+    { shape: "sharp", headings: "strong", spacing: "balanced", cover: "year" })
+  // A page drawn with the split cover never gets a cover switch (its HTML differs).
+  assert.equal(instantSwitches(INSTANT, { ...DEFAULTS, cover: "split" }, shown).cover, undefined)
+  // Rebuild parts are never sent.
+  assert.equal(instantSwitches(INSTANT, DEFAULTS, shown).fonts, undefined)
+  assert.deepEqual(instantSwitches(INSTANT, null, shown), {})
+  assert.deepEqual(instantSwitches(null, DEFAULTS, shown), {})
+  assert.deepEqual(instantSwitches(INSTANT, DEFAULTS, null), {})
+}
 
 console.log("digitalReportStudio: all checks passed")

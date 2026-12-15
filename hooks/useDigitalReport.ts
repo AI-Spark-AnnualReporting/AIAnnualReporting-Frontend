@@ -13,6 +13,10 @@
  * row). Only the answer to the LATEST request is kept: an older answer that
  * arrives late would otherwise put back an older design.
  *
+ * Speed (2026-12-15): a build of an "instant" option asks for no page (the
+ * studio already switched it on the website). Its answer updates everything
+ * else (fingerprint, notes, repairs) and keeps the website and its frame.
+ *
  * Plans: Centriton/.claude/plans/digital-report-save-download-redesign.md,
  * digital-report-design-studio.md.
  */
@@ -23,7 +27,7 @@ import {
   arrangeDigitalReport, askDesignAssistant, buildDigitalReportPreview, downloadDigitalReport,
   editDigitalReportLayout, getDigitalReportState, saveDigitalReport,
   type DesignBrief, type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview,
-  type DigitalReportState, type LayoutEdit, type SiteDesign,
+  type DigitalReportState, type LayoutEdit, type ReportRead, type SiteDesign,
 } from "@/lib/api/digitalReport"
 import { saveFile } from "@/lib/api/reportReview"
 import type { WebSitemapResponse } from "@/lib/api/webSitemap"
@@ -37,7 +41,10 @@ export interface BuiltPreview {
   preview: DigitalReportPreview
   /** The pages draft at build time, as JSON, to tell when the pages changed since. */
   sitemapSnapshot: string
-  /** Which request this answered (newer requests have bigger numbers). */
+  /**
+   * Which request drew the page (newer requests have bigger numbers): a new
+   * number means a new website to load. An answer without a page keeps it.
+   */
   sequence: number
 }
 
@@ -46,9 +53,9 @@ export function digitalReportStateKey(cycleId: string) {
   return ["pm", "cycle", cycleId, "digital-report"] as const
 }
 
-/** Read a preview answer, refusing one with no page in it. */
-function readPreview(raw: unknown): DigitalReportPreview {
-  const preview = previewFromResponse(raw)
+/** Read a preview answer, refusing one with no page in it (unless no page was asked for). */
+function readPreview(raw: unknown, withoutPage = false): DigitalReportPreview {
+  const preview = previewFromResponse(raw, withoutPage)
   if (!preview) throw new EmptyPreviewError()
   return preview
 }
@@ -69,6 +76,10 @@ function readState(raw: unknown): DigitalReportState {
 export interface BuildRequest {
   draft: DigitalReportDraft
   focusScene?: string | null
+  /** false: the website on screen already shows the draft (instant options); answer without a page. */
+  withPage?: boolean
+  /** How recent the server's read of the report must be (see PreviewOptions.reportRead). */
+  reportRead?: ReportRead
 }
 
 /** What a typed request is asked for. */
@@ -133,11 +144,20 @@ export function useDigitalReport(cycleId: string) {
    * Keep a new preview and its draft (layout and design), unless a newer
    * request was sent meanwhile; learn about a save the server made.
    *
+   * @param withoutPage the answer has no page: the website on screen (its
+   *        page and its frame) stays, everything else is the new answer's
    * @returns true when the preview was kept
    */
-  function keep(preview: DigitalReportPreview, sitemapSnapshot: string, sequence: number): boolean {
+  function keep(preview: DigitalReportPreview, sitemapSnapshot: string, sequence: number,
+                withoutPage = false): boolean {
     if (sequence !== latest.current) return false
-    setBuilt({ preview, sitemapSnapshot, sequence })
+    if (withoutPage) {
+      setBuilt((previous) => (previous
+        ? { preview: { ...preview, html: previous.preview.html }, sitemapSnapshot, sequence: previous.sequence }
+        : previous))
+    } else {
+      setBuilt({ preview, sitemapSnapshot, sequence })
+    }
     setDraftLayout(preview.layout)
     if (preview.design) setDraftDesign(preview.design)
     const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
@@ -163,10 +183,14 @@ export function useDigitalReport(cycleId: string) {
 
   const build = useMutation({
     mutationFn: async (request: Numbered<BuildRequest>) => {
-      const raw = await buildDigitalReportPreview(cycleId, request.draft, { edit: true, focusScene: request.focusScene })
-      return { preview: readPreview(raw), request }
+      const withoutPage = request.withPage === false
+      const raw = await buildDigitalReportPreview(cycleId, request.draft, {
+        edit: true, focusScene: request.focusScene, withPage: !withoutPage, reportRead: request.reportRead,
+      })
+      return { preview: readPreview(raw, withoutPage), request }
     },
-    onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
+    onSuccess: ({ preview, request }) =>
+      keep(preview, snapshotOf(request.draft), request.sequence, request.withPage === false),
   })
 
   const suggest = useMutation({

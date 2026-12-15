@@ -4,12 +4,13 @@
  * request's limits, and Undo.
  *
  * Pure functions, so they run under plain node (see digitalReportStudio.test.ts).
- * Plan: Centriton/.claude/plans/digital-report-design-studio.md
+ * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
+ * digital-report-studio-speed.md (instant options).
  */
 
 import type {
   AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignPart, DesignPartKey,
-  DigitalReportLayout, SceneInfo, SiteDesign,
+  DesignRepair, DigitalReportLayout, SceneInfo, SiteDesign,
 } from "./api/digitalReport.ts"
 import { DESIGN_PART_KEYS, SCENE_TYPE_NAMES, variantName } from "./digitalReport.ts"
 
@@ -329,4 +330,74 @@ export function isTyping(target: { tagName?: string; isContentEditable?: boolean
   if (!target) return false
   const tag = (target.tagName ?? "").toLowerCase()
   return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable === true
+}
+
+// ---------------------------------------------------------------------------
+// Instant options (2026-12-15): switched on the website the PM already sees
+// Plan: Centriton/.claude/plans/digital-report-studio-speed.md
+// ---------------------------------------------------------------------------
+
+/** True when the catalogue marks this option instant (only a style switch on the page changes). */
+export function isInstantOption(catalogue: DesignCatalogue | null, part: DesignPartKey, option: string): boolean {
+  const found = catalogue?.parts.find((item) => item.key === part)
+  return found?.options.find((item) => item.key === option)?.instant === true
+}
+
+/**
+ * True when going from one design to the other only changes instant
+ * options (both the old and the new option of every changed part), so the
+ * website on screen can show it at once and the build behind it needs no
+ * page. False when either design is missing.
+ */
+export function canSwitchInstantly(
+  catalogue: DesignCatalogue | null,
+  from: SiteDesign | null,
+  to: SiteDesign | null,
+): boolean {
+  if (!catalogue || !from || !to) return false
+  for (const part of DESIGN_PART_KEYS) {
+    if (from[part] === to[part]) continue
+    if (!isInstantOption(catalogue, part, from[part]) || !isInstantOption(catalogue, part, to[part])) return false
+  }
+  return true
+}
+
+/**
+ * The design the website really draws: the chosen one with the combinations
+ * it can't draw replaced. The server's repairs say which (a split cover with
+ * no headline figures…); a repair only counts while its part is still the
+ * option it repaired. Dramatic headings with Compact spacing needs no facts
+ * about the report, so it is applied here too and never flashes.
+ */
+export function shownDesign(design: SiteDesign, repairs: DesignRepair[]): SiteDesign {
+  const shown: SiteDesign = { ...design }
+  for (const repair of repairs) {
+    if (shown[repair.part] === repair.chosen) shown[repair.part] = repair.shown
+  }
+  if (shown.headings === "dramatic" && shown.spacing === "compact") shown.spacing = "balanced"
+  return shown
+}
+
+/**
+ * The style switches to send to one website: every part whose shown option
+ * is instant, but only where that website's own option for the part is
+ * instant too (a page drawn with the split cover has HTML that a "year"
+ * switch would draw wrongly; it waits for its rebuild instead).
+ *
+ * @param frameDesign the design the website's page was built from (null: send nothing)
+ * @param shown the design to show (shownDesign)
+ */
+export function instantSwitches(
+  catalogue: DesignCatalogue | null,
+  frameDesign: SiteDesign | null,
+  shown: SiteDesign | null,
+): Partial<Record<DesignPartKey, string>> {
+  const switches: Partial<Record<DesignPartKey, string>> = {}
+  if (!catalogue || !frameDesign || !shown) return switches
+  for (const part of DESIGN_PART_KEYS) {
+    if (isInstantOption(catalogue, part, shown[part]) && isInstantOption(catalogue, part, frameDesign[part])) {
+      switches[part] = shown[part]
+    }
+  }
+  return switches
 }

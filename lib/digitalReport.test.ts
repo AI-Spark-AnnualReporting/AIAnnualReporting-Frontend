@@ -341,6 +341,42 @@ assert.equal(actionErrorText({ code: "ECONNABORTED" }, "x"), TOO_LONG_TEXT)
   assert.deepEqual(catalogue?.directions.map((direction) => direction.key), ["swiss"])
   assert.equal(catalogue?.brief_questions.length, 1)
   assert.equal(cleanCatalogue({ parts: [], brief_questions: [] }), null)
+
+  // Instant options (2026-12-15): only a real true counts; anything else rebuilds.
+  const flagged = cleanCatalogue({ defaults: design, brief_questions: [], parts: [
+    { key: "shape", name: "Shape", options: [{ key: "soft", name: "Soft", instant: true },
+      { key: "sharp", name: "Sharp", instant: "true" }, { key: "round", name: "Round" }] }] })
+  assert.deepEqual(flagged?.parts[0].options.map((option) => option.instant), [true, undefined, undefined])
+  // An old server sends no flags: nothing is instant, every change rebuilds as before.
+  assert.equal(catalogue?.parts[0].options[0].instant, undefined)
 }
+
+// ── Speed (2026-12-15): answers without a page, and the status while a build is on its way ──
+
+{
+  const quiet = { html: null, notes: [], counts: COUNTS, fingerprint: "f1", scenes: {}, layout: null, saved: null }
+  // A build that asked for no page reads the answer; its html is "".
+  assert.equal(previewFromResponse(quiet, true)?.html, "")
+  assert.equal(previewFromResponse(quiet, true)?.fingerprint, "f1")
+  // The same answer to a build that wanted the page is refused (a blank frame otherwise).
+  assert.equal(previewFromResponse(quiet), null)
+  // Without a page, the answer still has to be a preview answer.
+  assert.equal(previewFromResponse({ html: null, notes: [] }, true), null)
+  assert.equal(previewFromResponse("junk", true), null)
+  // A page that came anyway is kept.
+  assert.equal(previewFromResponse({ ...quiet, html: "<p>x</p>" }, true)?.html, "<p>x</p>")
+}
+
+// A changed draft is unsaved at once, before its build answers…
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged: false, layoutChanged: true,
+  draftPending: true }), "unsaved")
+// …and back to the saved draft is saved, not a false "the report changed".
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "xyz", pagesChanged: false, layoutChanged: false,
+  draftPending: true }), "saved")
+// Changed pages and the first build win as before.
+assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged: true, layoutChanged: false,
+  draftPending: true }), "unsaved")
+assert.equal(saveStateOf({ saved: null, previewFingerprint: null, pagesChanged: false, layoutChanged: true,
+  draftPending: true }), "none")
 
 console.log("digitalReport: all checks passed")

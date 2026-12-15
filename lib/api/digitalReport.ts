@@ -14,6 +14,9 @@
  * brief (four answers). Tapping an option is a plain rebuild; only "Suggest
  * a design" and a typed request (the assistant) use AI.
  *
+ * Speed (2026-12-15, digital-report-studio-speed.md): an "instant" option is
+ * switched on the website at once and the build behind it asks for no page.
+ *
  * Plans: Centriton/.claude/plans/digital-report-save-download-redesign.md,
  * digital-report-design-studio.md.
  */
@@ -90,6 +93,11 @@ export interface DesignOption {
   name: string
   /** One line saying what it looks like. */
   line: string
+  /**
+   * The studio may switch it on the website it already shows, at once (only
+   * a style switch changes). Missing = it needs the website built again.
+   */
+  instant?: boolean
 }
 
 /** One part of the design, with its options (the default first). */
@@ -154,6 +162,7 @@ export interface AssistantAnswer {
 
 /** A built preview: the whole website as one HTML document, plus what the PM needs around it. */
 export interface DigitalReportPreview {
+  /** The website. Empty only in an answer asked for without the page (PreviewOptions.withPage false). */
   html: string
   /** Plain sentences about anything the preview could not do perfectly. */
   notes: string[]
@@ -229,12 +238,26 @@ function draftBody(draft: DigitalReportDraft): Record<string, unknown> {
   return body
 }
 
+/** How recent the server's read of the report must be: see PreviewOptions.reportRead. */
+export type ReportRead = "opening" | "fresh"
+
 /** Options for a preview build. */
 export interface PreviewOptions {
   /** Mark every block so the PM can pick it (edit mode). */
   edit?: boolean
   /** Open the preview on this block (after an edit). */
   focusScene?: string | null
+  /**
+   * false: answer everything but the page (the studio already switched an
+   * instant design option on the website it shows). Default true.
+   */
+  withPage?: boolean
+  /**
+   * "opening": the studio just opened (a read of the report at most 20 s
+   * old). "fresh": Rebuild, read the report now. Left out: an option tap or
+   * an edit, which may reuse the server's read of the last few minutes.
+   */
+  reportRead?: ReportRead
 }
 
 /** The saved copy (info and layout). */
@@ -254,11 +277,13 @@ export async function buildDigitalReportPreview(
   draft: DigitalReportDraft | null,
   options: PreviewOptions = {},
 ): Promise<unknown> {
-  const body = {
+  const body: Record<string, unknown> = {
     edit: options.edit === true,
     focus_scene: options.focusScene ?? null,
     ...(draft ? draftBody(draft) : {}),
   }
+  if (options.withPage === false) body.html = false
+  if (options.reportRead) body.report_read = options.reportRead
   const { data } = await apiClient.post(`${baseUrl(cycleId)}/preview`, body, {
     timeout: DIGITAL_REPORT_TIMEOUT_MS,
   })

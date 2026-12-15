@@ -16,9 +16,16 @@
  *
  * Messages: only messages whose SOURCE is the newest frame are read
  * (lib/digitalReport, readFrameMessage checks their shape too). The canvas
- * answers with "pick-mode", "select" and "restore".
+ * answers with "pick-mode", "select", "restore" and "design".
  *
- * Plan: Centriton/.claude/plans/digital-report-design-studio.md
+ * Instant options (2026-12-15): the design to show goes to every website as
+ * a "design" message the moment it changes, with only the parts each
+ * website can switch by itself (instantSwitches), and again when a new
+ * website is revealed. The website switches its styles at once; nothing is
+ * reloaded.
+ *
+ * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
+ * digital-report-studio-speed.md
  */
 
 import {
@@ -29,8 +36,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { SitemapWorkspace } from "@/components/report/web/SitemapWorkspace"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { SitemapDraft } from "@/hooks/useWebSitemap"
-import type { DigitalReportPreview } from "@/lib/api/digitalReport"
+import type { DesignCatalogue, DigitalReportPreview, SiteDesign } from "@/lib/api/digitalReport"
 import { countsSummary, readFrameMessage } from "@/lib/digitalReport"
+import { instantSwitches } from "@/lib/digitalReportStudio"
 import { cn } from "@/lib/utils"
 
 import styles from "./studio.module.css"
@@ -47,7 +55,14 @@ interface StudioCanvasProps {
   errorText: string | null
   onRetry: () => void
   pagesOutdated: boolean
+  /** Rebuild: the website again, from a fresh read of the report. */
   onRebuild: () => void
+  /** "Show them": the website with the PM's new pages. */
+  onShowPages: () => void
+  /** Which options are instant (null: none, every change rebuilds). */
+  catalogue: DesignCatalogue | null
+  /** The design to show now (shownDesign); its instant parts are switched on every website at once. */
+  shownDesign: SiteDesign | null
   picking: boolean
   onPickingChange: (on: boolean) => void
   /** The selected piece ("scene:<id>", "part:cover"…), or null. */
@@ -68,6 +83,8 @@ interface FrameSlot {
   key: number
   html: string
   shown: boolean
+  /** The design its page was built from: which style switches it can take. */
+  design: SiteDesign | null
 }
 
 /** Where the PM is reading, to come back there after a rebuild. */
@@ -98,8 +115,8 @@ function tell(frame: HTMLIFrameElement | undefined, message: Record<string, unkn
  * @param props see StudioCanvasProps
  */
 export function StudioCanvas(props: StudioCanvasProps) {
-  const { tab, preview, sequence, work, errorText, onRetry, pagesOutdated, onRebuild, picking, onPickingChange,
-    target, panelOpen, onTogglePanel, sitemap, emptyState } = props
+  const { tab, preview, sequence, work, errorText, onRetry, pagesOutdated, onRebuild, onShowPages, picking,
+    onPickingChange, target, panelOpen, onTogglePanel, sitemap, emptyState, shownDesign } = props
 
   // A new preview gets a new frame (React's "adjust state when a prop changes"
   // pattern: during render, so the old frame never disappears first).
@@ -107,7 +124,10 @@ export function StudioCanvas(props: StudioCanvasProps) {
   const [lastSequence, setLastSequence] = useState<number | null>(null)
   if (preview && sequence !== null && sequence !== lastSequence) {
     setLastSequence(sequence)
-    setSlots((previous) => [...previous.filter((slot) => slot.shown).slice(-1), { key: sequence, html: preview.html, shown: false }])
+    setSlots((previous) => [
+      ...previous.filter((slot) => slot.shown).slice(-1),
+      { key: sequence, html: preview.html, shown: false, design: preview.design },
+    ])
   }
 
   const frames = useRef(new Map<number, HTMLIFrameElement>())
@@ -121,7 +141,13 @@ export function StudioCanvas(props: StudioCanvasProps) {
   // an older render's values.
   const newestKey = useRef<number | null>(null)
   const visibleKey = useRef<number | null>(null)
-  const latest = useRef({ picking, target, props })
+  const latest = useRef({ picking, target, props, slots })
+
+  /** Switch one website to the design to show now (only the parts it can switch by itself). */
+  function tellDesign(slot: FrameSlot) {
+    const parts = instantSwitches(latest.current.props.catalogue, slot.design, latest.current.props.shownDesign)
+    if (Object.keys(parts).length) tell(frames.current.get(slot.key), { type: "design", parts })
+  }
 
   /** Show a frame that is ready: put it on the PM's page first, then fade it in. */
   function reveal(key: number) {
@@ -129,6 +155,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
     tell(frame, { type: "restore", page: view.current.page, ratio: view.current.ratio })
     if (latest.current.picking) tell(frame, { type: "pick-mode", on: true })
     if (latest.current.target) tell(frame, { type: "select", target: latest.current.target })
+    // An instant option picked while this website was loading.
+    const slot = latest.current.slots.find((item) => item.key === key)
+    if (slot) tellDesign(slot)
     // A moment for the restored scroll to paint before the fade.
     window.setTimeout(() => {
       setSlots((previous) => previous.map((slot) => (slot.key === key ? { ...slot, shown: true } : slot)))
@@ -142,7 +171,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
   useLayoutEffect(() => {
     newestKey.current = newestSlotKey
     visibleKey.current = visibleSlotKey
-    latest.current = { picking, target, props }
+    latest.current = { picking, target, props, slots }
     revealRef.current = reveal
   })
 
@@ -195,6 +224,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
   useEffect(() => {
     if (newestKey.current !== null) tell(frames.current.get(newestKey.current), { type: "select", target })
   }, [target])
+
+  // The design to show, the moment it changes: every website switches its
+  // instant parts at once (one still loading gets it again when revealed).
+  const shownKey = shownDesign ? JSON.stringify(shownDesign) : ""
+  useEffect(() => {
+    // tellDesign reads the latest props through a ref; the key is the trigger.
+    for (const slot of latest.current.slots) tellDesign(slot)
+  }, [shownKey])
 
   const hasWebsite = slots.length > 0
   const bigWork = work === "first" || work === "suggest" || (work !== null && !hasWebsite)
@@ -261,7 +298,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
           {pagesOutdated && hasWebsite && !work && (
             <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex items-center gap-2 rounded-full py-1 pe-1 ps-3.5 text-[12.5px] font-semibold text-amber-900")}>
               The pages changed.
-              <button type="button" onClick={onRebuild} className={cn(CAPSULE_BUTTON, "h-7 bg-white px-2.5 text-[12.5px] shadow-sm")}>
+              <button type="button" onClick={onShowPages} className={cn(CAPSULE_BUTTON, "h-7 bg-white px-2.5 text-[12.5px] shadow-sm")}>
                 <RefreshCw className="h-3.5 w-3.5" />
                 Show them
               </button>
