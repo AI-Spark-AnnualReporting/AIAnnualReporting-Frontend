@@ -96,6 +96,7 @@ export function QuestionnaireForm({
   onEditQuestion,
   onToggleRejected,
   deletingQuestionId,
+  newQuestionIds,
   undoableQuestionIds,
   onUndoEdit,
   showEditedBy = true,
@@ -155,11 +156,15 @@ export function QuestionnaireForm({
   /** The question whose delete is saving: its card fades and stops taking
    *  clicks, and its Delete button shows a spinner until the list reloads. */
   deletingQuestionId?: string | null
+  /** Questions added since the reader last saw the list: they show a "New" pill.
+   *  The client's department link, after Spark added questions to their reply. */
+  newQuestionIds?: string[]
 }) {
   const { answers, rejected } = value
   const lockAnswers = readOnly || answersReadOnly
   const mine = new Set(editableQuestionIds ?? [])
   const undoable = new Set(undoableQuestionIds ?? [])
+  const newIds = new Set(newQuestionIds ?? [])
   // Open edits, by question id. In one-Save mode the page owns them (it saves
   // them all from its bar); otherwise the form keeps its own, one at a time.
   const [ownDrafts, setOwnDrafts] = useState<QuestionDrafts>({})
@@ -358,14 +363,21 @@ export function QuestionnaireForm({
                     className="w-full rounded-md border border-indigo-400 bg-background px-1.5 py-0.5 font-semibold leading-snug text-foreground outline-none transition-colors"
                   />
                 ) : (
-                  <p
-                    className={cn(
-                      "font-semibold leading-snug",
-                      isRejected ? "text-muted-foreground line-through" : "text-foreground",
+                  <>
+                    {newIds.has(q.id) && (
+                      <span className="mb-1 inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700">
+                        New
+                      </span>
                     )}
-                  >
-                    <QuestionBody text={q.text} />
-                  </p>
+                    <p
+                      className={cn(
+                        "font-semibold leading-snug",
+                        isRejected ? "text-muted-foreground line-through" : "text-foreground",
+                      )}
+                    >
+                      <QuestionBody text={q.text} />
+                    </p>
+                  </>
                 )}
                 {isRejected && (
                   <p className="mt-1 text-xs text-muted-foreground">
