@@ -24,8 +24,13 @@
  * website is revealed. The website switches its styles at once; nothing is
  * reloaded.
  *
+ * Keeping the PM's place (2026-12-16): the website reports the piece on its
+ * reading line with every scroll, and a rebuilt website is asked to put that
+ * same piece back at the same spot ("restore"). Opening a topic asks the
+ * website to bring a piece of that part into view ("show").
+ *
  * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
- * digital-report-studio-speed.md
+ * digital-report-studio-speed.md, digital-report-studio-keep-place.md
  */
 
 import {
@@ -36,8 +41,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { SitemapWorkspace } from "@/components/report/web/SitemapWorkspace"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { SitemapDraft } from "@/hooks/useWebSitemap"
-import type { DesignCatalogue, DigitalReportPreview, SiteDesign } from "@/lib/api/digitalReport"
-import { countsSummary, readFrameMessage } from "@/lib/digitalReport"
+import type { DesignCatalogue, DesignPartKey, DigitalReportPreview, SiteDesign } from "@/lib/api/digitalReport"
+import { countsSummary, readFrameMessage, type ReadingAnchor } from "@/lib/digitalReport"
 import { instantSwitches } from "@/lib/digitalReportStudio"
 import { cn } from "@/lib/utils"
 
@@ -63,6 +68,8 @@ interface StudioCanvasProps {
   catalogue: DesignCatalogue | null
   /** The design to show now (shownDesign); its instant parts are switched on every website at once. */
   shownDesign: SiteDesign | null
+  /** Bring a piece of this part into view on the website (a new id = a new request). */
+  showRequest: { part: DesignPartKey; id: number } | null
   picking: boolean
   onPickingChange: (on: boolean) => void
   /** The selected piece ("scene:<id>", "part:cover"…), or null. */
@@ -90,7 +97,10 @@ interface FrameSlot {
 /** Where the PM is reading, to come back there after a rebuild. */
 interface View {
   page: string | null
+  /** The share of the page scrolled: the fallback when the piece is gone. */
   ratio: number
+  /** The piece on the reading line (null from a website built before 2026-12-16). */
+  anchor: ReadingAnchor | null
 }
 
 /** A frame shows anyway after this long, even if its script never says "ready". */
@@ -116,7 +126,7 @@ function tell(frame: HTMLIFrameElement | undefined, message: Record<string, unkn
  */
 export function StudioCanvas(props: StudioCanvasProps) {
   const { tab, preview, sequence, work, errorText, onRetry, pagesOutdated, onRebuild, onShowPages, picking,
-    onPickingChange, target, panelOpen, onTogglePanel, sitemap, emptyState, shownDesign } = props
+    onPickingChange, target, panelOpen, onTogglePanel, sitemap, emptyState, shownDesign, showRequest } = props
 
   // A new preview gets a new frame (React's "adjust state when a prop changes"
   // pattern: during render, so the old frame never disappears first).
@@ -131,7 +141,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
   }
 
   const frames = useRef(new Map<number, HTMLIFrameElement>())
-  const view = useRef<View>({ page: null, ratio: 0 })
+  const view = useRef<View>({ page: null, ratio: 0, anchor: null })
   const newestSlotKey = slots.length ? slots[slots.length - 1].key : null
   const shownSlots = slots.filter((slot) => slot.shown)
   const visibleSlotKey = shownSlots.length ? shownSlots[shownSlots.length - 1].key : null
@@ -152,7 +162,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
   /** Show a frame that is ready: put it on the PM's page first, then fade it in. */
   function reveal(key: number) {
     const frame = frames.current.get(key)
-    tell(frame, { type: "restore", page: view.current.page, ratio: view.current.ratio })
+    tell(frame, { type: "restore", page: view.current.page, ratio: view.current.ratio, anchor: view.current.anchor })
     if (latest.current.picking) tell(frame, { type: "pick-mode", on: true })
     if (latest.current.target) tell(frame, { type: "select", target: latest.current.target })
     // An instant option picked while this website was loading.
@@ -200,8 +210,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
       if (key !== visibleKey.current) return
       if (message.type === "pick") current.onPick(message.target, message.label)
       else if (message.type === "pick-cancel") current.onPickCancel()
-      else if (message.type === "page") view.current = { page: message.id, ratio: 0 }
-      else if (message.type === "scroll") view.current = { page: message.page, ratio: message.ratio }
+      else if (message.type === "page") view.current = { page: message.id, ratio: 0, anchor: null }
+      else if (message.type === "scroll") view.current = { page: message.page, ratio: message.ratio, anchor: message.anchor }
     }
     window.addEventListener("message", handleMessage)
     return () => window.removeEventListener("message", handleMessage)
@@ -232,6 +242,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
     // tellDesign reads the latest props through a ref; the key is the trigger.
     for (const slot of latest.current.slots) tellDesign(slot)
   }, [shownKey])
+
+  // A topic was opened: the website the PM sees brings a piece of that part into view.
+  const showId = showRequest?.id ?? null
+  useEffect(() => {
+    const request = latest.current.props.showRequest
+    if (!request || visibleKey.current === null || latest.current.props.tab !== "website") return
+    tell(frames.current.get(visibleKey.current), { type: "show", part: request.part })
+  }, [showId])
 
   const hasWebsite = slots.length > 0
   const bigWork = work === "first" || work === "suggest" || (work !== null && !hasWebsite)

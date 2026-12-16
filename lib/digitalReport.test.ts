@@ -206,7 +206,22 @@ assert.deepEqual(readFrameMessage({ source: "digital-report", type: "pick", targ
   { type: "pick", target: "part:opener:page-2", label: "" })
 assert.deepEqual(readFrameMessage({ source: "digital-report", type: "focus", id: "b3Bz.0" }), { type: "focus", id: "b3Bz.0" })
 assert.deepEqual(readFrameMessage({ source: "digital-report", type: "scroll", page: "page-2", ratio: 1.7 }),
-  { type: "scroll", page: "page-2", ratio: 1 })
+  { type: "scroll", page: "page-2", ratio: 1, anchor: null })
+// The piece on the reading line (2026-12-16): kept when it is a real pick name with numbers, tidied into range.
+const anchorOf = (data: unknown) => {
+  const message = readFrameMessage(data)
+  return message?.type === "scroll" ? message.anchor : undefined
+}
+assert.deepEqual(readFrameMessage({ source: "digital-report", type: "scroll", page: "page-2", ratio: 0.4,
+  anchor: { value: "scene:b3Bz.1", share: 0.25, gap: 0 } }),
+  { type: "scroll", page: "page-2", ratio: 0.4, anchor: { value: "scene:b3Bz.1", share: 0.25, gap: 0 } })
+assert.deepEqual(anchorOf({ source: "digital-report", type: "scroll", page: "p", ratio: 0.4,
+  anchor: { value: "part:contents", share: 3, gap: -99999 } }), { value: "part:contents", share: 1, gap: -4000 })
+for (const anchor of [{ value: "javascript:alert(1)", share: 0, gap: 0 }, { value: "scene:x", share: "half", gap: 0 },
+  { value: "scene:x", share: 0, gap: Number.NaN }, "scene:x", 7]) {
+  // A bad anchor is dropped; the scroll message itself still counts (the share of the page is used).
+  assert.equal(anchorOf({ source: "digital-report", type: "scroll", page: "p", ratio: 0.4, anchor }), null)
+}
 for (const junk of [
   null, "scene", 42, {}, { type: "ready" }, { source: "evil", type: "ready" },
   { source: "digital-report", type: "navigate", id: "x" }, { source: "digital-report", type: "focus", id: "" },

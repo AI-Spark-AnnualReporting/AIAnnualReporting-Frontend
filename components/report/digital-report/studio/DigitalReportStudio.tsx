@@ -24,8 +24,11 @@
  * website again, from a report read the server keeps for the studio's
  * clicks (Rebuild reads the report again).
  *
+ * Keeping the PM's place (2026-12-16): a rebuilt website comes back on the
+ * same piece; opening a topic brings a piece of that part into view.
+ *
  * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
- * digital-report-studio-speed.md
+ * digital-report-studio-speed.md, digital-report-studio-keep-place.md
  */
 
 import { useRouter } from "next/navigation"
@@ -104,6 +107,8 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const [message, setMessage] = useState("")
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null)
   const [greeted, setGreeted] = useState(false)
+  // Opening a topic asks the website to show a piece of that part (a new id = a new request).
+  const [showRequest, setShowRequest] = useState<{ part: DesignPartKey; id: number } | null>(null)
   const nextId = useRef(1)
   const retry = useRef<(() => void) | null>(null)
 
@@ -515,6 +520,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         onShowPages={() => runBuild(draftWith())}
         catalogue={catalogue}
         shownDesign={shown}
+        showRequest={showRequest}
         picking={picking}
         onPickingChange={setPicking}
         target={targetValue}
@@ -575,7 +581,11 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
           onStandard={startStandard}
           onOpenTopic={(part) => {
             setOpenTopic(part)
-            if (part) setTargetValue(null)
+            if (part) {
+              setTargetValue(null)
+              // Show what is being changed: the website brings a piece of this part into view.
+              setShowRequest({ part, id: nextId.current++ })
+            }
           }}
           onOpenStyles={(open) => {
             setOpenTopic(open ? "styles" : null)

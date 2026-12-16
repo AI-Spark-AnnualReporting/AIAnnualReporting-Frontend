@@ -440,7 +440,30 @@ export type FrameMessage =
   | { type: "pick-cancel" }
   | { type: "focus"; id: string }
   | { type: "page"; id: string }
-  | { type: "scroll"; page: string; ratio: number }
+  | { type: "scroll"; page: string; ratio: number; anchor: ReadingAnchor | null }
+
+/**
+ * The piece on the website's reading line (a third of the way down the
+ * window): its pick name, how far into it the line is (0 to 1), and, when the
+ * line falls between pieces, the gap to the next one in pixels. A rebuild
+ * puts the same piece back at the same spot (2026-12-16,
+ * Centriton/.claude/plans/digital-report-studio-keep-place.md).
+ */
+export interface ReadingAnchor {
+  value: string
+  share: number
+  gap: number
+}
+
+/** A reading anchor from the website, checked; null when it isn't a usable one. */
+function readingAnchorFrom(value: unknown): ReadingAnchor | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  if (!isPickTarget(raw.value)) return null
+  if (typeof raw.share !== "number" || !Number.isFinite(raw.share)) return null
+  if (typeof raw.gap !== "number" || !Number.isFinite(raw.gap)) return null
+  return { value: raw.value, share: Math.min(1, Math.max(0, raw.share)), gap: Math.min(4000, Math.max(-4000, raw.gap)) }
+}
 
 /** A piece's pick value: "scene:<block id>" or "part:<name>[:<page id>]". */
 export function isPickTarget(value: unknown): value is string {
@@ -476,7 +499,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
   if (raw.type === "scroll") {
     const page = frameId(raw.page)
     const ratio = typeof raw.ratio === "number" && Number.isFinite(raw.ratio) ? Math.min(1, Math.max(0, raw.ratio)) : null
-    return page && ratio !== null ? { type: "scroll", page, ratio } : null
+    // A website built before 2026-12-16 sends no anchor: the share of the page is used alone.
+    return page && ratio !== null ? { type: "scroll", page, ratio, anchor: readingAnchorFrom(raw.anchor) } : null
   }
   return null
 }
