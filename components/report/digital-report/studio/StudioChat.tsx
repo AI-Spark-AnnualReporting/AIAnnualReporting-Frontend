@@ -18,14 +18,15 @@
  */
 
 import {
-  ArrowDown, ArrowUp, BarChart3, Compass, Crosshair, Globe, Heart, Hexagon, Moon, Palette, Quote,
-  RotateCcw, Sparkles, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
+  ArrowDown, ArrowUp, BarChart3, Check, Circle, Compass, Crosshair, Globe, Heart, Hexagon, Loader2, Moon, Palette, Quote,
+  RotateCcw, SlidersHorizontal, Sparkles, Square, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 
 import type {
-  BriefQuestion, DesignBrief, DesignCatalogue, DesignPartKey, DesignRepair, SceneInfo, SiteDesign,
+  AiDesign, BriefQuestion, DesignBrief, DesignCatalogue, DesignPartKey, DesignRepair, SceneInfo, SiteDesign,
 } from "@/lib/api/digitalReport"
+import { runProgressText, sameAiDesign, type DesignRun } from "@/lib/digitalReportDesigner"
 import { variantDescription, variantName } from "@/lib/digitalReport"
 import {
   MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, shownGroupLabel, type GroupChoice, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
@@ -47,6 +48,8 @@ export type ChatEntry =
       topics?: DesignPartKey[] }
   | { id: number; who: "assistant"; kind: "cannot"; text: string; suggestions: DesignPartKey[] }
   | { id: number; who: "assistant"; kind: "error"; text: string }
+  /** One run of the AI designer (its card follows the run as it streams). */
+  | { id: number; who: "assistant"; kind: "run"; runId: number }
 
 /** The live step at the end of the conversation. */
 export type ChatStep =
@@ -98,7 +101,26 @@ interface StudioChatProps {
   onMove: (sceneId: string, direction: "up" | "down") => void
   onClearTarget: () => void
   onUndo: () => void
+  /** The AI designer (2026-12-16): its runs, whether one is running, and the design so far. */
+  runs: Record<number, DesignRun>
+  designing: boolean
+  aiDesign: AiDesign | null
+  /** The old option menu, in a drawer. */
+  fineTuneOpen: boolean
+  onToggleFineTune: () => void
+  /** Ask the AI designer ("" = design my website). */
+  onDesign: (request: string) => void
+  onStopDesign: () => void
+  onRestoreVersion: (runId: number) => void
 }
+
+/** Ideas for the first request (a tap starts the design). */
+const DESIGN_IDEAS = [
+  "Calm and premium, like a private bank",
+  "Bold and modern, with lots of motion",
+  "Editorial, like a fine magazine",
+  "Warm and human, focused on our people",
+]
 
 /** The brief answers' icons. */
 const ANSWER_ICONS: Record<string, LucideIcon> = {
@@ -192,6 +214,10 @@ function ChatLine({ entry, props }: { entry: ChatEntry; props: StudioChatProps }
       </div>
     )
   }
+  if (entry.kind === "run") {
+    const run = props.runs[entry.runId]
+    return run ? <RunCard run={run} props={props} /> : null
+  }
   if (entry.kind === "error") {
     return (
       <AssistantRow>
@@ -235,6 +261,78 @@ function ChatLine({ entry, props }: { entry: ChatEntry; props: StudioChatProps }
           Undo
         </button>
       )}
+    </AssistantRow>
+  )
+}
+
+/** The run's title, by where it stands. */
+function runTitle(run: DesignRun): string {
+  if (run.status === "running") return run.kind === "design" ? "Designing your website" : "Making your change"
+  if (run.status === "done") return run.kind === "design" ? "Your new design" : "Change made"
+  if (run.status === "stopped") return "Stopped"
+  return "Couldn't finish"
+}
+
+/**
+ * One run of the AI designer: what it is saying, the parts' checklist (each
+ * ticks off as it lands on the website), Stop while it runs, and Restore for
+ * an earlier version once it is done.
+ */
+function RunCard({ run, props }: { run: DesignRun; props: StudioChatProps }) {
+  const running = run.status === "running"
+  const isCurrent = run.status === "done" && sameAiDesign(run.result, props.aiDesign)
+  const lines = run.narration.slice(-3)
+  return (
+    <AssistantRow>
+      <div className={cn("rounded-[16px] border bg-white p-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)]",
+        running ? "border-brand/30" : "border-slate-200")}>
+        <div className="flex items-center gap-2">
+          {running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" /> : run.status === "done"
+            ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <X className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
+          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[-0.005em] text-slate-900">{runTitle(run)}</p>
+          {running && <span className="shrink-0 text-[11.5px] tabular-nums text-slate-400">{runProgressText(run)}</span>}
+          {running && (
+            <button type="button" onClick={props.onStopDesign}
+                    className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold text-slate-600 hover:bg-slate-100")}>
+              <Square className="h-2.5 w-2.5 fill-current" />
+              Stop
+            </button>
+          )}
+          {run.status === "done" && !isCurrent && (
+            <button type="button" onClick={() => props.onRestoreVersion(run.id)} disabled={props.designBusy}
+                    className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold text-brand hover:bg-brand/10 disabled:opacity-40")}>
+              <RotateCcw className="h-3 w-3" />
+              Restore
+            </button>
+          )}
+          {isCurrent && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">On the website</span>}
+        </div>
+        {(running ? lines : run.summary ? [run.summary] : lines.slice(-1)).map((line, index, all) => (
+          <p key={`${index}-${line}`} className={cn("mt-1.5 break-words text-[12.5px] leading-snug",
+            running && index === all.length - 1 ? "text-slate-700" : "text-slate-500")}>{line}</p>
+        ))}
+        {run.parts.length > 0 && (
+          <ul aria-label="Parts" className="mt-2.5 flex flex-wrap gap-1.5">
+            {run.parts.map((part) => (
+              <li key={part.part} title={part.note || undefined}
+                  className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium",
+                    part.status === "done" ? "bg-emerald-50 text-emerald-800"
+                      : part.status === "failed" ? "bg-amber-50 text-amber-800"
+                        : part.status === "working" ? "bg-brand/10 text-brand-strong" : "bg-slate-100 text-slate-500")}>
+                {part.status === "done" ? <Check className="h-3 w-3" /> : part.status === "failed" ? <X className="h-3 w-3" />
+                  : part.status === "working" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Circle className="h-2 w-2" />}
+                {part.name}
+              </li>
+            ))}
+          </ul>
+        )}
+        {run.status === "done" && run.parts.some((part) => part.status === "failed") && (
+          <p className="mt-2 text-[12px] leading-snug text-amber-800">
+            Some parts kept their previous look: they didn&apos;t pass the checks (every word and number must stay visible).
+          </p>
+        )}
+        {run.error && <p className="mt-2 text-[12.5px] text-red-700">{run.error}</p>}
+      </div>
     </AssistantRow>
   )
 }
@@ -344,54 +442,34 @@ function QuestionStep({ props, question }: { props: StudioChatProps; question: B
 
 /** Suggest a design, or start from the standard one. */
 function StartStep({ props }: { props: StudioChatProps }) {
+  const blocked = props.busy || props.suggestBlockedReason !== null
   return (
-    <StepCard title="How would you like to start?">
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={props.onSuggest}
-          disabled={props.busy || props.suggestBlockedReason !== null}
-          className={cn(
-            styles.press, styles.card,
-            "group flex items-start gap-3 rounded-[14px] bg-gradient-to-br from-brand to-[#6a4ff0] p-3.5 text-start text-white shadow-[0_8px_24px_-12px_rgb(64_64_200/0.8)]",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
-          )}
-        >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-white/15"><Sparkles className="h-4 w-4" /></span>
-          <span className="min-w-0">
-            <span className="block text-[14px] font-semibold tracking-[-0.01em]">Suggest a design</span>
-            <span className="mt-0.5 block text-[12px] leading-snug text-white/80">
-              The AI picks fonts, colours, layouts and every block&apos;s look from your answers. Uses AI credits.
-            </span>
-          </span>
-        </button>
-        {props.suggestBlockedReason && <p className="px-1 text-[12px] text-amber-700">{props.suggestBlockedReason}</p>}
-        <button
-          type="button"
-          onClick={props.onStandard}
-          disabled={props.busy}
-          className={cn(
-            styles.press, styles.card,
-            "flex items-start gap-3 rounded-[14px] border border-slate-200 bg-white p-3.5 text-start hover:border-slate-300",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50",
-          )}
-        >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-slate-100 text-slate-600"><Palette className="h-4 w-4" /></span>
-          <span className="min-w-0">
-            <span className="block text-[14px] font-semibold tracking-[-0.01em] text-slate-900">Start from the standard design</span>
-            <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">Clean and simple. No AI. Change anything afterwards.</span>
-          </span>
-        </button>
+    <StepCard title="Describe the website you want" detail="Type it below, or start from an idea. The AI designs every part and you watch it come together.">
+      <div className="flex flex-wrap gap-1.5">
+        {DESIGN_IDEAS.map((idea) => (
+          <button key={idea} type="button" onClick={() => props.onDesign(idea)} disabled={blocked}
+                  className={cn(styles.press, "rounded-full border border-slate-200 bg-white px-3 py-1.5 text-start text-[12.5px] font-medium text-slate-700",
+                    "hover:border-brand/40 hover:text-brand-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-50")}>
+            {idea}
+          </button>
+        ))}
       </div>
-      {(props.catalogue?.directions.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <p className="mb-2 flex items-center gap-2 px-0.5 text-[12px] font-semibold text-slate-500">
-            <span className="h-px flex-1 bg-slate-200" />
-            Or choose a style yourself
-            <span className="h-px flex-1 bg-slate-200" />
-          </p>
-          <DirectionGrid props={{ ...props, designBusy: props.busy }} />
-        </div>
+      <button type="button" onClick={() => props.onDesign(tidyMessage(props.message))} disabled={blocked}
+              className={cn(styles.press, styles.card,
+                "mt-3 flex w-full items-center gap-3 rounded-[14px] bg-gradient-to-br from-brand to-[#6a4ff0] p-3 text-start text-white shadow-[0_8px_24px_-12px_rgb(64_64_200/0.8)]",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50")}>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-white/15"><Sparkles className="h-4 w-4" /></span>
+        <span className="min-w-0">
+          <span className="block text-[14px] font-semibold tracking-[-0.01em]">Design my website</span>
+          <span className="mt-0.5 block text-[12px] leading-snug text-white/80">From your brand and your report. Uses AI credits.</span>
+        </span>
+      </button>
+      {props.suggestBlockedReason && <p className="mt-2 px-1 text-[12px] text-amber-700">{props.suggestBlockedReason}</p>}
+      {!props.hasWebsite && (
+        <button type="button" onClick={props.onStandard} disabled={props.busy}
+                className={cn(styles.press, "mt-2 w-full rounded-full px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50")}>
+          Or start from the standard design (no AI)
+        </button>
       )}
     </StepCard>
   )
@@ -478,11 +556,14 @@ function TopicChip({ label, active, onClick, disabled, icon }: {
 
 /** The dock: the selected piece, the topics and the short-request box. */
 function Dock({ props }: { props: StudioChatProps }) {
-  const { catalogue, step, target, scenes, message, chatBlockedReason, hasWebsite, busy, thinking } = props
+  const { catalogue, step, target, scenes, message, chatBlockedReason, hasWebsite, busy, thinking, designing } = props
   const input = useRef<HTMLTextAreaElement>(null)
   const counter = counterText(message)
   const tooLong = tidyMessage(message).length > MAX_MESSAGE_CHARS
-  const canSend = hasWebsite && !busy && !thinking && chatBlockedReason === null && messageProblem(message) === null
+  const canSend = catalogue !== null && !busy && !thinking && chatBlockedReason === null && messageProblem(message) === null
+  const placeholder = !props.aiDesign
+    ? "Describe the website you want…"
+    : target ? `Ask for a change to this ${targetTitle(target, scenes).split(" · ")[0].toLowerCase()}…` : placeholderFor(target, scenes)
   // The topic row shows one group at a time (29 topics in one row were too many to scan).
   const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null)
   const openPart = step.kind === "topic" ? step.part : null
@@ -525,7 +606,7 @@ function Dock({ props }: { props: StudioChatProps }) {
         </div>
       )}
 
-      {hasWebsite && catalogue && (
+      {hasWebsite && catalogue && props.fineTuneOpen && (
         <div role="group" aria-label="Topic groups" className="mb-1.5 flex w-full items-center gap-0.5 rounded-full bg-slate-100 p-0.5">
           {TOPIC_GROUPS.map((candidate) => {
             const current = candidate.label === group.label
@@ -545,10 +626,8 @@ function Dock({ props }: { props: StudioChatProps }) {
         </div>
       )}
 
-      {hasWebsite && catalogue && (
+      {hasWebsite && catalogue && props.fineTuneOpen && (
         <div role="toolbar" aria-label="Design topics" className={cn(styles.topicRow, "-mx-3 mb-2 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5")}>
-          <TopicChip label="Suggest a design" active={false} onClick={props.onSuggest}
-                     disabled={busy || props.suggestBlockedReason !== null} icon={<Sparkles className="h-3.5 w-3.5 text-brand" />} />
           {catalogue.directions.length > 0 && (
             <TopicChip label="Style" active={step.kind === "styles"} onClick={() => props.onOpenStyles(step.kind !== "styles")}
                        disabled={props.designBusy} icon={<Palette className="h-3.5 w-3.5" />} />
@@ -571,7 +650,7 @@ function Dock({ props }: { props: StudioChatProps }) {
         "focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15",
         tooLong ? "border-red-300" : "border-slate-200",
       )}>
-        <label htmlFor="studio-request" className="sr-only">A short request for the design assistant</label>
+        <label htmlFor="studio-request" className="sr-only">A request for the AI designer</label>
         <textarea
           id="studio-request"
           ref={input}
@@ -579,12 +658,19 @@ function Dock({ props }: { props: StudioChatProps }) {
           value={message}
           onChange={(event) => props.onMessageChange(event.target.value)}
           onKeyDown={handleKey}
-          disabled={!hasWebsite || chatBlockedReason !== null}
-          placeholder={hasWebsite ? placeholderFor(target, scenes) : "Answer the questions above to begin"}
+          disabled={catalogue === null || designing || chatBlockedReason !== null}
+          placeholder={designing ? "Designing… you can stop it in the card above" : placeholder}
           dir="auto"
           aria-describedby="studio-request-help"
           className="max-h-24 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[13.5px] leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
         />
+        {designing ? (
+          <button type="button" onClick={props.onStopDesign} aria-label="Stop the AI designer"
+                  className={cn(styles.press, "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-900 text-white shadow-sm hover:bg-slate-800",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-1")}>
+            <Square className="h-3 w-3 fill-current" />
+          </button>
+        ) : (
         <button
           type="submit"
           disabled={!canSend}
@@ -598,11 +684,22 @@ function Dock({ props }: { props: StudioChatProps }) {
         >
           <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
         </button>
+        )}
       </form>
       <p id="studio-request-help" className="mt-1.5 flex items-center gap-2 px-1 text-[11.5px] text-slate-400">
         <span className={cn("min-w-0 flex-1 truncate", chatBlockedReason && "text-amber-700")}>
-          {chatBlockedReason ?? (tooLong ? `Keep it to ${MAX_MESSAGE_CHARS} characters.` : "Short requests about the look. Each one uses AI credits.")}
+          {chatBlockedReason ?? (tooLong ? `Keep it to ${MAX_MESSAGE_CHARS} characters.`
+            : "Describe a look, a mood or a change. Each request uses AI credits.")}
         </span>
+        {hasWebsite && catalogue && (
+          <button type="button" onClick={props.onToggleFineTune} aria-pressed={props.fineTuneOpen}
+                  title="The design options, to fine-tune by hand"
+                  className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold",
+                    props.fineTuneOpen ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800")}>
+            <SlidersHorizontal className="h-3 w-3" />
+            Fine-tune
+          </button>
+        )}
         {counter && <span className={cn("shrink-0 tabular-nums", tooLong ? "font-semibold text-red-600" : "text-slate-500")}>{counter}</span>}
       </p>
     </div>

@@ -48,6 +48,15 @@ import { cn } from "@/lib/utils"
 
 import styles from "./studio.module.css"
 
+/**
+ * One message for the website(s) on screen while the AI designer works (a
+ * finished part, the parts still pending), numbered from 1 in each run.
+ */
+export interface LiveMessage {
+  id: number
+  message: Record<string, unknown>
+}
+
 /** What the studio is making right now. */
 export type StudioWork = "first" | "suggest" | "update" | "assistant" | null
 
@@ -70,6 +79,8 @@ interface StudioCanvasProps {
   shownDesign: SiteDesign | null
   /** Bring a piece of this part into view on the website (a new id = a new request). */
   showRequest: { part: DesignPartKey; id: number } | null
+  /** The AI designer's live messages of the current run (each website gets every one, once). */
+  liveMessages: LiveMessage[]
   picking: boolean
   onPickingChange: (on: boolean) => void
   /** The selected piece ("scene:<id>", "part:cover"…), or null. */
@@ -152,6 +163,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
   const newestKey = useRef<number | null>(null)
   const visibleKey = useRef<number | null>(null)
   const latest = useRef({ picking, target, props, slots })
+  // The last live message each website has had (by frame key): a website that
+  // appears during a run is given everything it missed, and nothing twice.
+  const liveSent = useRef(new Map<number, number>())
+
+  /** Give one website the AI designer's live messages it hasn't had yet. */
+  function tellLive(key: number) {
+    const messages = latest.current.props.liveMessages
+    const sent = liveSent.current.get(key) ?? 0
+    for (const item of messages) {
+      if (item.id > sent) tell(frames.current.get(key), item.message)
+    }
+    if (messages.length) liveSent.current.set(key, messages[messages.length - 1].id)
+  }
 
   /** Switch one website to the design to show now (only the parts it can switch by itself). */
   function tellDesign(slot: FrameSlot) {
@@ -168,6 +192,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
     // An instant option picked while this website was loading.
     const slot = latest.current.slots.find((item) => item.key === key)
     if (slot) tellDesign(slot)
+    tellLive(key)
     // A moment for the restored scroll to paint before the fade.
     window.setTimeout(() => {
       setSlots((previous) => previous.map((slot) => (slot.key === key ? { ...slot, shown: true } : slot)))
@@ -242,6 +267,18 @@ export function StudioCanvas(props: StudioCanvasProps) {
     // tellDesign reads the latest props through a ref; the key is the trigger.
     for (const slot of latest.current.slots) tellDesign(slot)
   }, [shownKey])
+
+  // The AI designer's live messages: every website gets the new ones at once.
+  const liveCount = props.liveMessages.length
+  useEffect(() => {
+    if (liveCount === 0) {
+      liveSent.current.clear()
+      return
+    }
+    // Only websites already on screen: one still loading has no listener yet, and gets
+    // everything when it is revealed (reveal → tellLive).
+    for (const slot of latest.current.slots) if (slot.shown) tellLive(slot.key)
+  }, [liveCount])
 
   // A topic was opened: the website the PM sees brings a piece of that part into view.
   const showId = showRequest?.id ?? null

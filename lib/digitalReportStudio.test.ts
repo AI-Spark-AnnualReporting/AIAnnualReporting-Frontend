@@ -101,14 +101,14 @@ assert.equal(tidyMessage("  make it\n\n darker  "), "make it darker")
 assert.equal(messageProblem(""), "Type what you would like to change.")
 assert.equal(messageProblem("   \n\t "), "Type what you would like to change.")
 assert.equal(messageProblem("x".repeat(MAX_MESSAGE_CHARS)), null)
-assert.match(messageProblem("x".repeat(MAX_MESSAGE_CHARS + 1)) ?? "", /200 characters/)
+assert.match(messageProblem("x".repeat(MAX_MESSAGE_CHARS + 1)) ?? "", /600 characters/)
 // Extra spaces don't count against the limit (the server tidies them too).
 assert.equal(messageProblem(`${"x".repeat(100)}          ${"y".repeat(99)}`), null)
 assert.equal(messageProblem("ألوان أهدأ"), null)
 assert.equal(counterText("short"), null)
 assert.equal(counterText("x".repeat(149)), null)
-assert.equal(counterText("x".repeat(150)), "150 / 200")
-assert.equal(counterText("x".repeat(230)), "230 / 200")
+assert.equal(counterText("x".repeat(450)), "450 / 600")
+assert.equal(counterText("x".repeat(630)), "630 / 600")
 
 // ── Words ───────────────────────────────────────────────────────────────────
 

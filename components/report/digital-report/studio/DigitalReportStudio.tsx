@@ -24,6 +24,12 @@
  * website again, from a report read the server keeps for the studio's
  * clicks (Rebuild reads the report again).
  *
+ * The AI designer (2026-12-16): every typed request goes to a LangGraph graph
+ * on the server that writes the design itself (CSS, JavaScript, structure),
+ * part by part. Its events stream into a run card in the chat, and each
+ * finished part lands on the website at once; the parts still being designed
+ * pulse. The old option menu sits in a "Fine-tune" drawer.
+ *
  * Keeping the PM's place (2026-12-16): a rebuilt website comes back on the
  * same piece; opening a topic brings a piece of that part into view; resting
  * on an instant option's card tries it on the website (choosing keeps it).
@@ -42,20 +48,24 @@ import { useDigitalReport } from "@/hooks/useDigitalReport"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { useSitemapDraft } from "@/hooks/useWebSitemap"
 import type {
-  DesignPartKey, DigitalReportDraft, DigitalReportLayout, DigitalReportPreview, ReportRead, SiteDesign,
+  AiDesign, DesignPartKey, DigitalReportDraft, DigitalReportLayout, DigitalReportPreview, ReportRead, SiteDesign,
 } from "@/lib/api/digitalReport"
+import { streamDesigner } from "@/lib/api/digitalReportDesigner"
+import {
+  applyDesignerEvent, pendingParts, sameAiDesign, startRun, type DesignRun,
+} from "@/lib/digitalReportDesigner"
 import {
   actionErrorText, downloadBlockedReason, previewErrorText, sameLayout, saveStateOf, saveStatusText,
 } from "@/lib/digitalReport"
 import {
-  answerName, canSwitchInstantly, changeText, designDifferences, designSummary, isTyping, isUndoKey, messageProblem,
-  nextQuestion, optionName, partName, previewedDesign, pushUndo, shownDesign, targetFrom, tidyMessage,
+  answerName, canSwitchInstantly, designDifferences, designSummary, isTyping, isUndoKey, messageProblem,
+  optionName, partName, previewedDesign, pushUndo, shownDesign, targetFrom, tidyMessage,
   type OptionPreview, type UndoEntry,
 } from "@/lib/digitalReportStudio"
 import { SCENE_TYPE_NAMES, variantName } from "@/lib/digitalReport"
 import { cn } from "@/lib/utils"
 
-import { StudioCanvas, type StudioWork } from "./StudioCanvas"
+import { StudioCanvas, type LiveMessage, type StudioWork } from "./StudioCanvas"
 import { StudioChat, type ChatEntry, type ChatStep } from "./StudioChat"
 import { StudioPanel } from "./StudioPanel"
 import { StudioEmptyState } from "./StudioEmptyState"
@@ -65,9 +75,9 @@ import styles from "./studio.module.css"
 type NewEntry = ChatEntry extends infer Entry ? (Entry extends unknown ? Omit<Entry, "id"> : never) : never
 
 /** A question the studio asks before doing something that can't be undone. */
-type PendingConfirm = "undoAll" | "suggest" | "leave" | null
+type PendingConfirm = "undoAll" | "leave" | null
 
-const NEXT_STEPS_TEXT = "Change anything: pick a topic below, select any part of the website, or type a short request."
+const NEXT_STEPS_TEXT = "Ask for any change in your own words, or select a part of the website first."
 
 /**
  * The studio of one cycle.
@@ -81,13 +91,15 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
 
   const sitemap = useSitemapDraft(cycleId)
   const report = useDigitalReport(cycleId)
-  const { stateQuery, built, build, suggest, editLayout, assistant, save, download } = report
+  const { stateQuery, built, build, suggest, editLayout, save, download } = report
   const state = stateQuery.data
   const saved = state?.saved ?? null
   const catalogue = state?.catalogue ?? null
   const savedLayout = state?.layout ?? null
   const savedDesign = state?.design ?? catalogue?.defaults ?? null
+  const savedAiDesign = state?.ai_design ?? null
   const design = report.draftDesign
+  const aiDesign = report.draftAiDesign
   const brief = report.draftBrief
   const preview = built?.preview ?? null
   const scenes = preview?.scenes ?? {}
@@ -103,7 +115,6 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const target = targetFrom(targetValue)
   // A design part's options, or "styles" for the style directions.
   const [openTopic, setOpenTopic] = useState<DesignPartKey | "styles" | null>(null)
-  const [skippedQuestions, setSkippedQuestions] = useState(false)
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [message, setMessage] = useState("")
@@ -114,6 +125,13 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   // The option card the PM rests on, tried on the website; and the pause before it changes.
   const [hovered, setHovered] = useState<(OptionPreview & { step: string }) | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
+  // The AI designer: its runs (one per request), the one running, what it put on the website live,
+  // and whether the old option menu (Fine-tune) is open.
+  const [runs, setRuns] = useState<Record<number, DesignRun>>({})
+  const [activeRunId, setActiveRunId] = useState<number | null>(null)
+  const [liveMessages, setLiveMessages] = useState<LiveMessage[]>([])
+  const [fineTuneOpen, setFineTuneOpen] = useState(false)
+  const designAbort = useRef<AbortController | null>(null)
   const nextId = useRef(1)
   const retry = useRef<(() => void) | null>(null)
 
@@ -134,7 +152,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
       ])
     } else {
       setEntries([{ id: nextId.current++, who: "assistant", kind: "text",
-        text: "Let's design your report's website. Four quick questions first, so the design fits." }])
+        text: "Let's design your report's website. Describe the feel you want, or pick an idea below." }])
     }
   }
 
@@ -142,7 +160,9 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
 
   const sitemapSnapshot = JSON.stringify(sitemap.draft)
   const pagesOutdated = built !== null && built.sitemapSnapshot !== sitemapSnapshot
-  const designChanged = design !== null && savedDesign !== null && designDifferences(savedDesign, design).length > 0
+  const designChanged = (design !== null && savedDesign !== null && designDifferences(savedDesign, design).length > 0) ||
+    !sameAiDesign(aiDesign, savedAiDesign)
+  const designing = activeRunId !== null && runs[activeRunId]?.status === "running"
   // A build of instant options draws no page: the website already shows the
   // change, so nothing covers or dims it (Save waits for it, a second at most).
   const quietBuild = build.isPending && build.variables?.withPage === false
@@ -156,15 +176,13 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   })
   const work: StudioWork = suggest.isPending
     ? "suggest"
-    : assistant.isPending
-      ? "assistant"
-      : fullBuild || editLayout.isPending
+    : fullBuild || editLayout.isPending
         ? hasWebsite ? "update" : "first"
         : null
-  const busy = work !== null || save.isPending || quietBuild
+  const busy = work !== null || save.isPending || quietBuild || designing
   // Design options stay open while the website updates from an earlier
   // option (the latest answer wins), but not while blocks are moving.
-  const designBusy = work === "first" || work === "suggest" || work === "assistant" || editLayout.isPending || save.isPending
+  const designBusy = work === "first" || work === "suggest" || editLayout.isPending || save.isPending || designing
   const canSave = (saveState === "unsaved" || saveState === "changed" || (saveState === "none" && hasWebsite)) &&
     !busy && report.draftReady
   const downloadBlocked = downloadBlockedReason(saveState, hasWebsite)
@@ -187,15 +205,12 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
 
   /** The live step at the end of the conversation. */
   function currentStep(): ChatStep {
-    if (!hasWebsite) {
-      if (work !== null || saved) return { kind: "none" }
-      const question = nextQuestion(catalogue, brief)
-      if (question && !skippedQuestions) return { kind: "question", question }
-      return { kind: "start" }
-    }
+    if (designing) return { kind: "none" }
+    if (!hasWebsite) return work !== null || saved ? { kind: "none" } : { kind: "start" }
     if (target) return { kind: "target" }
-    if (openTopic === "styles") return { kind: "styles" }
-    if (openTopic) return { kind: "topic", part: openTopic }
+    if (fineTuneOpen && openTopic === "styles") return { kind: "styles" }
+    if (fineTuneOpen && openTopic && openTopic !== "styles") return { kind: "topic", part: openTopic }
+    if (!aiDesign && Object.keys(runs).length === 0) return { kind: "start" }
     return { kind: "none" }
   }
 
@@ -203,7 +218,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
 
   /** The draft as the server wants it, with changes on top. */
   function draftWith(changes: Partial<DigitalReportDraft> = {}): DigitalReportDraft {
-    return { layout: report.draftLayout, sitemap: sitemap.draft, design, brief, ...changes }
+    return { layout: report.draftLayout, sitemap: sitemap.draft, design, brief, ai_design: aiDesign, ...changes }
   }
 
   /** Forget the last failure of every call before starting one. */
@@ -223,10 +238,11 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
    *        Such a build always draws the page.
    */
   function runBuild(draft: DigitalReportDraft, then?: (preview: DigitalReportPreview) => void,
-                    reportRead?: ReportRead) {
+                    reportRead?: ReportRead, forcePage = false) {
     clearErrors()
-    retry.current = () => runBuild(draft, then, reportRead)
-    const withPage = reportRead !== undefined || !websiteShowsDraft(draft)
+    retry.current = () => runBuild(draft, then, reportRead, forcePage)
+    // forcePage: the website on screen holds parts the AI designer put there live; draw it afresh.
+    const withPage = forcePage || reportRead !== undefined || !websiteShowsDraft(draft)
     build.mutate({ draft, sequence: report.nextSequence(), withPage, reportRead },
       { onSuccess: (result) => then?.(result.preview) })
   }
@@ -241,13 +257,17 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     if (!built || fullBuild) return false
     if (JSON.stringify(draft.sitemap ?? null) !== built.sitemapSnapshot) return false
     if (!sameLayout(draft.layout, built.preview.layout)) return false
+    if (!sameAiDesign(draft.ai_design ?? null, built.preview.ai_design ?? null)) return false
     return canSwitchInstantly(catalogue, built.preview.design, draft.design ?? null)
   }
 
   /** Remember how to take a change back. */
-  function rememberUndo(label: string, before: { design: SiteDesign | null; layout: DigitalReportLayout | null }): number {
+  function rememberUndo(label: string, before: { design: SiteDesign | null; layout: DigitalReportLayout | null;
+                                              aiDesign?: AiDesign | null }): number {
     const id = nextId.current++
-    setUndoStack((previous) => pushUndo(previous, { id, label, design: before.design, layout: before.layout }))
+    setUndoStack((previous) => pushUndo(previous, {
+      id, label, design: before.design, layout: before.layout, aiDesign: before.aiDesign ?? aiDesign,
+    }))
     return id
   }
 
@@ -269,13 +289,12 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     const next = { ...brief, [question]: choice }
     report.setDraftBrief(next)
     say({ who: "pm", kind: "text", text: answerName(catalogue, question, choice) })
-    if (!nextQuestion(catalogue, next)) {
+    if (catalogue?.brief_questions.every((question) => next[question.key])) {
       say({ who: "assistant", kind: "text", text: "Thank you. I can suggest a whole design from your answers, or start you on the standard design." })
     }
   }
 
   function skipQuestions() {
-    setSkippedQuestions(true)
     say({ who: "assistant", kind: "text", text: "No problem. You can change everything later." })
   }
 
@@ -290,38 +309,95 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     })
   }
 
-  /** "Suggest a design", asking first when it would replace the PM's unsaved work. */
-  function requestSuggest() {
-    if (saveState === "unsaved") {
-      setPendingConfirm("suggest")
-      return
-    }
-    runSuggest()
+  // ── The AI designer (2026-12-16) ────────────────────────────────────────
+  // Plan: Centriton/.claude/plans/digital-report-ai-designer.md
+
+  /** Add one live message for the website(s) on screen (a finished part, the parts still pending). */
+  function pushLive(message: Record<string, unknown>) {
+    setLiveMessages((previous) => [...previous, { id: previous.length + 1, message }])
   }
 
-  function runSuggest() {
-    setPendingConfirm(null)
+  /**
+   * Ask the AI designer: the whole website ("design my website"), or, once it
+   * has designed, a change to it ("make the cover bolder"). The run streams:
+   * the checklist and narration fill the run card, and each finished part
+   * lands on the website at once. On a first visit the standard website is
+   * built at the same time, so there is something to design on.
+   */
+  function startDesign(text: string) {
+    if (designing || !report.draftReady) return
+    const kind: DesignRun["kind"] = aiDesign && hasWebsite && text ? "change" : "design"
+    const runId = nextId.current++
+    const before = { design, layout: report.draftLayout, aiDesign }
+    const controller = new AbortController()
+    designAbort.current = controller
+    let run = startRun(runId, kind, text)
+    setRuns((previous) => ({ ...previous, [runId]: run }))
+    setActiveRunId(runId)
+    setLiveMessages([])
     setOpenTopic(null)
-    setTargetValue(null)
+    stopPreview()
+    say({ who: "pm", kind: "text", text: text || "Design my website" }, { who: "assistant", kind: "run", runId })
+    setMessage("")
     clearErrors()
-    const before = { design, layout: report.draftLayout }
-    const hadWebsite = hasWebsite
-    retry.current = runSuggest
-    suggest.mutate({ draft: draftWith(), sequence: report.nextSequence() }, {
-      onSuccess: ({ preview: answer }) => {
-        if (answer.arranged_by_ai === false) {
-          say({ who: "assistant", kind: "error",
-            text: "The AI couldn't design the website this time, so the standard design is shown. No AI credits were used." })
-          return
-        }
-        const undoId = hadWebsite ? rememberUndo("Suggested design", before) : null
-        const chips = designSummary(catalogue, answer.design)
-        say({ who: "assistant", kind: "changes",
-          text: hadWebsite ? "Here is a fresh design." : "Here is a design based on your answers.",
-          chips: chips.length ? chips : ["The standard design"], undoId })
-        if (!hadWebsite) say({ who: "assistant", kind: "text", text: NEXT_STEPS_TEXT })
-      },
+    if (!hasWebsite && !build.isPending) runBuild(draftWith({ layout: null, ai_design: null }))
+    const draft = draftWith()
+    void streamDesigner(cycleId, { kind, request: text, target: kind === "change" ? targetValue : null, draft }, (event) => {
+      run = applyDesignerEvent(run, event)
+      setRuns((previous) => ({ ...previous, [runId]: run }))
+      if (event.event === "look") pushLive({ type: "ai-part", part: "look", style: event.style })
+      if (event.event === "part_done") pushLive({ type: "ai-part", part: event.part, ...event.live })
+      if (event.event === "plan" || event.event === "part_started" || event.event === "part_done" ||
+          event.event === "part_failed") {
+        pushLive({ type: "ai-pending", parts: pendingParts(run) })
+      }
+      if (event.event === "done" && event.aiDesign) finishDesign(run, event.aiDesign, before, draft)
+      if (event.event === "error") {
+        pushLive({ type: "ai-pending", parts: [] })
+        // Whatever landed live goes away: the website is drawn again from the draft.
+        if (built) runBuild(draft, undefined, undefined, true)
+      }
+    }, controller.signal).finally(() => {
+      setActiveRunId((current) => (current === runId ? null : current))
+      setRuns((previous) => {
+        const latest = previous[runId]
+        if (!latest || latest.status !== "running") return previous
+        return { ...previous, [runId]: { ...latest, status: "failed", error: "The AI designer stopped before it finished." } }
+      })
     })
+  }
+
+  /** A run finished: its design becomes the draft (one Undo step), drawn afresh. */
+  function finishDesign(run: DesignRun, result: AiDesign, before: { design: SiteDesign | null;
+    layout: DigitalReportLayout | null; aiDesign: AiDesign | null }, draft: DigitalReportDraft) {
+    const label = run.kind === "design" ? "New AI design" : `AI change: ${run.request}`.slice(0, 70)
+    rememberUndo(label, before)
+    report.setDraftAiDesign(result)
+    setLiveMessages([])
+    runBuild({ ...draft, ai_design: result }, undefined, undefined, true)
+  }
+
+  /** Stop the run: nothing it made is kept, the website goes back to the draft. */
+  function stopDesign() {
+    if (activeRunId === null) return
+    designAbort.current?.abort()
+    setRuns((previous) => {
+      const run = previous[activeRunId]
+      return run ? { ...previous, [activeRunId]: { ...run, status: "stopped" } } : previous
+    })
+    setActiveRunId(null)
+    pushLive({ type: "ai-pending", parts: [] })
+    if (built) runBuild(draftWith(), undefined, undefined, true)
+  }
+
+  /** Go back to the design an earlier run made (one Undo step). */
+  function restoreVersion(runId: number) {
+    const result = runs[runId]?.result
+    if (!result || designing) return
+    rememberUndo("Back to an earlier version", { design, layout: report.draftLayout, aiDesign })
+    report.setDraftAiDesign(result)
+    say({ who: "assistant", kind: "text", text: "Back to that version." })
+    runBuild(draftWith({ ai_design: result }), undefined, undefined, true)
   }
 
   // ── Changes (no AI) ─────────────────────────────────────────────────────
@@ -408,8 +484,10 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     setUndoStack((previous) => previous.slice(0, -1))
     report.setDraftDesign(top.design)
     report.setDraftLayout(top.layout)
+    const previousAi = top.aiDesign === undefined ? aiDesign : top.aiDesign
+    report.setDraftAiDesign(previousAi)
     say({ who: "assistant", kind: "text", text: `Undone: ${top.label}` })
-    runBuild(draftWith({ design: top.design, layout: top.layout }))
+    runBuild(draftWith({ design: top.design, layout: top.layout, ai_design: previousAi }))
   }
 
   /** Back to the saved copy: pages, layout and design. */
@@ -419,9 +497,11 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     setUndoStack([])
     report.setDraftLayout(savedLayout)
     report.setDraftDesign(savedDesign)
+    report.setDraftAiDesign(savedAiDesign)
     sitemap.setDraft(sitemap.saved)
     say({ who: "assistant", kind: "text", text: "Back to your saved design." })
-    runBuild({ layout: savedLayout, sitemap: sitemap.saved, design: savedDesign, brief })
+    runBuild({ layout: savedLayout, sitemap: sitemap.saved, design: savedDesign, brief, ai_design: savedAiDesign },
+      undefined, undefined, true)
   }
 
   // ── A typed request (AI) ────────────────────────────────────────────────
@@ -429,31 +509,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   function send() {
     const text = tidyMessage(message)
     if (messageProblem(text) !== null || busy) return
-    say({ who: "pm", kind: "text", text })
-    setMessage("")
-    clearErrors()
-    assistant.reset()
-    const before = { design, layout: report.draftLayout }
-    assistant.mutate({ draft: draftWith(), message: text, target: targetValue, sequence: report.nextSequence() }, {
-      onSuccess: ({ preview: answer }) => {
-        const reply = answer.assistant
-        if (!reply) return
-        if (reply.cannot) {
-          say({ who: "assistant", kind: "cannot", text: reply.cannot, suggestions: reply.suggestions })
-          return
-        }
-        if (reply.changes.length === 0) {
-          say({ who: "assistant", kind: "text", text: reply.reply || "Nothing needed to change.", topics: reply.suggestions })
-          return
-        }
-        const chips = reply.changes.map((change) => changeText(catalogue, change, answer.scenes))
-        const undoId = rememberUndo(chips.join(", "), before)
-        say({ who: "assistant", kind: "changes", text: reply.reply, chips, undoId, topics: reply.suggestions })
-      },
-      onError: (error) => {
-        say({ who: "assistant", kind: "error", text: actionErrorText(error, "Couldn't reach the design assistant. Try again.") })
-      },
-    })
+    startDesign(text)
   }
 
   // ── Save, Download, leave ───────────────────────────────────────────────
@@ -466,7 +522,8 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         toast.success("Digital report saved")
         setUndoStack([])
         if (!built || built.preview.fingerprint !== savedState.saved?.fingerprint) {
-          runBuild({ ...draft, layout: savedState.layout, design: savedState.design ?? draft.design })
+          runBuild({ ...draft, layout: savedState.layout, design: savedState.design ?? draft.design,
+            ai_design: savedState.ai_design ?? null })
         }
       },
     })
@@ -477,7 +534,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     download.mutate()
   }
 
-  const hasUnsavedWork = saveState === "unsaved" || (saveState === "none" && hasWebsite)
+  const hasUnsavedWork = saveState === "unsaved" || (saveState === "none" && hasWebsite) || designing
 
   function goBack() {
     if (hasUnsavedWork) {
@@ -551,6 +608,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         catalogue={catalogue}
         shownDesign={shown}
         showRequest={showRequest}
+        liveMessages={liveMessages}
         picking={picking}
         onPickingChange={setPicking}
         target={targetValue}
@@ -598,16 +656,28 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
           target={target}
           busy={busy}
           designBusy={designBusy}
-          thinking={assistant.isPending}
-          chatBlockedReason={chatStep.reason}
+          thinking={false}
+          chatBlockedReason={aiDesign ? chatStep.reason : planStep.reason}
           suggestBlockedReason={planStep.reason}
+          runs={runs}
+          designing={designing}
+          aiDesign={aiDesign}
+          fineTuneOpen={fineTuneOpen}
+          onToggleFineTune={() => {
+            setFineTuneOpen((open) => !open)
+            setOpenTopic(null)
+            stopPreview()
+          }}
+          onDesign={startDesign}
+          onStopDesign={stopDesign}
+          onRestoreVersion={restoreVersion}
           hasWebsite={hasWebsite}
           message={message}
           onMessageChange={setMessage}
           onSend={send}
           onAnswer={answer}
           onSkipQuestions={skipQuestions}
-          onSuggest={requestSuggest}
+          onSuggest={() => startDesign("")}
           onStandard={startStandard}
           onOpenTopic={(part) => {
             setOpenTopic(part)
@@ -639,15 +709,6 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         description="The design, the blocks and the pages go back to how they were when you last saved. Your unsaved changes are lost."
         confirmLabel="Undo all changes"
         onConfirm={undoAll}
-      />
-      <ConfirmDialog
-        open={pendingConfirm === "suggest"}
-        onOpenChange={(open) => !open && setPendingConfirm(null)}
-        title="Suggest a new design?"
-        description="The AI picks the fonts, colours, layouts and every block's look again. You can undo it, and nothing is saved until you save. Uses AI credits."
-        confirmLabel="Suggest a design"
-        variant="default"
-        onConfirm={runSuggest}
       />
       <ConfirmDialog
         open={pendingConfirm === "leave"}

@@ -9,15 +9,15 @@
  */
 
 import type {
-  AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignPart, DesignPartKey,
+  AiDesign, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignPart, DesignPartKey,
   DesignRepair, DigitalReportLayout, SceneInfo, SiteDesign,
 } from "./api/digitalReport.ts"
 import { DESIGN_PART_KEYS, SCENE_TYPE_NAMES, variantName } from "./digitalReport.ts"
 
-/** The longest typed request (the server refuses longer ones too). */
-export const MAX_MESSAGE_CHARS = 200
+/** The longest typed request to the AI designer (the server refuses longer ones too). */
+export const MAX_MESSAGE_CHARS = 600
 /** The character counter shows from here on. */
-export const SHOW_COUNTER_FROM = 150
+export const SHOW_COUNTER_FROM = 450
 /** Undo goes back through this many changes of the session, newest first. */
 export const MAX_UNDO = 40
 
@@ -312,6 +312,8 @@ export interface UndoEntry {
   label: string
   design: SiteDesign | null
   layout: DigitalReportLayout | null
+  /** The AI designer's layer before the change (2026-12-16); undefined = not part of it. */
+  aiDesign?: AiDesign | null
 }
 
 /** The stack with one more entry on top, keeping the newest MAX_UNDO. */
