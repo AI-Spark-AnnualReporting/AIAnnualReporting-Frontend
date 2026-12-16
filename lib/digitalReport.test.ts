@@ -31,7 +31,7 @@ const COUNTS = { pages: 9, scenes: 40, figures: 42, tables: 6, sections: 11, tex
   })
   // The AI designer's layer comes back checked (2026-12-16).
   assert.deepEqual(previewFromResponse({ html: "<p>x</p>", ai_design: { look: ":root{}", parts: { cover: { css: "a{}", js: 3 } } } })?.ai_design,
-    { look: ":root{}", parts: { cover: { css: "a{}" } }, summary: "" })
+    { look: ":root{}", parts: { cover: { css: "a{}" } }, summary: "", brief: "", pending: [] })
 }
 
 // No page to show: null, whatever else came with it.

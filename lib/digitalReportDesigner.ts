@@ -10,6 +10,7 @@
  * here before the studio uses it.
  *
  * Plan: Centriton/.claude/plans/digital-report-ai-designer.md
+ * Fixes after the first real run (no lost work, continue): .claude/plans/digital-report-ai-designer-fixes.md
  */
 
 import type { AiDesign, AiDesignPiece } from "./api/digitalReport.ts"
@@ -24,13 +25,14 @@ export interface LivePiece {
 /** One event of the designer's stream, checked. */
 export type DesignerEvent =
   | { event: "narration"; text: string }
-  | { event: "plan"; parts: string[]; names: Record<string, string> }
-  | { event: "look"; style: string }
+  | { event: "plan"; parts: string[]; names: Record<string, string>; brief: string }
+  | { event: "look"; style: string; lookCss: string }
   | { event: "part_started"; part: string; name: string }
-  | { event: "part_done"; part: string; name: string; note: string; live: LivePiece }
+  | { event: "part_done"; part: string; name: string; note: string; live: LivePiece; piece: AiDesignPiece }
   | { event: "part_failed"; part: string; name: string; reason: string }
-  | { event: "done"; aiDesign: AiDesign | null; summary: string; notes: string[] }
-  | { event: "error"; message: string }
+  | { event: "done"; aiDesign: AiDesign | null; summary: string; notes: string[]; pending: string[] }
+  /** lost: the connection dropped (the server may still have been working). */
+  | { event: "error"; message: string; lost?: boolean }
   | { event: "end" }
 
 /** A part on the checklist. */
@@ -44,8 +46,10 @@ export interface RunPart {
 /** One run of the designer (one request). */
 export interface DesignRun {
   id: number
-  kind: "design" | "change"
-  status: "running" | "done" | "failed" | "stopped"
+  /** continue: finish the parts an earlier run left (no new direction). */
+  kind: "design" | "change" | "continue"
+  /** partial: it stopped early, what was finished is kept (Finish the rest designs the others). */
+  status: "running" | "done" | "partial" | "failed" | "stopped"
   /** The PM's request ("" = design my website). */
   request: string
   narration: string[]
@@ -53,8 +57,17 @@ export interface DesignRun {
   summary: string
   notes: string[]
   error: string
-  /** The finished design (only when done). */
+  /** The finished design (when done, or what was kept when partial). */
   result: AiDesign | null
+  /** What landed so far, to keep if the run stops early. */
+  brief: string
+  /** The new shared look (null: this run didn't change it). */
+  lookCss: string | null
+  pieces: Record<string, AiDesignPiece>
+  /** Parts not finished (from the server's done, or worked out when it stopped early). */
+  pending: string[]
+  /** How many times it picked up again after the connection dropped. */
+  resumed: number
 }
 
 const PART_KEY = /^[a-z]{1,20}$/
@@ -96,8 +109,10 @@ export function cleanAiDesign(value: unknown): AiDesign | null {
     if (key && Object.keys(clean).length) parts[key] = clean
   }
   const look = text(raw.look, 40_000)
-  if (!look.trim() && Object.keys(parts).length === 0) return null
-  return { look, parts, summary: text(raw.summary, 500) }
+  const brief = text(raw.brief, 2000)
+  if (!look.trim() && Object.keys(parts).length === 0 && !brief.trim()) return null
+  const pending = (Array.isArray(raw.pending) ? raw.pending : []).map(partKey).filter((key): key is string => key !== null)
+  return { look, parts, summary: text(raw.summary, 500), brief, pending: Array.from(new Set(pending)).slice(0, 20) }
 }
 
 /** True when two AI designs are the same (null = none). */
@@ -131,9 +146,12 @@ export function readDesignerEvent(name: string, payload: unknown): DesignerEvent
     const rawNames = (raw.names && typeof raw.names === "object" ? raw.names : {}) as Record<string, unknown>
     const names: Record<string, string> = {}
     for (const key of parts) names[key] = text(rawNames[key], 60) || key
-    return { event: "plan", parts, names }
+    return { event: "plan", parts, names, brief: text(raw.brief, 2000) }
   }
-  if (name === "look") return { event: "look", style: text(raw.style, 40_000) }
+  if (name === "look") {
+    const style = text(raw.style, 40_000)
+    return { event: "look", style, lookCss: text(raw.look_css, 40_000) || style }
+  }
   if (name === "part_started" || name === "part_done" || name === "part_failed") {
     const key = partKey(raw.part)
     if (!key) return null
@@ -142,12 +160,14 @@ export function readDesignerEvent(name: string, payload: unknown): DesignerEvent
     if (name === "part_failed") {
       return { event: "part_failed", part: key, name: partName, reason: text(raw.reason, 300) || "It didn't pass the checks." }
     }
-    return { event: "part_done", part: key, name: partName, note: text(raw.note, 300), live: livePiece(raw.live) }
+    return { event: "part_done", part: key, name: partName, note: text(raw.note, 300), live: livePiece(raw.live),
+      piece: piece(raw.piece) }
   }
   if (name === "done") {
     return {
       event: "done", aiDesign: cleanAiDesign(raw.ai_design), summary: text(raw.summary, 300),
       notes: (Array.isArray(raw.notes) ? raw.notes : []).map((note) => text(note, 300)).filter(Boolean).slice(0, 12),
+      pending: (Array.isArray(raw.pending) ? raw.pending : []).map(partKey).filter((key): key is string => key !== null),
     }
   }
   if (name === "error") return { event: "error", message: text(raw.message, 300) || "The AI designer stopped. Try again." }
@@ -157,7 +177,8 @@ export function readDesignerEvent(name: string, payload: unknown): DesignerEvent
 
 /** A new run, before the first event. */
 export function startRun(id: number, kind: DesignRun["kind"], request: string): DesignRun {
-  return { id, kind, status: "running", request, narration: [], parts: [], summary: "", notes: [], error: "", result: null }
+  return { id, kind, status: "running", request, narration: [], parts: [], summary: "", notes: [], error: "", result: null,
+    brief: "", lookCss: null, pieces: {}, pending: [], resumed: 0 }
 }
 
 /** One part of the checklist changed (added when it isn't there yet). */
@@ -173,17 +194,25 @@ export function applyDesignerEvent(run: DesignRun, event: DesignerEvent): Design
   switch (event.event) {
     case "narration":
       return { ...run, narration: [...run.narration, event.text].slice(-MAX_NARRATION) }
-    case "plan":
-      return { ...run, parts: event.parts.map((part) => ({ part, name: event.names[part] ?? part, status: "waiting", note: "" })) }
+    case "plan": {
+      // A run that picked up again keeps the parts it already finished on its checklist.
+      const kept = run.parts.filter((part) => part.status === "done" && !event.parts.includes(part.part))
+      return { ...run, brief: event.brief || run.brief,
+        parts: [...kept, ...event.parts.map((part) => ({ part, name: event.names[part] ?? part, status: "waiting" as const, note: "" }))] }
+    }
+    case "look":
+      return { ...run, lookCss: event.lookCss }
     case "part_started":
       return { ...run, parts: withPart(run.parts, event.part, event.name, { status: "working" }) }
     case "part_done":
-      return { ...run, parts: withPart(run.parts, event.part, event.name, { status: "done", note: event.note }) }
+      return { ...run, pieces: { ...run.pieces, [event.part]: event.piece },
+        parts: withPart(run.parts, event.part, event.name, { status: "done", note: event.note }) }
     case "part_failed":
       return { ...run, parts: withPart(run.parts, event.part, event.name, { status: "failed", note: event.reason }) }
     case "done":
       return { ...run, status: event.aiDesign ? "done" : "failed", result: event.aiDesign, summary: event.summary,
-        notes: event.notes, error: event.aiDesign ? "" : "The AI designer didn't return a design. Try again." }
+        notes: event.notes, pending: event.pending,
+        error: event.aiDesign ? "" : "The AI designer didn't return a design. Try again." }
     case "error":
       return { ...run, status: "failed", error: event.message }
     default:
@@ -203,4 +232,55 @@ export function runProgressText(run: DesignRun): string {
   if (total === 0) return ""
   const finished = run.parts.filter((part) => part.status === "done" || part.status === "failed").length
   return `${finished} of ${total} part${total === 1 ? "" : "s"}`
+}
+
+/**
+ * The design made of what a run finished before it stopped early, on top of
+ * the design before it: its look (when it got that far), every finished part,
+ * and the parts it didn't finish as `pending`. Null when nothing landed.
+ */
+export function partialDesign(run: DesignRun, before: AiDesign | null): AiDesign | null {
+  const finished = Object.keys(run.pieces)
+  const brief = run.brief || before?.brief || ""
+  if (!brief && finished.length === 0 && run.lookCss === null) return null
+  const planned = run.parts.map((part) => part.part)
+  const pending = Array.from(new Set([...planned, ...(before?.pending ?? [])])).filter((part) => !finished.includes(part))
+  return {
+    look: run.lookCss ?? before?.look ?? "",
+    parts: { ...(before?.parts ?? {}), ...run.pieces },
+    summary: before?.summary ?? "",
+    brief,
+    pending,
+  }
+}
+
+/** Every part the designer writes, in the order a reader meets them (the server's PARTS). */
+export const DESIGNER_PARTS = ["header", "cover", "home", "opener", "text", "figures", "quotes", "tables", "people",
+  "next", "footer", "artwork"]
+
+/**
+ * The parts a design hasn't finished (Finish the rest designs these). A design
+ * made since 2026-12-16 says so itself (`pending`, next to its `brief`); an
+ * older one didn't, but it came from a first design of every part, so a part
+ * it doesn't have is a part that didn't finish.
+ */
+export function unfinishedParts(design: AiDesign | null | undefined): string[] {
+  if (!design) return []
+  if (design.brief) return design.pending ?? []
+  if (!design.look && Object.keys(design.parts).length === 0) return []
+  return DESIGNER_PARTS.filter((part) => !(part in design.parts))
+}
+
+const CONTINUE_WORDS = /^\s*(?:please\s+|ok(?:ay)?[,\s]+|now\s+)?(?:continue|carry on|keep going|go on|resume|finish(?:\s+(?:it|up|them|the rest|off))?|try again|retry|do the rest)\b[\s.!]*(?:please)?[\s.!]*$/i
+
+/** True for "continue", "please continue", "finish the rest", "try again"… (a short request to carry on). */
+export function isContinueRequest(request: string): boolean {
+  return request.length <= 60 && CONTINUE_WORDS.test(request)
+}
+
+/** "3 parts aren't finished yet…" for the run card ("" when all are). */
+export function unfinishedText(count: number): string {
+  if (count <= 0) return ""
+  return count === 1 ? "1 part isn't finished yet: it keeps its current look for now."
+    : `${count} parts aren't finished yet: they keep their current look for now.`
 }

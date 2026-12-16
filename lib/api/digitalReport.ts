@@ -104,6 +104,10 @@ export interface AiDesign {
   look: string
   parts: Record<string, AiDesignPiece>
   summary?: string
+  /** The creative direction it was made from ("continue" designs the rest in it). */
+  brief?: string
+  /** Parts not finished yet: "continue" / Finish the rest designs only these. */
+  pending?: string[]
 }
 
 /** One option of a part, as the studio shows it. */
