@@ -6,8 +6,8 @@ import { BTN_PRIMARY, BTN_SECONDARY, CARD, RAIL_LABEL } from "@/components/commu
 import { Skeleton } from "@/components/ui/skeletons"
 import { formatDateTime } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/copyText"
-import type { ReportReviewState, ReportShare, VersionSummary } from "@/lib/api/reportReview"
-import { useResendReportLink } from "@/hooks/useReportReview"
+import type { BatchVersionSummary, ReportReviewState, ReportShare, VersionSummary } from "@/lib/api/reportReview"
+import { useBatchHistory, useResendReportLink } from "@/hooks/useReportReview"
 import { jumpToReportSection } from "@/components/report/FinalReportView"
 import { ShareWithClientDialog } from "./ShareWithClientDialog"
 import { VersionHistory } from "./VersionHistory"
@@ -86,12 +86,15 @@ export function ClientReviewCard({
   locked: boolean
   /** This card is for the Arabic translation, with its own link and versions. */
   arabic?: boolean
-  /** The batch number when this card is for a batch, in the Builder (batch delivery). No History. */
+  /** The batch number when this card is for a batch, in the Builder (batch delivery).
+   *  Its History lists every batch sent, each compared with the batch before it. */
   batch?: number
 }) {
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const resend = useResendReportLink(cycleId, arabic, batch)
+  // Read only once the batch History is opened.
+  const batchHistory = useBatchHistory(cycleId, !!batch && historyOpen)
 
   const share = state.share
   const latest = state.versions[0]
@@ -231,7 +234,7 @@ export function ClientReviewCard({
               {resend.isPending ? "Resending…" : "Resend link"}
             </button>
           )}
-          {!batch && state.versions.length > 0 && (
+          {state.versions.length > 0 && (
             <button type="button" style={{ ...BTN_SECONDARY, width: "100%" }} onClick={() => setHistoryOpen(true)}>
               History
             </button>
@@ -253,13 +256,19 @@ export function ClientReviewCard({
 
       <VersionHistory
         cycleId={cycleId}
-        versions={state.versions}
+        versions={batch ? batchRows(batchHistory.data ?? []) : state.versions}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         arabic={arabic}
+        batches={!!batch}
       />
     </>
   )
+}
+
+/** The batch History's rows in the History screen's shape: each row's number is its batch. */
+function batchRows(rows: BatchVersionSummary[]): VersionSummary[] {
+  return rows.map((row) => ({ ...row, version_no: row.batch_no }))
 }
 
 /** The card's shape while the client review loads: label, status, dates, buttons. */

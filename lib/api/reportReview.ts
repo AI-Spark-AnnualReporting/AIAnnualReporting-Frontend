@@ -67,6 +67,12 @@ export interface VersionSummary {
   deleted_words: number | null
 }
 
+/** One batch sent to the client, as a batch History row. Its word counts are
+ *  against the batch sent before it. */
+export interface BatchVersionSummary extends VersionSummary {
+  batch_no: number
+}
+
 export interface ReportReviewState {
   /** e.g. "v2 · Changes requested". Null before the first version exists. */
   label: string | null
@@ -268,6 +274,23 @@ export const reportReviewApi = {
       `/pm/cycles/${cycleId}/report-review/resend`,
       undefined,
       { params: reviewParams(arabic, batch) },
+    )
+    return data
+  },
+
+  /** The batch History: every batch sent to the client, newest first. */
+  batchHistory: async (cycleId: string): Promise<BatchVersionSummary[]> => {
+    const { data } = await apiClient.get<{ batches: BatchVersionSummary[] }>(
+      `/pm/cycles/${cycleId}/report-review/batch-history`,
+    )
+    return data.batches
+  },
+
+  /** What changed between two batches sent to the client (from / to are batch numbers). */
+  compareBatches: async (cycleId: string, from: number, to: number): Promise<CompareResult> => {
+    const { data } = await apiClient.get<CompareResult>(
+      `/pm/cycles/${cycleId}/report-review/batch-compare`,
+      { params: { from, to } },
     )
     return data
   },

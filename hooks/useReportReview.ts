@@ -90,6 +90,24 @@ export function useCompareVersions(
   })
 }
 
+/** The batch History: every batch sent to the client, newest first. */
+export function useBatchHistory(cycleId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-history"],
+    queryFn: () => reportReviewApi.batchHistory(cycleId),
+    enabled: !!cycleId && enabled,
+  })
+}
+
+/** What changed between two sent batches. Off while either number is null. */
+export function useCompareBatches(cycleId: string, from: number | null, to: number | null) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-compare", from, to],
+    queryFn: () => reportReviewApi.compareBatches(cycleId, from as number, to as number),
+    enabled: !!cycleId && from !== null && to !== null && from !== to,
+  })
+}
+
 export function useDownloadVersionWord(cycleId: string, arabic = false) {
   return useMutation({
     mutationFn: (versionNo: number) => reportReviewApi.downloadWord(cycleId, versionNo, arabic),
