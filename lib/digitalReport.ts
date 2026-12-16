@@ -6,6 +6,7 @@
  * Pure functions, so they run under plain node (see digitalReport.test.ts).
  */
 
+import { cleanAiDesign } from "./digitalReportDesigner.ts"
 import type {
   AssistantAnswer, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignOption, DesignPart,
   DesignPartKey, DesignRepair, DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo,
@@ -96,6 +97,7 @@ export function previewFromResponse(raw: unknown, withoutPage = false): DigitalR
     saved: cleanSaved(body.saved),
     design: cleanDesign(body.design),
     repairs: cleanRepairs(body.repairs),
+    ai_design: cleanAiDesign(body.ai_design),
   }
   if (typeof body.arranged_by_ai === "boolean") preview.arranged_by_ai = body.arranged_by_ai
   const assistant = cleanAssistant(body.assistant)

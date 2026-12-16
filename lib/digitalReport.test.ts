@@ -27,8 +27,11 @@ const COUNTS = { pages: 9, scenes: 40, figures: 42, tables: 6, sections: 11, tex
   const preview = previewFromResponse({ html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS })
   assert.deepEqual(preview, {
     html: "<!DOCTYPE html><p>Hi</p>", notes: ["One note."], counts: COUNTS, scenes: {}, layout: null,
-    fingerprint: "", saved: null, design: null, repairs: [],
+    fingerprint: "", saved: null, design: null, repairs: [], ai_design: null,
   })
+  // The AI designer's layer comes back checked (2026-12-16).
+  assert.deepEqual(previewFromResponse({ html: "<p>x</p>", ai_design: { look: ":root{}", parts: { cover: { css: "a{}", js: 3 } } } })?.ai_design,
+    { look: ":root{}", parts: { cover: { css: "a{}" } }, summary: "" })
 }
 
 // No page to show: null, whatever else came with it.

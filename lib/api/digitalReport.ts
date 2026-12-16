@@ -87,6 +87,25 @@ export type DesignPartKey =
 /** The website's design: one option per part. */
 export type SiteDesign = Record<DesignPartKey, string>
 
+/** One part of the AI designer's layer (2026-12-16): its CSS, @keyframes, JavaScript and structure. */
+export interface AiDesignPiece {
+  css?: string
+  global_css?: string
+  js?: string
+  html?: string
+}
+
+/**
+ * The AI designer's layer on top of the website: a shared look and one piece
+ * per part. The engine checks every piece before drawing it.
+ * Plan: Centriton/.claude/plans/digital-report-ai-designer.md
+ */
+export interface AiDesign {
+  look: string
+  parts: Record<string, AiDesignPiece>
+  summary?: string
+}
+
 /** One option of a part, as the studio shows it. */
 export interface DesignOption {
   key: string
@@ -179,6 +198,8 @@ export interface DigitalReportPreview {
   arranged_by_ai?: boolean
   /** The design it was built from (the new draft design). Null when the server sent none. */
   design: SiteDesign | null
+  /** The AI designer's layer it was built from (null: none). */
+  ai_design?: AiDesign | null
   /** Choices this website can't draw yet (the preview shows the fallback). */
   repairs: DesignRepair[]
   /** Only after a typed request: the assistant's answer. */
@@ -194,6 +215,8 @@ export interface DigitalReportState {
   design?: SiteDesign | null
   brief?: DesignBrief
   catalogue?: DesignCatalogue | null
+  /** The saved AI design (null: none). */
+  ai_design?: AiDesign | null
 }
 
 /** A layout edit: a block's look, a move, or back to the standard arrangement. */
@@ -211,6 +234,8 @@ export interface DigitalReportDraft {
   sitemap?: WebSitemap | null
   design?: SiteDesign | null
   brief?: DesignBrief
+  /** The AI designer's layer (null: none; left out: the saved one). */
+  ai_design?: AiDesign | null
 }
 
 /**
@@ -235,6 +260,7 @@ function draftBody(draft: DigitalReportDraft): Record<string, unknown> {
   if (draft.sitemap) body.sitemap = draft.sitemap
   if (draft.design) body.design = draft.design
   if (draft.brief) body.brief = draft.brief
+  if (draft.ai_design !== undefined) body.ai_design = draft.ai_design
   return body
 }
 

@@ -27,9 +27,10 @@ import {
   arrangeDigitalReport, askDesignAssistant, buildDigitalReportPreview, downloadDigitalReport,
   editDigitalReportLayout, getDigitalReportState, saveDigitalReport,
   type DesignBrief, type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview,
-  type DigitalReportState, type LayoutEdit, type ReportRead, type SiteDesign,
+  type AiDesign, type DigitalReportState, type LayoutEdit, type ReportRead, type SiteDesign,
 } from "@/lib/api/digitalReport"
 import { saveFile } from "@/lib/api/reportReview"
+import { cleanAiDesign } from "@/lib/digitalReportDesigner"
 import type { WebSitemapResponse } from "@/lib/api/webSitemap"
 import { QUERY_KEYS } from "@/lib/constants"
 import {
@@ -69,6 +70,7 @@ function readState(raw: unknown): DigitalReportState {
     design: cleanDesign(body.design),
     brief: cleanBrief(body.brief),
     catalogue: cleanCatalogue(body.catalogue),
+    ai_design: cleanAiDesign(body.ai_design),
   }
 }
 
@@ -122,12 +124,15 @@ export function useDigitalReport(cycleId: string) {
   const [draftLayout, setDraftLayout] = useState<DigitalReportLayout | null>(null)
   const [draftDesign, setDraftDesign] = useState<SiteDesign | null>(null)
   const [draftBrief, setDraftBrief] = useState<DesignBrief>({})
+  // The AI designer's layer (2026-12-16): null = none.
+  const [draftAiDesign, setDraftAiDesign] = useState<AiDesign | null>(null)
   const [draftReady, setDraftReady] = useState(false)
   if (!draftReady && stateQuery.data) {
     setDraftReady(true)
     setDraftLayout(stateQuery.data.layout)
     setDraftDesign(stateQuery.data.design ?? stateQuery.data.catalogue?.defaults ?? null)
     setDraftBrief(stateQuery.data.brief ?? {})
+    setDraftAiDesign(stateQuery.data.ai_design ?? null)
   }
 
   const [built, setBuilt] = useState<BuiltPreview | null>(null)
@@ -160,6 +165,7 @@ export function useDigitalReport(cycleId: string) {
     }
     setDraftLayout(preview.layout)
     if (preview.design) setDraftDesign(preview.design)
+    setDraftAiDesign(preview.ai_design ?? null)
     const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
     if (preview.saved && !cached?.saved) {
       // The cycle's first build: the server saved it straight away.
@@ -168,6 +174,7 @@ export function useDigitalReport(cycleId: string) {
         saved: preview.saved,
         layout: preview.layout,
         design: preview.design,
+        ai_design: preview.ai_design ?? null,
       })
     } else if (preview.saved && cached?.saved && cached.saved.fingerprint !== preview.saved.fingerprint) {
       // Saved meanwhile, in another tab: read the saved copy again.
@@ -225,6 +232,7 @@ export function useDigitalReport(cycleId: string) {
       // The server's tidy copy becomes the draft, so the two match exactly.
       setDraftLayout(state.layout)
       if (state.design) setDraftDesign(state.design)
+      setDraftAiDesign(state.ai_design ?? null)
       // The pages were saved too: the Pages tab's "saved" is now the draft.
       if (draft.sitemap) {
         queryClient.setQueryData<WebSitemapResponse>(QUERY_KEYS.PM_CYCLE_WEB_SITEMAP(cycleId), (old) =>
@@ -241,7 +249,7 @@ export function useDigitalReport(cycleId: string) {
 
   return {
     stateQuery, draftReady,
-    draftLayout, setDraftLayout, draftDesign, setDraftDesign, draftBrief, setDraftBrief,
+    draftLayout, setDraftLayout, draftDesign, setDraftDesign, draftBrief, setDraftBrief, draftAiDesign, setDraftAiDesign,
     built, nextSequence, build, suggest, editLayout, assistant, save, download,
   }
 }
