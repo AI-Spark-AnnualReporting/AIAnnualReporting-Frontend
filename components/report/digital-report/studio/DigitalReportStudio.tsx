@@ -52,7 +52,8 @@ import type {
 } from "@/lib/api/digitalReport"
 import { streamDesigner } from "@/lib/api/digitalReportDesigner"
 import {
-  applyDesignerEvent, pendingParts, sameAiDesign, startRun, type DesignRun,
+  applyDesignerEvent, isContinueRequest, partialDesign, pendingParts, sameAiDesign, startRun, unfinishedParts,
+  type DesignRun,
 } from "@/lib/digitalReportDesigner"
 import {
   actionErrorText, downloadBlockedReason, previewErrorText, sameLayout, saveStateOf, saveStatusText,
@@ -76,6 +77,8 @@ type NewEntry = ChatEntry extends infer Entry ? (Entry extends unknown ? Omit<En
 
 /** A question the studio asks before doing something that can't be undone. */
 type PendingConfirm = "undoAll" | "leave" | null
+/** What a design run started from (its Undo step goes back to this). */
+type RunBefore = { design: SiteDesign | null; layout: DigitalReportLayout | null; aiDesign: AiDesign | null }
 
 const NEXT_STEPS_TEXT = "Ask for any change in your own words, or select a part of the website first."
 
@@ -319,57 +322,132 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
 
   /**
    * Ask the AI designer: the whole website ("design my website"), or, once it
-   * has designed, a change to it ("make the cover bolder"). The run streams:
-   * the checklist and narration fill the run card, and each finished part
-   * lands on the website at once. On a first visit the standard website is
-   * built at the same time, so there is something to design on.
+   * has designed, a change to it ("make the cover bolder"). A short "continue"
+   * / "finish the rest" when some parts aren't finished designs only those.
+   * The run streams: the checklist and narration fill the run card, and each
+   * finished part lands on the website at once. On a first visit the standard
+   * website is built at the same time, so there is something to design on.
    */
   function startDesign(text: string) {
     if (designing || !report.draftReady) return
-    const kind: DesignRun["kind"] = aiDesign && hasWebsite && text ? "change" : "design"
+    if (text && unfinishedParts(aiDesign).length > 0 && isContinueRequest(text)) {
+      finishTheRest(text)
+      return
+    }
+    beginRun(aiDesign && hasWebsite && text ? "change" : "design", text, [])
+  }
+
+  /** Design only the parts the current design hasn't finished, in its own direction and look. */
+  function finishTheRest(text = "") {
+    const unfinished = unfinishedParts(aiDesign)
+    if (designing || !report.draftReady || unfinished.length === 0) return
+    beginRun("continue", text, unfinished)
+  }
+
+  /** A new run card and its stream. */
+  function beginRun(kind: DesignRun["kind"], text: string, continueParts: string[]) {
     const runId = nextId.current++
-    const before = { design, layout: report.draftLayout, aiDesign }
-    const controller = new AbortController()
-    designAbort.current = controller
-    let run = startRun(runId, kind, text)
-    setRuns((previous) => ({ ...previous, [runId]: run }))
+    const holder = { run: startRun(runId, kind, text) }
+    setRuns((previous) => ({ ...previous, [runId]: holder.run }))
     setActiveRunId(runId)
     setLiveMessages([])
     setOpenTopic(null)
     stopPreview()
-    say({ who: "pm", kind: "text", text: text || "Design my website" }, { who: "assistant", kind: "run", runId })
+    say({ who: "pm", kind: "text", text: text || (kind === "continue" ? "Finish the rest" : "Design my website") },
+      { who: "assistant", kind: "run", runId })
     setMessage("")
     clearErrors()
     if (!hasWebsite && !build.isPending) runBuild(draftWith({ layout: null, ai_design: null }))
-    const draft = draftWith()
-    void streamDesigner(cycleId, { kind, request: text, target: kind === "change" ? targetValue : null, draft }, (event) => {
-      run = applyDesignerEvent(run, event)
-      setRuns((previous) => ({ ...previous, [runId]: run }))
+    streamRun(holder, kind, text, continueParts, { design, layout: report.draftLayout, aiDesign }, draftWith())
+  }
+
+  /**
+   * One stream of a run. A dropped connection never loses work: what already
+   * landed is kept and the run quietly picks up the rest (once); after that,
+   * or when the server stops part-way, the finished parts are kept and the
+   * card offers Finish the rest. (The first real run, 2026-12-16, threw 8
+   * minutes of work away on a network blip.)
+   */
+  function streamRun(holder: { run: DesignRun }, kind: DesignRun["kind"], text: string, continueParts: string[],
+                     before: RunBefore, draft: DigitalReportDraft) {
+    const runId = holder.run.id
+    const controller = new AbortController()
+    designAbort.current = controller
+    const update = (next: DesignRun) => {
+      holder.run = next
+      setRuns((previous) => ({ ...previous, [runId]: next }))
+    }
+    const request = { kind, request: text, target: kind === "change" ? targetValue : null, draft, continueParts }
+    void streamDesigner(cycleId, request, (event) => {
+      if (controller.signal.aborted) return
+      if (event.event === "error") {
+        if (event.lost && holder.run.resumed < 1) {
+          pickUp(holder, kind, text, continueParts, before, draft, update)
+          return
+        }
+        if (keepWhatLanded(holder, before, draft, update)) return
+      }
+      update(applyDesignerEvent(holder.run, event))
       if (event.event === "look") pushLive({ type: "ai-part", part: "look", style: event.style })
       if (event.event === "part_done") pushLive({ type: "ai-part", part: event.part, ...event.live })
       if (event.event === "plan" || event.event === "part_started" || event.event === "part_done" ||
           event.event === "part_failed") {
-        pushLive({ type: "ai-pending", parts: pendingParts(run) })
+        pushLive({ type: "ai-pending", parts: pendingParts(holder.run) })
       }
-      if (event.event === "done" && event.aiDesign) finishDesign(run, event.aiDesign, before, draft)
+      if (event.event === "done" && event.aiDesign) finishDesign(holder.run, event.aiDesign, before, draft)
       if (event.event === "error") {
         pushLive({ type: "ai-pending", parts: [] })
         // Whatever landed live goes away: the website is drawn again from the draft.
         if (built) runBuild(draft, undefined, undefined, true)
       }
     }, controller.signal).finally(() => {
+      if (designAbort.current !== controller) return     // a newer stream carries this run on
       setActiveRunId((current) => (current === runId ? null : current))
       setRuns((previous) => {
         const latest = previous[runId]
         if (!latest || latest.status !== "running") return previous
-        return { ...previous, [runId]: { ...latest, status: "failed", error: "The AI designer stopped before it finished." } }
+        return { ...previous, [runId]: { ...latest, status: "failed", error: "The AI designer couldn't finish this time." } }
       })
     })
   }
 
+  /** The connection dropped: carry on from what landed (the same run card), or start the request again. */
+  function pickUp(holder: { run: DesignRun }, kind: DesignRun["kind"], text: string, continueParts: string[],
+                  before: RunBefore, draft: DigitalReportDraft, update: (run: DesignRun) => void) {
+    const partial = partialDesign(holder.run, before.aiDesign)
+    update({ ...holder.run, resumed: holder.run.resumed + 1,
+      narration: [...holder.run.narration, "Picking up where it stopped…"].slice(-8) })
+    if (partial && partial.brief && (partial.pending ?? []).length > 0) {
+      streamRun(holder, "continue", "", partial.pending ?? [], before, { ...draft, ai_design: partial })
+    } else if (partial && (partial.pending ?? []).length === 0 && Object.keys(holder.run.pieces).length > 0) {
+      finishDesign({ ...holder.run, status: "done", result: partial }, partial, before, draft)
+      update({ ...holder.run, status: "done", result: partial, pending: [] })
+    } else {
+      streamRun(holder, kind, text, continueParts, before, draft)
+    }
+  }
+
+  /**
+   * The run stopped part-way (the server, or the connection twice): keep what
+   * landed as the new design, with the rest marked unfinished. False when
+   * nothing landed (the run then ends as failed, nothing changed).
+   */
+  function keepWhatLanded(holder: { run: DesignRun }, before: RunBefore, draft: DigitalReportDraft,
+                          update: (run: DesignRun) => void): boolean {
+    const landed = Object.keys(holder.run.pieces).length > 0 || holder.run.lookCss !== null
+    const partial = landed ? partialDesign(holder.run, before.aiDesign) : null
+    if (!partial) return false
+    const label = holder.run.kind === "design" ? "New AI design" : `AI change: ${holder.run.request}`.slice(0, 70)
+    rememberUndo(label, before)
+    report.setDraftAiDesign(partial)
+    update({ ...holder.run, status: "partial", result: partial, pending: partial.pending ?? [], error: "" })
+    setLiveMessages([])
+    runBuild({ ...draft, ai_design: partial }, undefined, undefined, true)
+    return true
+  }
+
   /** A run finished: its design becomes the draft (one Undo step), drawn afresh. */
-  function finishDesign(run: DesignRun, result: AiDesign, before: { design: SiteDesign | null;
-    layout: DigitalReportLayout | null; aiDesign: AiDesign | null }, draft: DigitalReportDraft) {
+  function finishDesign(run: DesignRun, result: AiDesign, before: RunBefore, draft: DigitalReportDraft) {
     const label = run.kind === "design" ? "New AI design" : `AI change: ${run.request}`.slice(0, 70)
     rememberUndo(label, before)
     report.setDraftAiDesign(result)
@@ -671,6 +749,13 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
           onDesign={startDesign}
           onStopDesign={stopDesign}
           onRestoreVersion={restoreVersion}
+          onFinishRest={() => finishTheRest()}
+          onRetryRun={(runId) => {
+            const run = runs[runId]
+            if (!run) return
+            if (run.kind === "continue") finishTheRest()
+            else startDesign(run.request)
+          }}
           hasWebsite={hasWebsite}
           message={message}
           onMessageChange={setMessage}

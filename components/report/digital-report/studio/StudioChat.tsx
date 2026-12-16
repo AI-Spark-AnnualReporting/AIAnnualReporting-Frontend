@@ -18,7 +18,7 @@
  */
 
 import {
-  ArrowDown, ArrowUp, BarChart3, Check, Circle, Compass, Crosshair, Globe, Heart, Hexagon, Loader2, Moon, Palette, Quote,
+  ArrowDown, ArrowUp, BarChart3, Check, Circle, Compass, Crosshair, Globe, Heart, Hexagon, Loader2, Minus, Moon, Palette, Quote,
   RotateCcw, SlidersHorizontal, Sparkles, Square, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
@@ -26,7 +26,9 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import type {
   AiDesign, BriefQuestion, DesignBrief, DesignCatalogue, DesignPartKey, DesignRepair, SceneInfo, SiteDesign,
 } from "@/lib/api/digitalReport"
-import { runProgressText, sameAiDesign, type DesignRun } from "@/lib/digitalReportDesigner"
+import {
+  runProgressText, sameAiDesign, unfinishedParts, unfinishedText, type DesignRun,
+} from "@/lib/digitalReportDesigner"
 import { variantDescription, variantName } from "@/lib/digitalReport"
 import {
   MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, shownGroupLabel, type GroupChoice, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
@@ -112,6 +114,10 @@ interface StudioChatProps {
   onDesign: (request: string) => void
   onStopDesign: () => void
   onRestoreVersion: (runId: number) => void
+  /** Design the parts the current design hasn't finished. */
+  onFinishRest: () => void
+  /** Ask again with the same request (a run that couldn't finish). */
+  onRetryRun: (runId: number) => void
 }
 
 /** Ideas for the first request (a tap starts the design). */
@@ -267,10 +273,16 @@ function ChatLine({ entry, props }: { entry: ChatEntry; props: StudioChatProps }
 
 /** The run's title, by where it stands. */
 function runTitle(run: DesignRun): string {
-  if (run.status === "running") return run.kind === "design" ? "Designing your website" : "Making your change"
-  if (run.status === "done") return run.kind === "design" ? "Your new design" : "Change made"
+  if (run.status === "running") {
+    if (run.kind === "continue") return "Finishing the rest"
+    return run.kind === "design" ? "Designing your website" : "Making your change"
+  }
+  if (run.status === "done" || run.status === "partial") {
+    if (run.kind === "continue") return "Finished more parts"
+    return run.kind === "design" ? "Your new design" : "Change made"
+  }
   if (run.status === "stopped") return "Stopped"
-  return "Couldn't finish"
+  return "Didn't finish"
 }
 
 /**
@@ -280,14 +292,17 @@ function runTitle(run: DesignRun): string {
  */
 function RunCard({ run, props }: { run: DesignRun; props: StudioChatProps }) {
   const running = run.status === "running"
-  const isCurrent = run.status === "done" && sameAiDesign(run.result, props.aiDesign)
+  const finished = run.status === "done" || run.status === "partial"
+  const isCurrent = finished && sameAiDesign(run.result, props.aiDesign)
+  // The card whose design is on the website says what isn't finished (the button sits above the chat box).
+  const unfinished = isCurrent ? unfinishedParts(props.aiDesign).length : 0
   const lines = run.narration.slice(-3)
   return (
     <AssistantRow>
       <div className={cn("rounded-[16px] border bg-white p-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)]",
         running ? "border-brand/30" : "border-slate-200")}>
         <div className="flex items-center gap-2">
-          {running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" /> : run.status === "done"
+          {running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" /> : finished
             ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <X className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
           <p className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[-0.005em] text-slate-900">{runTitle(run)}</p>
           {running && <span className="shrink-0 text-[11.5px] tabular-nums text-slate-400">{runProgressText(run)}</span>}
@@ -298,7 +313,7 @@ function RunCard({ run, props }: { run: DesignRun; props: StudioChatProps }) {
               Stop
             </button>
           )}
-          {run.status === "done" && !isCurrent && (
+          {finished && !isCurrent && (
             <button type="button" onClick={() => props.onRestoreVersion(run.id)} disabled={props.designBusy}
                     className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold text-brand hover:bg-brand/10 disabled:opacity-40")}>
               <RotateCcw className="h-3 w-3" />
@@ -314,24 +329,34 @@ function RunCard({ run, props }: { run: DesignRun; props: StudioChatProps }) {
         {run.parts.length > 0 && (
           <ul aria-label="Parts" className="mt-2.5 flex flex-wrap gap-1.5">
             {run.parts.map((part) => (
-              <li key={part.part} title={part.note || undefined}
+              <li key={part.part} title={part.status === "failed" ? "Kept its current look for now" : part.note || undefined}
                   className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium",
                     part.status === "done" ? "bg-emerald-50 text-emerald-800"
-                      : part.status === "failed" ? "bg-amber-50 text-amber-800"
-                        : part.status === "working" ? "bg-brand/10 text-brand-strong" : "bg-slate-100 text-slate-500")}>
-                {part.status === "done" ? <Check className="h-3 w-3" /> : part.status === "failed" ? <X className="h-3 w-3" />
-                  : part.status === "working" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Circle className="h-2 w-2" />}
+                      : part.status === "working" ? "bg-brand/10 text-brand-strong" : "bg-slate-100 text-slate-500")}>
+                {part.status === "done" ? <Check className="h-3 w-3" /> : part.status === "failed" ? <Minus className="h-3 w-3" />
+                  : part.status === "working" ? <Loader2 className="h-3 w-3 animate-spin" />
+                    : <Circle className={cn("h-2 w-2", !running && "opacity-60")} />}
                 {part.name}
               </li>
             ))}
           </ul>
         )}
-        {run.status === "done" && run.parts.some((part) => part.status === "failed") && (
-          <p className="mt-2 text-[12px] leading-snug text-amber-800">
-            Some parts kept their previous look: they didn&apos;t pass the checks (every word and number must stay visible).
-          </p>
+        {unfinished > 0 && (
+          <p className="mt-2.5 text-[12px] leading-snug text-slate-500">{unfinishedText(unfinished)}</p>
         )}
-        {run.error && <p className="mt-2 text-[12.5px] text-red-700">{run.error}</p>}
+        {run.status === "failed" && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <p className="min-w-0 flex-1 text-[12.5px] leading-snug text-slate-600">
+              {(run.error || "The AI designer couldn't finish this time.").replace(/\s*Try again\.?\s*$/i, "")}{" "}
+              Nothing on your website changed.
+            </p>
+            <button type="button" onClick={() => props.onRetryRun(run.id)} disabled={props.designBusy}
+                    className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold text-brand hover:bg-brand/10 disabled:opacity-40")}>
+              <RotateCcw className="h-3 w-3" />
+              Try again
+            </button>
+          </div>
+        )}
       </div>
     </AssistantRow>
   )
@@ -590,8 +615,23 @@ function Dock({ props }: { props: StudioChatProps }) {
     }
   }
 
+  // Finish the rest, always in reach while the design has unfinished parts (not only on its run card).
+  const unfinished = designing ? 0 : unfinishedParts(props.aiDesign).length
+
   return (
     <div className="shrink-0 border-t border-slate-200/80 bg-white px-3 pb-3 pt-2.5">
+      {unfinished > 0 && (
+        <div className="mb-2 flex items-center gap-2 rounded-[14px] bg-slate-50 py-1.5 pe-1.5 ps-3 ring-1 ring-slate-200">
+          <p className="min-w-0 flex-1 text-[12.5px] leading-snug text-slate-600">
+            {unfinished === 1 ? "1 part isn't finished yet." : `${unfinished} parts aren't finished yet.`}
+          </p>
+          <button type="button" onClick={props.onFinishRest} disabled={props.designBusy}
+                  className={cn(styles.press, "inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-brand-strong disabled:opacity-40")}>
+            <Sparkles className="h-3.5 w-3.5" />
+            Finish the rest
+          </button>
+        </div>
+      )}
       {target && (
         <div className={cn(styles.target, "mb-2 flex items-center gap-2 rounded-[14px] bg-brand/[0.08] py-1.5 pe-1.5 ps-2.5 ring-1 ring-brand/40")}>
           <Crosshair aria-hidden className="h-4 w-4 shrink-0 text-brand" />
