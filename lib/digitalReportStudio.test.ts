@@ -15,7 +15,7 @@ import {
   designDifferences, designSummary, matchingDirection, partsDiffering, styleName,
   isTyping, isUndoKey, messageProblem, nextQuestion, optionName, partsForTarget, placeholderFor, pushUndo,
   questionProgress, siteWideNote, targetFrom, targetTitle, tidyMessage,
-  canSwitchInstantly, instantSwitches, isInstantOption, shownDesign,
+  canSwitchInstantly, instantSwitches, isInstantOption, previewedDesign, shownDesign,
 } from "./digitalReportStudio.ts"
 
 const DEFAULTS: SiteDesign = {
@@ -256,6 +256,19 @@ assert.equal(isTyping(null), false)
   assert.deepEqual(instantSwitches(INSTANT, null, shown), {})
   assert.deepEqual(instantSwitches(null, DEFAULTS, shown), {})
   assert.deepEqual(instantSwitches(INSTANT, DEFAULTS, null), {})
+
+  // Preview on hover (2026-12-16): an instant option is tried on; nothing else changes the design.
+  assert.equal(previewedDesign(INSTANT, DEFAULTS, { part: "shape", option: "sharp" })?.shape, "sharp")
+  assert.equal(DEFAULTS.shape, "soft")                                                   // the design itself is untouched
+  assert.equal(previewedDesign(INSTANT, DEFAULTS, { part: "fonts", option: "classic" }), DEFAULTS)   // needs a rebuild
+  assert.equal(previewedDesign(INSTANT, DEFAULTS, { part: "cover", option: "split" }), DEFAULTS)
+  assert.equal(previewedDesign(INSTANT, DEFAULTS, { part: "shape", option: "soft" }), DEFAULTS)      // already chosen
+  assert.equal(previewedDesign(INSTANT, DEFAULTS, null), DEFAULTS)
+  assert.equal(previewedDesign(INSTANT, null, { part: "shape", option: "sharp" }), null)
+  assert.equal(previewedDesign(null, DEFAULTS, { part: "shape", option: "sharp" }), DEFAULTS)        // no catalogue: no preview
+  // The tried-on design goes through the same rules as a real one: Dramatic + Compact shows Balanced.
+  const dramatic = previewedDesign(INSTANT, { ...DEFAULTS, spacing: "compact" }, { part: "headings", option: "dramatic" })
+  assert.equal(shownDesign(dramatic!, []).spacing, "balanced")
 }
 
 console.log("digitalReportStudio: all checks passed")

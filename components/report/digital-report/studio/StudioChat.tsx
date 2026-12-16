@@ -92,6 +92,8 @@ interface StudioChatProps {
   /** One style direction, every part at once. */
   onChooseDirection: (key: string) => void
   onChooseOption: (part: DesignPartKey, option: string) => void
+  /** The option card the PM is looking at (null when they look away): tried on the website. */
+  onPreviewOption: (part: DesignPartKey, option: string | null) => void
   onChooseLook: (sceneId: string, look: string) => void
   onMove: (sceneId: string, direction: "up" | "down") => void
   onClearTarget: () => void
@@ -301,7 +303,8 @@ function PartOptions({ props, part }: { props: StudioChatProps; part: DesignPart
   }))
   return (
     <OptionGrid label={found.name} items={items} selected={props.design[part]}
-                onChoose={(option) => props.onChooseOption(part, option)} disabled={props.designBusy || !props.hasWebsite} />
+                onChoose={(option) => props.onChooseOption(part, option)} disabled={props.designBusy || !props.hasWebsite}
+                onPreview={(option) => props.onPreviewOption(part, option)} />
   )
 }
 

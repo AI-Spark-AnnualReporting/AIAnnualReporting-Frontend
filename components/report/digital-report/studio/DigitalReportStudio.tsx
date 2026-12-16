@@ -25,7 +25,8 @@
  * clicks (Rebuild reads the report again).
  *
  * Keeping the PM's place (2026-12-16): a rebuilt website comes back on the
- * same piece; opening a topic brings a piece of that part into view.
+ * same piece; opening a topic brings a piece of that part into view; resting
+ * on an instant option's card tries it on the website (choosing keeps it).
  *
  * Plans: Centriton/.claude/plans/digital-report-design-studio.md,
  * digital-report-studio-speed.md, digital-report-studio-keep-place.md
@@ -48,7 +49,8 @@ import {
 } from "@/lib/digitalReport"
 import {
   answerName, canSwitchInstantly, changeText, designDifferences, designSummary, isTyping, isUndoKey, messageProblem,
-  nextQuestion, optionName, partName, pushUndo, shownDesign, targetFrom, tidyMessage, type UndoEntry,
+  nextQuestion, optionName, partName, previewedDesign, pushUndo, shownDesign, targetFrom, tidyMessage,
+  type OptionPreview, type UndoEntry,
 } from "@/lib/digitalReportStudio"
 import { SCENE_TYPE_NAMES, variantName } from "@/lib/digitalReport"
 import { cn } from "@/lib/utils"
@@ -109,6 +111,9 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const [greeted, setGreeted] = useState(false)
   // Opening a topic asks the website to show a piece of that part (a new id = a new request).
   const [showRequest, setShowRequest] = useState<{ part: DesignPartKey; id: number } | null>(null)
+  // The option card the PM rests on, tried on the website; and the pause before it changes.
+  const [hovered, setHovered] = useState<(OptionPreview & { step: string }) | null>(null)
+  const hoverTimer = useRef<number | undefined>(undefined)
   const nextId = useRef(1)
   const retry = useRef<(() => void) | null>(null)
 
@@ -172,8 +177,13 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
       : null
 
   const topUndoId = undoStack.length ? undoStack[undoStack.length - 1].id : null
-  // What the website should look like now; the canvas switches the instant parts of it at once.
-  const shown = design ? shownDesign(design, preview?.repairs ?? []) : null
+  // What the website should look like now (with a hovered instant option tried on, unless the
+  // studio is busy); the canvas switches the instant parts of it at once. A card that vanished
+  // (Esc closed its topic, the selection changed) never says the pointer left, so a preview
+  // only counts while the topic or selection it came from is still open.
+  const step = `${openTopic ?? ""}|${targetValue ?? ""}`
+  const triedOn = previewedDesign(catalogue, design, designBusy || hovered?.step !== step ? null : hovered)
+  const shown = triedOn ? shownDesign(triedOn, preview?.repairs ?? []) : null
 
   /** The live step at the end of the conversation. */
   function currentStep(): ChatStep {
@@ -341,7 +351,27 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     runBuild(draftWith({ design: next }))
   }
 
+  /**
+   * The PM rests on an option card (or leaves it: null). A short pause before
+   * trying it on, a slightly longer one before taking it off, so sweeping
+   * across the cards doesn't make the website flicker.
+   */
+  function previewOption(part: DesignPartKey, option: string | null) {
+    window.clearTimeout(hoverTimer.current)
+    const from = step
+    hoverTimer.current = window.setTimeout(() => setHovered(option ? { part, option, step: from } : null), option ? 110 : 160)
+  }
+
+  /** Stop trying an option on, at once (it was chosen, or its topic closed). */
+  function stopPreview() {
+    window.clearTimeout(hoverTimer.current)
+    setHovered(null)
+  }
+
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), [])
+
   function chooseOption(part: DesignPartKey, option: string) {
+    stopPreview()
     if (!design || design[part] === option) return
     const label = `${partName(catalogue, part)} → ${optionName(catalogue, part, option)}`
     const undoId = rememberUndo(label, { design, layout: report.draftLayout })
@@ -581,6 +611,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
           onStandard={startStandard}
           onOpenTopic={(part) => {
             setOpenTopic(part)
+            stopPreview()
             if (part) {
               setTargetValue(null)
               // Show what is being changed: the website brings a piece of this part into view.
@@ -593,6 +624,7 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
           }}
           onChooseDirection={chooseDirection}
           onChooseOption={chooseOption}
+          onPreviewOption={previewOption}
           onChooseLook={(sceneId, look) => editBlock(sceneId, { look })}
           onMove={(sceneId, direction) => editBlock(sceneId, { direction })}
           onClearTarget={() => setTargetValue(null)}

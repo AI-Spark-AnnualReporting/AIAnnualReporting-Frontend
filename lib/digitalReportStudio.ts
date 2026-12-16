@@ -401,3 +401,31 @@ export function instantSwitches(
   }
   return switches
 }
+
+// ---------------------------------------------------------------------------
+// Preview on hover (2026-12-16)
+// Plan: Centriton/.claude/plans/digital-report-studio-keep-place.md
+// ---------------------------------------------------------------------------
+
+/** The option card the PM's pointer (or keyboard focus) rests on. */
+export interface OptionPreview {
+  part: DesignPartKey
+  option: string
+}
+
+/**
+ * The design with a hovered option tried on, for the website to show (never
+ * saved, never sent to the server). Only an instant option that differs from
+ * the current choice is tried on: anything else would need a rebuild, too
+ * slow to follow the pointer, so the design stays as it is.
+ */
+export function previewedDesign(
+  catalogue: DesignCatalogue | null,
+  design: SiteDesign | null,
+  preview: OptionPreview | null,
+): SiteDesign | null {
+  if (!design || !preview) return design
+  if (design[preview.part] === preview.option) return design
+  if (!isInstantOption(catalogue, preview.part, preview.option)) return design
+  return { ...design, [preview.part]: preview.option }
+}

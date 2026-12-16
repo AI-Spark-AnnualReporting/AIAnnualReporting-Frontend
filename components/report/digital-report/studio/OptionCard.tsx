@@ -9,6 +9,10 @@
  * keyboard pattern people already know from radio buttons). Cards rise in a
  * short stagger when they appear and dip when pressed.
  *
+ * With `onPreview`, resting the pointer on a card (or moving to it with the
+ * keyboard) reports it, and leaving reports null: the studio tries the option
+ * on the website without choosing it (2026-12-16).
+ *
  * Plan: Centriton/.claude/plans/digital-report-design-studio.md
  */
 
@@ -42,6 +46,8 @@ interface OptionGridProps {
   look?: "sketch" | "icon"
   /** A taller drawing (the style directions' tiny websites). */
   tall?: boolean
+  /** The card the pointer or keyboard focus rests on (null when it leaves), for a preview. */
+  onPreview?: (key: string | null) => void
 }
 
 /** Move focus between the cards with the arrow keys (two columns). */
@@ -60,7 +66,14 @@ function nextIndex(key: string, index: number, count: number, columns: number): 
  *
  * @param props see OptionGridProps
  */
-export function OptionGrid({ label, items, selected, onChoose, disabled = false, look = "sketch", tall = false }: OptionGridProps) {
+export function OptionGrid({
+  label, items, selected, onChoose, disabled = false, look = "sketch", tall = false, onPreview,
+}: OptionGridProps) {
+  /** Report the card being looked at, unless the cards are switched off. */
+  function preview(key: string | null) {
+    if (!disabled || key === null) onPreview?.(key)
+  }
+
   const cards = useRef<(HTMLButtonElement | null)[]>([])
   const focusable = selected !== null && items.some((item) => item.key === selected) ? selected : items[0]?.key
 
@@ -89,6 +102,10 @@ export function OptionGrid({ label, items, selected, onChoose, disabled = false,
             tabIndex={item.key === focusable ? 0 : -1}
             disabled={disabled}
             onClick={() => onChoose(item.key)}
+            onPointerEnter={() => preview(item.key)}
+            onPointerLeave={() => preview(null)}
+            onFocus={() => preview(item.key)}
+            onBlur={() => preview(null)}
             style={{ "--i": index } as CSSProperties}
             className={cn(
               styles.press,
