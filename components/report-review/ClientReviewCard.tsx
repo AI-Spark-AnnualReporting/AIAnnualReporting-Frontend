@@ -93,8 +93,11 @@ export function ClientReviewCard({
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const resend = useResendReportLink(cycleId, arabic, batch)
-  // Read only once the batch History is opened.
-  const batchHistory = useBatchHistory(cycleId, !!batch && historyOpen)
+  // The English Final Report of a cycle built in batches lists the batches too.
+  const reportWithBatches = !batch && !arabic && state.built_in_batches === true
+  // Read only once the History is opened: the batch's own, or the Final Report's with batches.
+  const batchHistory = useBatchHistory(cycleId, (!!batch || reportWithBatches) && historyOpen)
+  const sentBatches = batchRows(batchHistory.data?.batches ?? [])
 
   const share = state.share
   const latest = state.versions[0]
@@ -256,11 +259,13 @@ export function ClientReviewCard({
 
       <VersionHistory
         cycleId={cycleId}
-        versions={batch ? batchRows(batchHistory.data ?? []) : state.versions}
+        versions={batch ? sentBatches : state.versions}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         arabic={arabic}
         batches={!!batch}
+        earlierBatches={reportWithBatches ? sentBatches : []}
+        reportLink={reportWithBatches ? batchHistory.data?.report_link ?? null : null}
       />
     </>
   )

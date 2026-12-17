@@ -108,6 +108,24 @@ export function useCompareBatches(cycleId: string, from: number | null, to: numb
   })
 }
 
+/** What changed from a sent batch to a report version. Off while either number is null.
+ *  Batch 1 and Version 1 are different things, so equal numbers still compare. */
+export function useCompareBatchToReport(cycleId: string, batch: number | null, version: number | null) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-to-report-compare", batch, version],
+    queryFn: () => reportReviewApi.compareBatchToReport(cycleId, batch as number, version as number),
+    enabled: !!cycleId && batch !== null && version !== null,
+  })
+}
+
+/** Downloads a sent batch as the designed Word file. */
+export function useDownloadBatchWord(cycleId: string) {
+  return useMutation({
+    mutationFn: (batchNo: number) => reportReviewApi.downloadBatchWord(cycleId, batchNo),
+    onError: (err: MutationError) => toast.error(err?.message || "Couldn't make the Word file."),
+  })
+}
+
 export function useDownloadVersionWord(cycleId: string, arabic = false) {
   return useMutation({
     mutationFn: (versionNo: number) => reportReviewApi.downloadWord(cycleId, versionNo, arabic),
