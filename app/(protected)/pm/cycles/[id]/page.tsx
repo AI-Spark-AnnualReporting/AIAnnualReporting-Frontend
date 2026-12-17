@@ -267,6 +267,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const isSparkUser = user?.role === "spark_internal"
   const deliveryMode = readiness?.delivery_mode ?? null
   const sparkBatches = isSparkUser && deliveryMode === "batches"
+  // A report assembled in the Builder. `reportResult` below is only the old
+  // in-page generate, so on its own the Workflow bar said "Pending" forever.
+  const reportAssembled = !!readiness?.report_assembled
   // Kickoff done but Spark hasn't chosen yet: offer the choice next to today's
   // button (no choice = today's flow). Not once the plan is locked or a report
   // exists; it is too late to build in batches then.
@@ -707,8 +710,10 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
       header: "Assigned User",
       cell: (row) => (
         <div>
-          <p className="text-sm font-medium">{row.user_name || "—"}</p>
-          {row.user_email && <p className="text-xs text-muted-foreground">{row.user_email}</p>}
+          <p className="text-sm font-medium">{holderText(row, "—")}</p>
+          {row.status !== "hod_curation" && row.user_email && (
+            <p className="text-xs text-muted-foreground">{row.user_email}</p>
+          )}
         </div>
       ),
     },
@@ -867,7 +872,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                     ? <AlertTriangle className="mr-2 h-4 w-4" />
                     : <BookOpen className="mr-2 h-4 w-4" />}
                 {questionsGenerated
-                  ? "Kickoff Submitted"
+                  ? "Kickoff complete"
                   : kickoffIncomplete
                     ? "Resume Kickoff"
                     : "Submit Kickoff Brief"}
@@ -1291,9 +1296,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             <PipelineStage
               icon={FileText}
               label="Final Report"
-              count={reportResult ? "Generated" : "Pending"}
-              done={!!reportResult}
-              active={approved.length > 0 && !reportResult}
+              count={reportResult ? "Generated" : reportAssembled ? "Assembled" : "Pending"}
+              done={!!reportResult || reportAssembled}
+              active={approved.length > 0 && !reportResult && !reportAssembled}
               colorClass="teal"
             />
           </div>
@@ -1449,7 +1454,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                        {d.user_name || d.user_email || "Unassigned"}
+                        {holderText(d, "Unassigned")}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
@@ -1567,7 +1572,8 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
           <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="text-sm font-semibold text-green-800">
-              {approved.length} department{approved.length !== 1 ? "s" : ""} approved — ready for final report
+              {approved.length} department{approved.length !== 1 ? "s" : ""} approved —{" "}
+              {sparkBatches ? "the next step is in Report batches above" : "ready for final report"}
             </p>
             <p className="text-sm text-green-700 mt-0.5">
               {approved.map((d) => d.department_name).join(", ")}
@@ -2222,6 +2228,19 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
 
 /* ── Pipeline stage sub-components ─────────────────────────────────────────── */
 type ColorClass = "purple" | "blue" | "amber" | "indigo" | "green" | "teal"
+
+/**
+ * Who holds a department right now, for its row.
+ *
+ * While the Lead reviews the questions nobody is assigned yet, and the server
+ * fills the empty name with "Unknown". Name the Lead instead.
+ */
+function holderText(d: SessionSummary, fallback: string): string {
+  if (d.status === "hod_curation") {
+    return d.hod_name ? `With ${d.hod_name}` : "With the Department Lead"
+  }
+  return d.user_name || d.user_email || fallback
+}
 
 function PipelineStage({
   icon: Icon, label, count, done, active, colorClass,

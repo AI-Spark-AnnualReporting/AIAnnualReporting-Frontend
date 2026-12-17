@@ -720,7 +720,7 @@ const BATCH_TIPS = [
 ]
 
 /** The Go ahead pop-up's line on concept messages: what Batch N really uses. */
-function messagesConsentText(batchNo: number, overview: BatchesOverview): string {
+export function messagesConsentText(batchNo: number, overview: BatchesOverview): string {
   const label = batchLabel(batchNo)
   if (overview.client_chose_messages) {
     return `${label} uses the concept messages the client chose, with their lead message first.`

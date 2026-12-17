@@ -278,10 +278,13 @@ export const reportReviewApi = {
     arabic = false,
     batch = 0,
   ): Promise<ShareWithClientResult> => {
+    // 120 s, not the default 30: sharing saves a snapshot and sends the email,
+    // and a busy server took past 30 s while the share still went through
+    // (Label Check run, 2026-12-17).
     const { data } = await apiClient.post<ShareWithClientResult>(
       `/pm/cycles/${cycleId}/report-review/share`,
       body,
-      { params: reviewParams(arabic, batch) },
+      { params: reviewParams(arabic, batch), timeout: 120000 },
     )
     return data
   },

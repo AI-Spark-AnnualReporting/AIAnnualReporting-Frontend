@@ -11,6 +11,7 @@ import { PageLoader } from "@/components/ui/spinner"
 import { AddSectionPicker } from "@/components/report/AddSectionPicker"
 import { BatchHowTo } from "@/components/report/BatchHowTo"
 import { ConceptMessagesUsed } from "@/components/report/ConceptMessagesUsed"
+import { messagesConsentText } from "@/components/report/BatchScreen"
 import { BatchSaveStatus } from "@/components/report/BatchSaveStatus"
 import { useBatchChoicesAutoSave } from "@/hooks/useBatchChoicesAutoSave"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
@@ -160,6 +161,14 @@ function BatchOneSteps({
 }) {
   const router = useRouter()
   const qc = useQueryClient()
+  // Whether the client already chose their concept messages. Batch 1 used to
+  // assume they hadn't; a client who picks them with the areas of focus has
+  // (Label Check run, 2026-12-17). Same query and key as the batch screens.
+  const overviewQuery = useQuery({
+    queryKey: ["pm", "batches", cycleId],
+    queryFn: () => pmApi.getBatches(cycleId),
+  })
+  const overview = overviewQuery.data
   const shown = reportSections(sections)
   const candidates = shown.filter(canBeInBatchOne)
   const [step, setStep] = useState<1 | 2>(1)
@@ -183,8 +192,6 @@ function BatchOneSteps({
   // Auto-saved on the server; nothing moves forward half-saved (user decision 2026-12-10).
   const save = useBatchChoicesAutoSave(cycleId, 1, { sections: ticked, links: {}, styles })
   const allSaved = save.status === "saved"
-  // The consent box before "Go ahead" (Stage 1 wording: the client has not
-  // chosen its concept messages yet).
   // The consent pop-up on "Go ahead" (user 2026-12-10: a pop-up, not a checkbox).
   const [confirming, setConfirming] = useState(false)
   // True while a theme edit is saving (or failed), so "Go ahead" waits for it.
@@ -420,6 +427,7 @@ function BatchOneSteps({
         <section className="space-y-5">
           <ConsentStep
             cycle={cycle}
+            clientChose={overview?.client_chose_messages ?? false}
             sections={tickedSections}
             styleOf={styleOf}
             baseTextOf={baseTextOf}
@@ -463,7 +471,11 @@ function BatchOneSteps({
             open={confirming}
             onOpenChange={setConfirming}
             title="Write Batch 1?"
-            description="The client hasn't chosen their concept messages yet, so Batch 1 uses all concept messages with equal weight."
+            description={
+              overview
+                ? messagesConsentText(1, overview)
+                : "Batch 1 uses the concept messages shown in this step."
+            }
             confirmLabel="Yes, write Batch 1"
             variant="default"
             onConfirm={() => {
@@ -539,12 +551,15 @@ async function writeEachOnce(
 
 function ConsentStep({
   cycle,
+  clientChose,
   sections,
   styleOf,
   baseTextOf,
   isRtl,
 }: {
   cycle: CycleForBatchOne
+  /** The client chose their concept messages, so only those are used. */
+  clientChose: boolean
   sections: CycleReportSection[]
   styleOf: (s: CycleReportSection) => WritingStyle | null
   /** What each "Drafted for you" section starts from. */
@@ -586,7 +601,7 @@ function ConsentStep({
       <ConceptMessagesUsed
         areas={cycle.areas_of_focus ?? []}
         messages={cycle.concept_messages ?? []}
-        clientChose={false}
+        clientChose={clientChose}
         isRtl={isRtl}
       />
     </div>

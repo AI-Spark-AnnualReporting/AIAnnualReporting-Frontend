@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { QUERY_KEYS } from "@/lib/constants"
-import { reportReviewApi } from "@/lib/api/reportReview"
+import { isTimeoutError } from "@/lib/api/client"
+import { reportReviewApi, type ShareWithClientResult } from "@/lib/api/reportReview"
 
 type MutationError = { message?: string }
 
@@ -45,11 +46,37 @@ function sharedWhat(batch: number): string {
   return batch ? `Batch ${batch}` : "the report"
 }
 
+/**
+ * Share, and when the answer comes too late, check whether it went through.
+ *
+ * A busy server can answer after the browser gave up while the share was
+ * still made. The review state then shows it with the client, link included
+ * (Spark only), so that is returned as the result instead of a false error.
+ */
+async function shareOrFindShare(
+  cycleId: string,
+  body: { email: string; message?: string },
+  arabic: boolean,
+  batch: number,
+): Promise<ShareWithClientResult> {
+  try {
+    return await reportReviewApi.share(cycleId, body, arabic, batch)
+  } catch (err) {
+    if (!isTimeoutError(err)) throw err
+    const state = await reportReviewApi.state(cycleId, arabic, batch)
+    const share = state.share
+    const sentToThisEmail =
+      !!share && share.status === "pending" && share.client_email === body.email
+    if (!sentToThisEmail || !share?.url) throw err
+    return { share, url: share.url, message: `Sent to ${share.client_email}.` }
+  }
+}
+
 export function useShareReportWithClient(cycleId: string, arabic = false, batch = 0) {
   const refresh = useRefreshReview(cycleId)
   return useMutation({
     mutationFn: (body: { email: string; message?: string }) =>
-      reportReviewApi.share(cycleId, body, arabic, batch),
+      shareOrFindShare(cycleId, body, arabic, batch),
     onSuccess: (result) => {
       refresh()
       // A failed email still makes the link; the warning tells Spark to copy it.

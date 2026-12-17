@@ -2060,8 +2060,14 @@ export const pmApi = {
     refresh = false,
   ): Promise<{ status: "running"; job_id: string; already_running: boolean }> => {
     const params = refresh ? "background=true&refresh=true" : "background=true"
+    // 120 s, not the default 30: the answer itself is quick, but a server busy
+    // with other work (an assemble, the batches overview) can make it wait past
+    // 30 s — the browser then said "couldn't assemble" while the server went on
+    // and saved the report (Label Check run, 2026-12-17).
     const { data } = await apiClient.post(
       `/pm/cycles/${cycleId}/assemble?${params}`,
+      undefined,
+      { timeout: 120000 },
     )
     return data
   },

@@ -25,7 +25,8 @@ import {
 } from "@/hooks/useReportBuilder"
 import { useReportReview } from "@/hooks/useReportReview"
 import { pmApi } from "@/lib/api/pm"
-import { waitForAssembleJob } from "@/lib/assemble-job"
+import { waitForAssembleJob, waitForNewReport } from "@/lib/assemble-job"
+import { isTimeoutError } from "@/lib/api/client"
 import { QUERY_KEYS, SECTION_LAYERS } from "@/lib/constants"
 import type { FinalReport } from "@/types"
 
@@ -129,16 +130,39 @@ export function AssembleEntry({ cycleId }: AssembleEntryProps) {
     }
   }
 
+  // The start got no answer in time, but a busy server may have started the
+  // run anyway. Look for the report it saves instead of calling it a failure:
+  // a false "couldn't assemble" made PMs click Try again and build it twice.
+  const waitAfterLateStart = async (previousGeneratedAt: string | null) => {
+    const report = await waitForNewReport(
+      cycleId,
+      previousGeneratedAt,
+      () => !mountedRef.current,
+    )
+    if (!mountedRef.current) return
+    if (report) {
+      finishWithReport(report)
+      return
+    }
+    showFailure("The server didn't answer and no new report appeared. Please try again.")
+  }
+
   const runAssemble = async (refresh: boolean) => {
     setConfirmOpen(false)
     setLastRefresh(refresh)
     setPhase("running")
+    // Read before starting: a report with a different time afterwards is the new one.
+    const previousGeneratedAt = finalReportQuery.data?.generated_at ?? null
     let jobId: string
     try {
       // Answers straight away. If a run is already going it joins that one
       // instead of starting another, so polling below covers both.
       jobId = (await pmApi.startAssemble(cycleId, refresh)).job_id
     } catch (err) {
+      if (isTimeoutError(err)) {
+        await waitAfterLateStart(previousGeneratedAt)
+        return
+      }
       // A refusal (locked, nothing to assemble, no access) or no server.
       showFailure(
         readError(err as MutationError, "Couldn't start assembling the report."),
@@ -148,12 +172,20 @@ export function AssembleEntry({ cycleId }: AssembleEntryProps) {
     await pollUntilFinished(jobId)
   }
 
+  // Back from the error card: re-read the report and readiness, so the button
+  // shows what is really there (a report may exist after all).
+  const backToBuilder = () => {
+    qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_FINAL_REPORT(cycleId) })
+    qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLY_READINESS(cycleId) })
+    setPhase("idle")
+  }
+
   if (phase === "failed") {
     return (
       <AssembleFailedCard
         message={failureMessage}
         onRetry={() => runAssemble(lastRefresh)}
-        onBack={() => setPhase("idle")}
+        onBack={backToBuilder}
       />
     )
   }

@@ -9,6 +9,8 @@ import type {
 export const SESSION_STATUSES = {
   assigned: { label: "Assigned", color: "slate" },
   not_started: { label: "Not Started", color: "gray" },
+  // The department's Lead is reviewing its questions before anyone answers.
+  hod_curation: { label: "With Department Lead", color: "orange" },
   in_progress: { label: "In Progress", color: "blue" },
   submitted: { label: "Submitted", color: "yellow" },
   approved: { label: "Approved", color: "green" },
