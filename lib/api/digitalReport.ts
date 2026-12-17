@@ -157,6 +157,19 @@ export interface DesignCatalogue {
   directions: DesignDirection[]
   brief_questions: BriefQuestion[]
   defaults: SiteDesign
+  /** The website templates (2026-12-17): picked once, then customised with their own parts. */
+  templates: WebsiteTemplate[]
+}
+
+/** A website template: the PM picks one the first time they open the studio. */
+export type TemplateKey = "showcase" | "minimal"
+
+export interface WebsiteTemplate {
+  key: TemplateKey
+  name: string
+  line: string
+  /** The option parts this template offers (the options panel shows only these). */
+  parts: DesignPartKey[]
 }
 
 /** A choice this website can't draw yet, and what it shows instead. */
@@ -221,6 +234,8 @@ export interface DigitalReportState {
   catalogue?: DesignCatalogue | null
   /** The saved AI design (null: none). */
   ai_design?: AiDesign | null
+  /** The website template; null = never opened, so the studio shows "Select a template" first. */
+  template?: TemplateKey | null
 }
 
 /** A layout edit: a block's look, a move, or back to the standard arrangement. */
@@ -353,6 +368,23 @@ export async function askDesignAssistant(
 ): Promise<unknown> {
   const body = { message, target, edit: true, ...draftBody(draft) }
   const { data } = await apiClient.post(`${baseUrl(cycleId)}/assistant`, body, { timeout: ASSISTANT_TIMEOUT_MS })
+  return data
+}
+
+/**
+ * Pick the website's template ("Select a template", or Switch template).
+ * Stored at once on the server. Plan: Centriton/.claude/plans/digital-report-templates.md
+ */
+export async function chooseDigitalReportTemplate(cycleId: string, template: TemplateKey): Promise<unknown> {
+  const { data } = await apiClient.put(`${baseUrl(cycleId)}/template`, { template })
+  return data
+}
+
+/** A short preview of one template made of this report's content (raw {template, html}). Nothing is stored. */
+export async function getDigitalReportTemplateSample(cycleId: string, template: TemplateKey): Promise<unknown> {
+  const { data } = await apiClient.post(`${baseUrl(cycleId)}/template-sample`, { template }, {
+    timeout: DIGITAL_REPORT_TIMEOUT_MS,
+  })
   return data
 }
 

@@ -9,12 +9,7 @@
 
 import assert from "node:assert/strict"
 import {
-  APPROVAL_NEEDED_TEXT, EMPTY_PREVIEW_TEXT, ENGINE_DOWN_TEXT, EmptyPreviewError, GENERIC_ERROR_TEXT,
-  MAX_DETAIL_CHARS, TOO_LONG_TEXT,
-  buildButtonLabel, cleanLayout, cleanSaved, countsSummary, downloadBlockedReason, downloadFileName, previewErrorText,
-  previewFromResponse, actionErrorText, layoutStatusText, readFrameMessage, sameLayout, saveStateOf,
-  cleanBrief, cleanCatalogue, cleanDesign,
-  saveStatusText, savedWhenText, variantDescription, variantName,
+  APPROVAL_NEEDED_TEXT, EMPTY_PREVIEW_TEXT, ENGINE_DOWN_TEXT, EmptyPreviewError, GENERIC_ERROR_TEXT, MAX_DETAIL_CHARS, TOO_LONG_TEXT, buildButtonLabel, cleanLayout, cleanSaved, countsSummary, downloadBlockedReason, downloadFileName, previewErrorText, previewFromResponse, actionErrorText, layoutStatusText, readFrameMessage, sameLayout, saveStateOf, cleanBrief, cleanCatalogue, cleanDesign, saveStatusText, savedWhenText, variantDescription, variantName, cleanTemplate, partsOfTemplate,
 } from "./digitalReport.ts"
 import type { DigitalReportLayout } from "./api/digitalReport.ts"
 
@@ -396,5 +391,41 @@ assert.equal(saveStateOf({ saved: SAVED, previewFingerprint: "abc", pagesChanged
   draftPending: true }), "unsaved")
 assert.equal(saveStateOf({ saved: null, previewFingerprint: null, pagesChanged: false, layoutChanged: true,
   draftPending: true }), "none")
+
+{
+  // Website templates (2026-12-17): read from the catalogue, only known keys and parts.
+  assert.equal(cleanTemplate("minimal"), "minimal")
+  assert.equal(cleanTemplate("fancy"), null)
+  assert.equal(cleanTemplate(undefined), null)
+  const option = { key: "a", name: "A", line: "" }
+  const raw = {
+    defaults: { fonts: "classic", headings: "strong", titles: "caps", colour: "dark", shape: "soft", spacing: "balanced",
+      accent: "none", buttons: "pill", home: "story", contents: "list", layout: "bands", cover: "split", opener: "number",
+      header: "clear", navigation: "floating", next: "big", dividers: "none", motion: "lively", figures: "cards",
+      tables: "lined", reading: "large", palette: "muted", surface: "grain", depth: "flat", width: "narrow",
+      kickers: "pill", sections: "banner", footer: "signature", charts: "mono" },
+    brief_questions: [{ key: "feel", question: "How?", answers: [option] }],
+    directions: [],
+    parts: [{ key: "fonts", name: "Fonts", about: "", options: [option] }, { key: "cover", name: "Cover", about: "", options: [option] }],
+    templates: [
+      { key: "showcase", name: "Showcase", line: "Bold", parts: ["fonts", "cover"] },
+      { key: "minimal", name: "Minimal", line: "Calm", parts: ["fonts", "not-a-part"] },
+      { key: "weird", name: "Weird", line: "", parts: [] },
+    ],
+  }
+  const catalogue = cleanCatalogue(raw)
+  assert.ok(catalogue)
+  if (catalogue) {
+    assert.deepEqual(catalogue.templates.map((item) => item.key), ["showcase", "minimal"])
+    assert.deepEqual(catalogue.templates[1].parts, ["fonts"])
+    assert.deepEqual(partsOfTemplate(catalogue, "minimal"), ["fonts"])
+    assert.deepEqual(partsOfTemplate(catalogue, "showcase"), ["fonts", "cover"])
+    // An unknown template, or a catalogue from before templates: every part.
+    assert.deepEqual(partsOfTemplate(catalogue, null), ["fonts", "cover"])
+    assert.deepEqual(partsOfTemplate(cleanCatalogue({ ...raw, templates: undefined }), "minimal"), ["fonts", "cover"])
+  }
+  assert.equal(variantName("figures", "infographic"), "Infographic")
+  assert.match(variantDescription("figures", "infographic"), /rings, bars and arrows/i)
+}
 
 console.log("digitalReport: all checks passed")

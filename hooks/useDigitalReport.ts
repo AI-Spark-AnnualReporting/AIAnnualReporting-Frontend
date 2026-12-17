@@ -24,17 +24,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import {
-  arrangeDigitalReport, askDesignAssistant, buildDigitalReportPreview, downloadDigitalReport,
-  editDigitalReportLayout, getDigitalReportState, saveDigitalReport,
+  arrangeDigitalReport, askDesignAssistant, buildDigitalReportPreview, chooseDigitalReportTemplate,
+  downloadDigitalReport, editDigitalReportLayout, getDigitalReportState, saveDigitalReport,
   type DesignBrief, type DigitalReportDraft, type DigitalReportLayout, type DigitalReportPreview,
-  type AiDesign, type DigitalReportState, type LayoutEdit, type ReportRead, type SiteDesign,
+  type AiDesign, type DigitalReportState, type LayoutEdit, type ReportRead, type SiteDesign, type TemplateKey,
 } from "@/lib/api/digitalReport"
 import { saveFile } from "@/lib/api/reportReview"
 import { cleanAiDesign } from "@/lib/digitalReportDesigner"
 import type { WebSitemapResponse } from "@/lib/api/webSitemap"
 import { QUERY_KEYS } from "@/lib/constants"
 import {
-  EmptyPreviewError, cleanBrief, cleanCatalogue, cleanDesign, cleanLayout, cleanSaved, previewFromResponse,
+  EmptyPreviewError, cleanBrief, cleanCatalogue, cleanDesign, cleanLayout, cleanSaved, cleanTemplate,
+  previewFromResponse,
 } from "@/lib/digitalReport"
 
 /** A built preview, and the pages (sitemap) it was built from. */
@@ -71,6 +72,8 @@ function readState(raw: unknown): DigitalReportState {
     brief: cleanBrief(body.brief),
     catalogue: cleanCatalogue(body.catalogue),
     ai_design: cleanAiDesign(body.ai_design),
+    // null: never opened, the studio shows "Select a template" first (2026-12-17).
+    template: cleanTemplate(body.template),
   }
 }
 
@@ -224,11 +227,27 @@ export function useDigitalReport(cycleId: string) {
     onSuccess: ({ preview, request }) => keep(preview, snapshotOf(request.draft), request.sequence),
   })
 
+  // The website template (2026-12-17): stored on the server the moment it is picked
+  // (the first visit's "Select a template", or Switch template).
+  const chooseTemplate = useMutation({
+    mutationFn: async (template: TemplateKey) => {
+      const answer = (await chooseDigitalReportTemplate(cycleId, template)) as { template?: unknown } | null
+      return cleanTemplate(answer?.template) ?? template
+    },
+    onSuccess: (template) => {
+      const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
+      if (cached) queryClient.setQueryData<DigitalReportState>(stateKey, { ...cached, template })
+    },
+  })
+
   const save = useMutation({
     mutationFn: async (draft: DigitalReportDraft) => readState(await saveDigitalReport(cycleId, draft)),
     onSuccess: (state, draft) => {
       const cached = queryClient.getQueryData<DigitalReportState>(stateKey)
-      queryClient.setQueryData<DigitalReportState>(stateKey, { ...state, catalogue: cached?.catalogue ?? null })
+      // Saving never changes the template (it is stored when picked).
+      queryClient.setQueryData<DigitalReportState>(stateKey, {
+        ...state, catalogue: cached?.catalogue ?? null, template: cached?.template ?? state.template ?? null,
+      })
       // The server's tidy copy becomes the draft, so the two match exactly.
       setDraftLayout(state.layout)
       if (state.design) setDraftDesign(state.design)
@@ -250,6 +269,6 @@ export function useDigitalReport(cycleId: string) {
   return {
     stateQuery, draftReady,
     draftLayout, setDraftLayout, draftDesign, setDraftDesign, draftBrief, setDraftBrief, draftAiDesign, setDraftAiDesign,
-    built, nextSequence, build, suggest, editLayout, assistant, save, download,
+    built, nextSequence, build, suggest, editLayout, assistant, save, download, chooseTemplate,
   }
 }

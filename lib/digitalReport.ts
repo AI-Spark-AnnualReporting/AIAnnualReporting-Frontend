@@ -10,7 +10,7 @@ import { cleanAiDesign } from "./digitalReportDesigner.ts"
 import type {
   AssistantAnswer, AssistantChange, BriefQuestion, DesignBrief, DesignCatalogue, DesignDirection, DesignOption, DesignPart,
   DesignPartKey, DesignRepair, DigitalReportCounts, DigitalReportLayout, DigitalReportPreview, SavedInfo,
-  SceneInfo, SceneType, SiteDesign,
+  SceneInfo, SceneType, SiteDesign, TemplateKey, WebsiteTemplate,
 } from "./api/digitalReport.ts"
 
 export const APPROVAL_NEEDED_TEXT = "The digital report opens once the report is approved."
@@ -263,7 +263,32 @@ export function cleanCatalogue(value: unknown): DesignCatalogue | null {
     if (!key || !design || typeof direction.name !== "string" || !direction.name.trim()) continue
     directions.push({ key, name: direction.name.trim(), line: textOrEmpty(direction.line).trim(), design })
   }
-  return { parts, directions, brief_questions: questions, defaults }
+  return { parts, directions, brief_questions: questions, defaults, templates: cleanTemplates(raw.templates) }
+}
+
+/** A known template key, or null. */
+export function cleanTemplate(value: unknown): TemplateKey | null {
+  return value === "showcase" || value === "minimal" ? value : null
+}
+
+/** The catalogue's templates, checked (only known keys, only known parts). */
+function cleanTemplates(value: unknown): WebsiteTemplate[] {
+  const templates: WebsiteTemplate[] = []
+  for (const item of Array.isArray(value) ? value : []) {
+    const raw = (item && typeof item === "object" ? item : {}) as Record<string, unknown>
+    const key = cleanTemplate(raw.key)
+    if (!key || typeof raw.name !== "string" || !raw.name.trim()) continue
+    const parts = (Array.isArray(raw.parts) ? raw.parts : []).filter(isDesignPartKey)
+    templates.push({ key, name: raw.name.trim(), line: textOrEmpty(raw.line).trim(), parts })
+  }
+  return templates
+}
+
+/** The option parts a template offers (every part when the template or its list is unknown). */
+export function partsOfTemplate(catalogue: DesignCatalogue | null, template: TemplateKey | null | undefined): DesignPartKey[] {
+  const all = (catalogue?.parts ?? []).map((part) => part.key)
+  const found = catalogue?.templates.find((item) => item.key === template)
+  return found && found.parts.length ? all.filter((part) => found.parts.includes(part)) : all
 }
 
 const SCENE_TYPES: readonly SceneType[] = ["prose", "figures", "statement", "table", "people"]
@@ -370,6 +395,7 @@ export const VARIANT_TEXT: Record<SceneType, Record<string, { name: string; desc
     row: { name: "Row", description: "Every figure in one row, divided by thin rules." },
     list: { name: "List", description: "Label and value rows, like a financial statement." },
     big: { name: "Big numbers", description: "Each figure huge on its own line, the comparison beside it." },
+    infographic: { name: "Infographic", description: "Rings, bars and arrows that show each figure at a glance." },
   },
   statement: {
     lit: { name: "Light-up words", description: "The words light up one by one as you scroll." },

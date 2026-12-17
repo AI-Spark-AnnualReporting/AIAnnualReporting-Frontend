@@ -32,6 +32,7 @@ const SWISS: SiteDesign = {
 }
 
 const CATALOGUE: DesignCatalogue = {
+  templates: [],
   defaults: DEFAULTS,
   directions: [{ key: "swiss", name: "Swiss precise", line: "Grid-sharp", design: SWISS }],
   parts: [
