@@ -266,6 +266,7 @@ export function ClientReviewCard({
         batches={!!batch}
         earlierBatches={reportWithBatches ? sentBatches : []}
         reportLink={reportWithBatches ? batchHistory.data?.report_link ?? null : null}
+        loading={(!!batch || reportWithBatches) && batchHistory.isPending}
       />
     </>
   )

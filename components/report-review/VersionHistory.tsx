@@ -77,6 +77,7 @@ export function VersionHistory({
   batches = false,
   earlierBatches = [],
   reportLink = null,
+  loading = false,
 }: {
   cycleId: string
   /** Newest first. */
@@ -91,6 +92,9 @@ export function VersionHistory({
   earlierBatches?: VersionSummary[]
   /** Last batch sent → report v1: what Version 1 is compared with. */
   reportLink?: BatchReportLink | null
+  /** True while the batches are still loading: grey rows instead of the list,
+   *  so the list doesn't show half and then jump. */
+  loading?: boolean
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const items = historyItems(versions, batches, earlierBatches, reportLink)
@@ -123,13 +127,16 @@ export function VersionHistory({
               <DialogDescription>
                 {batches
                   ? "Every batch sent to the client. Click a batch to see what changed since the batch before it."
-                  : withBatches
-                    ? "The report's last 3 versions, then every batch sent to the client. Version 1 is compared with the last batch. Click one to see what changed in it."
-                    : "The last 3 versions are kept. Click a version to see what changed in it."}
+                  : loading
+                    ? "Loading the batches sent to the client…"
+                    : withBatches
+                      ? "The report's last 3 versions, then every batch sent to the client. Version 1 is compared with the last batch. Click one to see what changed in it."
+                      : "The last 3 versions are kept. Click a version to see what changed in it."}
               </DialogDescription>
             </DialogHeader>
             <div className="-mx-6 min-h-0 flex-1 space-y-2 overflow-y-auto px-6">
-              {items.map((item, index) => (
+              {loading && <HistoryListSkeleton />}
+              {!loading && items.map((item, index) => (
                 <Fragment key={keyOf(item.kind, item.row.version_no)}>
                   {/* On the Final Report page, a small label where the batches start. */}
                   {withBatches && item.kind === "batch" && items[index - 1]?.kind === "version" && (
@@ -412,6 +419,20 @@ function VersionChanges({
       )}
       </div>
     </>
+  )
+}
+
+/** The History list's shape while the batches load: three grey rows. */
+function HistoryListSkeleton() {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Loading the history">
+      {[0, 1, 2].map((key) => (
+        <div key={key} className="space-y-2 rounded-lg border p-3">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-3 w-3/4" />
+        </div>
+      ))}
+    </div>
   )
 }
 
