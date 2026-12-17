@@ -18,7 +18,7 @@
  */
 
 import {
-  ArrowDown, ArrowUp, BarChart3, Check, Circle, Compass, Crosshair, Globe, Heart, Hexagon, Loader2, Minus, Moon, Palette, Quote,
+  ArrowUp, BarChart3, Check, Circle, Compass, Crosshair, Globe, Heart, Hexagon, Loader2, Minus, Moon, Palette, Quote,
   RotateCcw, SlidersHorizontal, Sparkles, Square, Sun, TrendingUp, Users, Waves, X, Zap, type LucideIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
@@ -29,17 +29,14 @@ import type {
 import {
   runProgressText, sameAiDesign, unfinishedParts, unfinishedText, type DesignRun,
 } from "@/lib/digitalReportDesigner"
-import { variantDescription, variantName } from "@/lib/digitalReport"
 import {
-  MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, shownGroupLabel, type GroupChoice, findPart, matchingDirection, messageProblem, optionName, partsForTarget,
-  placeholderFor, questionProgress, siteWideNote, styleName, targetTitle, tidyMessage, type StudioTarget,
+  MAX_MESSAGE_CHARS, TOPIC_GROUPS, counterText, shownGroupLabel, type GroupChoice, findPart, messageProblem,
+  placeholderFor, questionProgress, styleName, targetTitle, tidyMessage, type StudioTarget,
 } from "@/lib/digitalReportStudio"
 import { cn } from "@/lib/utils"
 
-import { BlockLookVisual } from "./BlockLookVisual"
-import { DirectionVisual } from "./DirectionVisual"
 import { OptionGrid, type OptionCardItem } from "./OptionCard"
-import { OptionVisual } from "./OptionVisual"
+import { DirectionGrid, PartOptions, StepCard, TargetStep, type OptionPartsProps } from "./StudioOptionParts"
 import styles from "./studio.module.css"
 
 /** One line of the conversation. */
@@ -62,7 +59,7 @@ export type ChatStep =
   | { kind: "target" }
   | { kind: "none" }
 
-interface StudioChatProps {
+interface StudioChatProps extends OptionPartsProps {
   catalogue: DesignCatalogue | null
   design: SiteDesign | null
   brief: DesignBrief
@@ -103,6 +100,8 @@ interface StudioChatProps {
   onMove: (sceneId: string, direction: "up" | "down") => void
   onClearTarget: () => void
   onUndo: () => void
+  /** The Fine-tune drawer (the option menu) in the dock; off where the options panel has them (2026-12-17). */
+  fineTuneAvailable?: boolean
   /** The AI designer (2026-12-16): its runs, whether one is running, and the design so far. */
   runs: Record<number, DesignRun>
   designing: boolean
@@ -386,66 +385,8 @@ function StepView({ props }: { props: StudioChatProps }) {
   )
 }
 
-/** The frame of a live step: a title, one line, the content, an optional close. */
-function StepCard({ title, detail, eyebrow, onClose, children }: {
-  title: string; detail?: string; eyebrow?: string; onClose?: () => void; children: ReactNode
-}) {
-  return (
-    <section aria-label={title} className={styles.enter}>
-      <header className="mb-2.5 flex items-start gap-2 px-0.5">
-        <div className="min-w-0 flex-1">
-          {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">{eyebrow}</p>}
-          <h3 className="text-[14.5px] font-semibold leading-tight tracking-[-0.01em] text-slate-900">{title}</h3>
-          {detail && <p className="mt-0.5 text-[12.5px] leading-snug text-slate-500">{detail}</p>}
-        </div>
-        {onClose && (
-          <button type="button" onClick={onClose} aria-label={`Close ${title}`}
-                  className={cn(styles.press, "grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-200/70 hover:text-slate-700")}>
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </header>
-      {children}
-    </section>
-  )
-}
 
-/** One part's option cards (marking the current one, and any fallback the site shows). */
-function PartOptions({ props, part }: { props: StudioChatProps; part: DesignPartKey }) {
-  const found = findPart(props.catalogue, part)
-  if (!found || !props.design) return null
-  const repair = props.repairs.find((item) => item.part === part)
-  const items: OptionCardItem[] = found.options.map((option) => ({
-    key: option.key,
-    name: option.name,
-    line: option.line,
-    visual: <OptionVisual part={part} option={option.key} />,
-    note: repair && repair.chosen === option.key
-      ? `Shown as ${optionName(props.catalogue, part, repair.shown)} for now: ${repair.reason}`
-      : undefined,
-  }))
-  return (
-    <OptionGrid label={found.name} items={items} selected={props.design[part]}
-                onChoose={(option) => props.onChooseOption(part, option)} disabled={props.designBusy || !props.hasWebsite}
-                onPreview={(option) => props.onPreviewOption(part, option)} />
-  )
-}
 
-/** The style directions as cards, each a tiny website in that style. */
-function DirectionGrid({ props }: { props: StudioChatProps }) {
-  const directions = props.catalogue?.directions ?? []
-  if (directions.length === 0) return null
-  const items: OptionCardItem[] = directions.map((direction) => ({
-    key: direction.key,
-    name: direction.name,
-    line: direction.line,
-    visual: <DirectionVisual design={direction.design} />,
-  }))
-  return (
-    <OptionGrid label="Style" items={items} selected={matchingDirection(props.catalogue, props.design)}
-                onChoose={props.onChooseDirection} disabled={props.designBusy} tall />
-  )
-}
 
 /** One of the four questions of the first visit. */
 function QuestionStep({ props, question }: { props: StudioChatProps; question: BriefQuestion }) {
@@ -500,61 +441,7 @@ function StartStep({ props }: { props: StudioChatProps }) {
   )
 }
 
-/** The options of the piece the PM selected on the page. */
-function TargetStep({ props }: { props: StudioChatProps }) {
-  const { target, scenes } = props
-  if (!target) return null
-  const title = targetTitle(target, scenes)
-  const scene = target.sceneId ? scenes[target.sceneId] : undefined
-  const parts = partsForTarget(target, scenes)
-  return (
-    <StepCard key={target.value} eyebrow="Selected" title={title} detail={scene?.label} onClose={props.onClearTarget}>
-      {scene && target.sceneId && scene.variants.length > 1 && (
-        <div className="mb-3">
-          <p className="mb-1.5 px-0.5 text-[12px] font-semibold text-slate-500">Look of this block</p>
-          <OptionGrid
-            label="Look of this block"
-            items={scene.variants.map((look) => ({ key: look, name: variantName(scene.type, look), line: variantDescription(scene.type, look),
-              visual: <BlockLookVisual type={scene.type} look={look} /> }))}
-            selected={scene.variant}
-            onChoose={(look) => props.onChooseLook(target.sceneId as string, look)}
-            disabled={props.busy}
-          />
-        </div>
-      )}
-      {scene && target.sceneId && !scene.fixed_order && (scene.can_move_up || scene.can_move_down) && (
-        <div className="mb-3 flex gap-2">
-          <MoveButton label="Move up" icon={ArrowUp} disabled={props.busy || !scene.can_move_up}
-                      onClick={() => props.onMove(target.sceneId as string, "up")} />
-          <MoveButton label="Move down" icon={ArrowDown} disabled={props.busy || !scene.can_move_down}
-                      onClick={() => props.onMove(target.sceneId as string, "down")} />
-        </div>
-      )}
-      {parts.map((part) => {
-        const found = findPart(props.catalogue, part)
-        if (!found) return null
-        return (
-          <div key={part} className="mb-3 last:mb-0">
-            <p className="px-0.5 text-[12px] font-semibold text-slate-500">{found.name}</p>
-            <p className="mb-1.5 px-0.5 text-[11.5px] leading-snug text-slate-400">{siteWideNote(found)}</p>
-            <PartOptions props={props} part={part} />
-          </div>
-        )
-      })}
-    </StepCard>
-  )
-}
 
-/** Move up / Move down. */
-function MoveButton({ label, icon: Icon, disabled, onClick }: { label: string; icon: LucideIcon; disabled: boolean; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled}
-            className={cn(styles.press, "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white text-[12.5px] font-semibold text-slate-700 hover:border-slate-300 disabled:opacity-40")}>
-      <Icon className="h-3.5 w-3.5" />
-      {label}
-    </button>
-  )
-}
 
 /** A topic chip. */
 function TopicChip({ label, active, onClick, disabled, icon }: {
@@ -594,6 +481,8 @@ function Dock({ props }: { props: StudioChatProps }) {
   const openPart = step.kind === "topic" ? step.part : null
   const shownGroup = shownGroupLabel(groupChoice, openPart)
   const group = TOPIC_GROUPS.find((candidate) => candidate.label === shownGroup) ?? TOPIC_GROUPS[0]
+  // The options panel has the options since 2026-12-17: the chat's own drawer only where it doesn't.
+  const fineTuneShown = props.fineTuneAvailable !== false && props.fineTuneOpen
 
   // The box grows with the text, up to four lines.
   useEffect(() => {
@@ -646,7 +535,7 @@ function Dock({ props }: { props: StudioChatProps }) {
         </div>
       )}
 
-      {hasWebsite && catalogue && props.fineTuneOpen && (
+      {hasWebsite && catalogue && fineTuneShown && (
         <div role="group" aria-label="Topic groups" className="mb-1.5 flex w-full items-center gap-0.5 rounded-full bg-slate-100 p-0.5">
           {TOPIC_GROUPS.map((candidate) => {
             const current = candidate.label === group.label
@@ -666,7 +555,7 @@ function Dock({ props }: { props: StudioChatProps }) {
         </div>
       )}
 
-      {hasWebsite && catalogue && props.fineTuneOpen && (
+      {hasWebsite && catalogue && fineTuneShown && (
         <div role="toolbar" aria-label="Design topics" className={cn(styles.topicRow, "-mx-3 mb-2 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5")}>
           {catalogue.directions.length > 0 && (
             <TopicChip label="Style" active={step.kind === "styles"} onClick={() => props.onOpenStyles(step.kind !== "styles")}
@@ -731,7 +620,7 @@ function Dock({ props }: { props: StudioChatProps }) {
           {chatBlockedReason ?? (tooLong ? `Keep it to ${MAX_MESSAGE_CHARS} characters.`
             : "Describe a look, a mood or a change. Each request uses AI credits.")}
         </span>
-        {hasWebsite && catalogue && (
+        {hasWebsite && catalogue && props.fineTuneAvailable !== false && (
           <button type="button" onClick={props.onToggleFineTune} aria-pressed={props.fineTuneOpen}
                   title="The design options, to fine-tune by hand"
                   className={cn(styles.press, "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold",

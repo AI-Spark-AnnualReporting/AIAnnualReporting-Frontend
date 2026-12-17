@@ -38,6 +38,7 @@
  * digital-report-studio-speed.md, digital-report-studio-keep-place.md
  */
 
+import { ArrowLeft, Loader2 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -49,6 +50,7 @@ import { usePMCycleDashboard } from "@/hooks/useSessions"
 import { useSitemapDraft } from "@/hooks/useWebSitemap"
 import type {
   AiDesign, DesignPartKey, DigitalReportDraft, DigitalReportLayout, DigitalReportPreview, ReportRead, SiteDesign,
+  TemplateKey,
 } from "@/lib/api/digitalReport"
 import { streamDesigner } from "@/lib/api/digitalReportDesigner"
 import {
@@ -56,7 +58,7 @@ import {
   type DesignRun,
 } from "@/lib/digitalReportDesigner"
 import {
-  actionErrorText, downloadBlockedReason, previewErrorText, sameLayout, saveStateOf, saveStatusText,
+  actionErrorText, downloadBlockedReason, partsOfTemplate, previewErrorText, sameLayout, saveStateOf, saveStatusText,
 } from "@/lib/digitalReport"
 import {
   answerName, canSwitchInstantly, designDifferences, designSummary, isTyping, isUndoKey, messageProblem,
@@ -70,6 +72,8 @@ import { StudioCanvas, type LiveMessage, type StudioWork } from "./StudioCanvas"
 import { StudioChat, type ChatEntry, type ChatStep } from "./StudioChat"
 import { StudioPanel } from "./StudioPanel"
 import { StudioEmptyState } from "./StudioEmptyState"
+import { StudioOptions } from "./StudioOptions"
+import { TemplateChooser } from "./TemplateChooser"
 import styles from "./studio.module.css"
 
 /** A chat entry before it gets its id. */
@@ -101,6 +105,11 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const savedLayout = state?.layout ?? null
   const savedDesign = state?.design ?? catalogue?.defaults ?? null
   const savedAiDesign = state?.ai_design ?? null
+  // The website template (2026-12-17): null = never opened, so "Select a template" comes first.
+  // Plan: Centriton/.claude/plans/digital-report-templates.md
+  const template: TemplateKey | null = state ? state.template ?? null : null
+  const templateInfo = catalogue?.templates.find((item) => item.key === (template ?? "showcase")) ?? null
+  const allowedParts = partsOfTemplate(catalogue, template ?? "showcase")
   const design = report.draftDesign
   const aiDesign = report.draftAiDesign
   const brief = report.draftBrief
@@ -118,6 +127,9 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const target = targetFrom(targetValue)
   // A design part's options, or "styles" for the style directions.
   const [openTopic, setOpenTopic] = useState<DesignPartKey | "styles" | null>(null)
+  // The right panel: the design options (default), or the AI designer's chat ("Create your own template").
+  const [panelMode, setPanelMode] = useState<"options" | "ai">("options")
+  const [switchingTemplate, setSwitchingTemplate] = useState(false)
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [message, setMessage] = useState("")
@@ -278,13 +290,14 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   const openedSaved = useRef(false)
   useEffect(() => {
     if (openedSaved.current || !report.draftReady || sitemap.query.isLoading) return
-    if (!saved || built !== null || build.isPending) return
+    // A saved website, or a template just picked (the first visit builds it at once).
+    if ((!saved && !template) || built !== null || build.isPending) return
     openedSaved.current = true
     // The server started reading the report when the studio opened.
     runBuild(draftWith(), undefined, "opening")
     // runBuild is a plain function of this render; the guard above makes it run once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report.draftReady, sitemap.query.isLoading, saved, built, build.isPending])
+  }, [report.draftReady, sitemap.query.isLoading, saved, template, built, build.isPending])
 
   // ── The first visit ─────────────────────────────────────────────────────
 
@@ -657,6 +670,20 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
     return () => window.removeEventListener("keydown", handleKey)
   }, [])
 
+  // ── Templates (2026-12-17) ──────────────────────────────────────────────
+
+  /** Store the template now (the first visit's pick, or Switch template); a switch draws the website again. */
+  function pickTemplate(key: TemplateKey) {
+    const switching = template !== null
+    report.chooseTemplate.mutate(key, {
+      onSuccess: () => {
+        setSwitchingTemplate(false)
+        setTargetValue(null)
+        if (switching) runBuild(draftWith(), undefined, "fresh")
+      },
+    })
+  }
+
   // ── Selection on the page ───────────────────────────────────────────────
 
   function handlePick(value: string) {
@@ -670,6 +697,30 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
   function handleFocusScene(id: string) {
     setTargetValue((current) => (current && current.startsWith("scene:") ? `scene:${id}` : current))
   }
+
+  const chooseError = report.chooseTemplate.isError
+    ? "Your choice couldn't be saved. Check your connection and try again." : null
+  // Until the saved state has loaded it isn't known whether this is the first visit (the
+  // template chooser) or the studio: show neither, so neither flashes before the other.
+  if (!state && stateQuery.isPending) {
+    return (
+      <div role="status" className={cn(styles.studio, "fixed inset-0 z-40 grid place-items-center bg-[#e8eaef]")}>
+        <span className="inline-flex items-center gap-2.5 text-[14px] font-medium text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Opening the digital report…
+        </span>
+      </div>
+    )
+  }
+  if (state && template === null && catalogue && catalogue.templates.length > 0) {
+    return (
+      <TemplateChooser cycleId={cycleId} cycleName={cycleName} templates={catalogue.templates} current={null}
+                       choosing={report.chooseTemplate.isPending ? report.chooseTemplate.variables ?? null : null}
+                       errorText={chooseError} onChoose={pickTemplate}
+                       onBack={() => router.push(`/pm/cycles/${cycleId}/create-design`)} backLabel="Back to Create Design" />
+    )
+  }
+  const showChat = panelMode === "ai" || designing
 
   return (
     <div className={cn(styles.studio, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
@@ -722,71 +773,120 @@ export function DigitalReportStudio({ cycleId }: { cycleId: string }) {
         pagesUnsaved={sitemap.dirty}
         errorText={panelError}
       >
-        <StudioChat
-          catalogue={catalogue}
-          design={design}
-          brief={brief}
-          repairs={preview?.repairs ?? []}
-          entries={entries}
-          step={currentStep()}
-          topUndoId={topUndoId}
-          scenes={scenes}
-          target={target}
-          busy={busy}
-          designBusy={designBusy}
-          thinking={false}
-          chatBlockedReason={aiDesign ? chatStep.reason : planStep.reason}
-          suggestBlockedReason={planStep.reason}
-          runs={runs}
-          designing={designing}
-          aiDesign={aiDesign}
-          fineTuneOpen={fineTuneOpen}
-          onToggleFineTune={() => {
-            setFineTuneOpen((open) => !open)
-            setOpenTopic(null)
-            stopPreview()
-          }}
-          onDesign={startDesign}
-          onStopDesign={stopDesign}
-          onRestoreVersion={restoreVersion}
-          onFinishRest={() => finishTheRest()}
-          onRetryRun={(runId) => {
-            const run = runs[runId]
-            if (!run) return
-            if (run.kind === "continue") finishTheRest()
-            else startDesign(run.request)
-          }}
-          hasWebsite={hasWebsite}
-          message={message}
-          onMessageChange={setMessage}
-          onSend={send}
-          onAnswer={answer}
-          onSkipQuestions={skipQuestions}
-          onSuggest={() => startDesign("")}
-          onStandard={startStandard}
-          onOpenTopic={(part) => {
-            setOpenTopic(part)
-            stopPreview()
-            if (part) {
-              setTargetValue(null)
-              // Show what is being changed: the website brings a piece of this part into view.
-              setShowRequest({ part, id: nextId.current++ })
-            }
-          }}
-          onOpenStyles={(open) => {
-            setOpenTopic(open ? "styles" : null)
-            if (open) setTargetValue(null)
-          }}
-          onChooseDirection={chooseDirection}
-          onChooseOption={chooseOption}
-          onPreviewOption={previewOption}
-          onChooseLook={(sceneId, look) => editBlock(sceneId, { look })}
-          onMove={(sceneId, direction) => editBlock(sceneId, { direction })}
-          onClearTarget={() => setTargetValue(null)}
-          onUndo={undoLast}
-        />
+        {showChat ? (
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 items-center gap-2 border-b border-slate-200/80 px-3 py-2">
+              <button type="button" onClick={() => setPanelMode("options")} disabled={designing}
+                      className={cn(styles.press, "inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40")}>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to options
+              </button>
+              <span className="ms-auto text-[11.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">Your own template</span>
+            </div>
+            <div className="min-h-0 flex-1">
+          <StudioChat
+            catalogue={catalogue}
+            allowedParts={allowedParts}
+            fineTuneAvailable={false}
+            design={design}
+            brief={brief}
+            repairs={preview?.repairs ?? []}
+            entries={entries}
+            step={currentStep()}
+            topUndoId={topUndoId}
+            scenes={scenes}
+            target={target}
+            busy={busy}
+            designBusy={designBusy}
+            thinking={false}
+            chatBlockedReason={aiDesign ? chatStep.reason : planStep.reason}
+            suggestBlockedReason={planStep.reason}
+            runs={runs}
+            designing={designing}
+            aiDesign={aiDesign}
+            fineTuneOpen={fineTuneOpen}
+            onToggleFineTune={() => {
+              setFineTuneOpen((open) => !open)
+              setOpenTopic(null)
+              stopPreview()
+            }}
+            onDesign={startDesign}
+            onStopDesign={stopDesign}
+            onRestoreVersion={restoreVersion}
+            onFinishRest={() => finishTheRest()}
+            onRetryRun={(runId) => {
+              const run = runs[runId]
+              if (!run) return
+              if (run.kind === "continue") finishTheRest()
+              else startDesign(run.request)
+            }}
+            hasWebsite={hasWebsite}
+            message={message}
+            onMessageChange={setMessage}
+            onSend={send}
+            onAnswer={answer}
+            onSkipQuestions={skipQuestions}
+            onSuggest={() => startDesign("")}
+            onStandard={startStandard}
+            onOpenTopic={(part) => {
+              setOpenTopic(part)
+              stopPreview()
+              if (part) {
+                setTargetValue(null)
+                // Show what is being changed: the website brings a piece of this part into view.
+                setShowRequest({ part, id: nextId.current++ })
+              }
+            }}
+            onOpenStyles={(open) => {
+              setOpenTopic(open ? "styles" : null)
+              if (open) setTargetValue(null)
+            }}
+            onChooseDirection={chooseDirection}
+            onChooseOption={chooseOption}
+            onPreviewOption={previewOption}
+            onChooseLook={(sceneId, look) => editBlock(sceneId, { look })}
+            onMove={(sceneId, direction) => editBlock(sceneId, { direction })}
+            onClearTarget={() => setTargetValue(null)}
+            onUndo={undoLast}
+          />
+            </div>
+          </div>
+        ) : (
+          <StudioOptions
+            catalogue={catalogue}
+            design={design}
+            repairs={preview?.repairs ?? []}
+            scenes={scenes}
+            target={target}
+            busy={busy}
+            designBusy={designBusy}
+            hasWebsite={hasWebsite}
+            allowedParts={allowedParts}
+            template={templateInfo}
+            onSwitchTemplate={() => setSwitchingTemplate(true)}
+            onCreateOwn={() => setPanelMode("ai")}
+            createBlockedReason={aiDesign ? chatStep.reason : planStep.reason}
+            hasAiDesign={aiDesign !== null}
+            canUndo={topUndoId !== null}
+            onUndo={undoLast}
+            onOpenPart={(part) => setShowRequest({ part, id: nextId.current++ })}
+            onChooseDirection={chooseDirection}
+            onChooseOption={chooseOption}
+            onPreviewOption={previewOption}
+            onChooseLook={(sceneId, look) => editBlock(sceneId, { look })}
+            onMove={(sceneId, direction) => editBlock(sceneId, { direction })}
+            onClearTarget={() => setTargetValue(null)}
+          />
+        )}
       </StudioPanel>
 
+      {switchingTemplate && catalogue && (
+        <TemplateChooser cycleId={cycleId} cycleName={cycleName} templates={catalogue.templates} current={template}
+                         choosing={report.chooseTemplate.isPending ? report.chooseTemplate.variables ?? null : null}
+                         errorText={chooseError} onChoose={pickTemplate} onBack={() => setSwitchingTemplate(false)}
+                         backLabel="Back to the studio"
+                         note={aiDesign ? "Your own (AI) design stays on the website; ask the AI to adapt it to the new template if it needs it." : null} />
+      )}
       <ConfirmDialog
         open={pendingConfirm === "undoAll"}
         onOpenChange={(open) => !open && setPendingConfirm(null)}
