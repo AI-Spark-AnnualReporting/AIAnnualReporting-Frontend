@@ -71,7 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex h-screen overflow-hidden bg-[#f2f3fa]">
         <HODSidebar />
         <div className="flex flex-1 flex-col overflow-hidden">
-          <DeptTopNav />
+          <DeptTopNav asLead />
           <AiCreditsBanner />
           <main className="flex-1 overflow-y-auto">
             <div className="px-8 py-8">{children}</div>

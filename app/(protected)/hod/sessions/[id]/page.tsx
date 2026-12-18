@@ -115,6 +115,16 @@ export default function HODCuratePage() {
   }
   const clientRejectedIds = new Set(clientShare?.response?.rejected_question_ids ?? [])
 
+  /** The pill on one question card. Once the questions went to the client,
+   *  "APPROVED" no longer said where things stood (Label Check run,
+   *  2026-12-17), so a sent question shows the client's side instead. */
+  function pillFor(questionId: string, reviewStatus: string): string {
+    if (!clientShare) return reviewStatus
+    if (clientRejectedIds.has(questionId)) return "client_rejected"
+    if (reviewStatus !== "approved") return reviewStatus
+    return clientReplied ? "client_answered" : "with_client"
+  }
+
   if (isLoading) {
     return <div className="flex items-center justify-center py-24 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
   }
@@ -260,7 +270,7 @@ export default function HODCuratePage() {
                       thing being acted on here, so it sits at the edge. */}
                   <div className="flex items-start justify-between gap-2">
                     {topic ? <QuestionTag topic={topic} /> : <span />}
-                    <StatusPill status={status} />
+                    <StatusPill status={pillFor(q.question_id, status)} />
                   </div>
                   {editing ? (
                     <div className="mt-2 space-y-2">
@@ -387,6 +397,8 @@ export default function HODCuratePage() {
                   ? "Waiting on the client. You can assign once you've approved their answers."
                   : "The client has responded. Approve their answers or send them back."}
               </span></>
+            ) : clientApproved ? (
+              <><CheckCircle2 className="h-4 w-4 text-emerald-500" /><span className="text-slate-600">Client&apos;s answers approved — assign the questions to a team member.</span></>
             ) : counts.pending > 0 ? (
               <><Clock className="h-4 w-4 text-amber-500" /><span className="text-slate-600">{counts.pending} question{counts.pending === 1 ? "" : "s"} still pending your review</span></>
             ) : (
@@ -625,8 +637,18 @@ function StatusPill({ status }: { status: string }) {
     pending: "bg-amber-50 text-amber-700",
     approved: "bg-emerald-50 text-emerald-700",
     rejected: "bg-rose-50 text-rose-600",
+    with_client: "bg-indigo-50 text-indigo-700",
+    client_answered: "bg-emerald-50 text-emerald-700",
+    client_rejected: "bg-rose-50 text-rose-600",
   }
-  const label: Record<string, string> = { pending: "PENDING", approved: "APPROVED", rejected: "REJECTED" }
+  const label: Record<string, string> = {
+    pending: "PENDING",
+    approved: "APPROVED",
+    rejected: "REJECTED",
+    with_client: "WITH CLIENT",
+    client_answered: "CLIENT ANSWERED",
+    client_rejected: "CLIENT REJECTED",
+  }
   return <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${map[status]}`}>{label[status]}</span>
 }
 

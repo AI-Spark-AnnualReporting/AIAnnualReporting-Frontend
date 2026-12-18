@@ -10,6 +10,16 @@ import { checkAiCreditsHeader, showAiCreditsRefusal } from "@/lib/aiCreditsToast
 import { isStillStoredToken, tokenFromAuthHeader } from "@/lib/storedToken"
 import { clearSession, retryOnceAfterRefresh } from "@/lib/api/session"
 
+// One extra request option: statuses this call expects as a normal answer.
+// They still reject (the caller handles them), but aren't logged as errors —
+// e.g. 404 from final-report just means "no report yet", and logging it put a
+// red "1 Issue" on every fresh Builder (Label Check run, 2026-12-17).
+declare module "axios" {
+  interface AxiosRequestConfig {
+    quietStatuses?: number[]
+  }
+}
+
 const BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   "https://anualreport-hmc4gyfnc9e9emdf.canadacentral-01.azurewebsites.net/api/v1"
@@ -186,9 +196,12 @@ apiClient.interceptors.response.use(
     const fullUrl = error.config?.baseURL && error.config?.url
       ? `${error.config.baseURL}${error.config.url}`
       : (error.config?.url ?? "<unknown>")
+    const expectedStatus =
+      error.response?.status !== undefined &&
+      (error.config?.quietStatuses ?? []).includes(error.response.status)
     // The summary goes in the MESSAGE, not only the object after it: Next's
     // dev overlay prints that object as "{}", which hid every detail below.
-    console.error(
+    if (!expectedStatus) console.error(
       `[API Error] ${error.response?.status ?? "(no response)"} ` +
         `${(error.config?.method ?? "").toUpperCase()} ${fullUrl} — ` +
         `${backendMessage ?? error.message ?? "unknown error"}`,

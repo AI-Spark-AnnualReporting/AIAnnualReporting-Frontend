@@ -2083,7 +2083,7 @@ export const pmApi = {
   getFinalReport: async (cycleId: string): Promise<FinalReport> => {
     const { data } = await apiClient.get<
       { report: FinalReport } | FinalReport
-    >(`/pm/cycles/${cycleId}/final-report`)
+    >(`/pm/cycles/${cycleId}/final-report`, { quietStatuses: [404] }) // 404 = no report yet
     return (data as { report?: FinalReport }).report ?? (data as FinalReport)
   },
 

@@ -564,12 +564,16 @@ export default function KickoffQuestionnairePage({
               <KickoffHistoryButton cycleId={id} stage="questionnaire" />
               {/* Rule: nothing is shared until it's saved. The client's link
                   is built from the saved questions only. */}
-              <ShareWithClientButton
-                cycleId={id}
-                stage="questionnaire"
-                share={share}
-                blockedReason={unsavedEdits > 0 ? "Save your question changes first" : undefined}
-              />
+              {/* Hidden while "Skip approval" is ticked: sharing and skipping the
+                  client are opposite choices (Label Check run, 2026-12-17). */}
+              {!skippingClient && (
+                <ShareWithClientButton
+                  cycleId={id}
+                  stage="questionnaire"
+                  share={share}
+                  blockedReason={unsavedEdits > 0 ? "Save your question changes first" : undefined}
+                />
+              )}
             </div>
           )}
         </div>

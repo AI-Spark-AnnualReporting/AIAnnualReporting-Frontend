@@ -28,8 +28,15 @@ function tally(s: HODSession) {
   return { total, approved, rejected, pending, reviewed: approved + rejected }
 }
 
+/** The date a lead works to: the questions deadline, or the cycle's own
+ *  deadline when the cycle has none. Showing only the cycle's end date hid
+ *  the earlier date the answers are really due (Label Check run, 2026-12-17). */
+function questionsDueDate(s: HODSession): string | undefined {
+  return s.reporting_cycles?.questions_deadline || s.reporting_cycles?.submission_deadline || undefined
+}
+
 const SORT_FIELDS: SortField<HODSession>[] = [
-  { key: "deadline", label: "Deadline", defaultDirection: "asc", type: "date", accessor: (s) => s.reporting_cycles?.submission_deadline },
+  { key: "deadline", label: "Deadline", defaultDirection: "asc", type: "date", accessor: (s) => questionsDueDate(s) },
   { key: "cycle", label: "Cycle", defaultDirection: "asc", type: "string", accessor: (s) => s.reporting_cycles?.cycle_name },
   { key: "fiscal_year", label: "Fiscal Year", defaultDirection: "desc", type: "number", accessor: (s) => s.reporting_cycles?.fiscal_year },
 ]
@@ -184,7 +191,7 @@ function SessionCard({ s }: { s: HODSession }) {
                 <Clock className="h-4 w-4 shrink-0" />
                 <span className="truncate">
                   {s.departments?.department_name || "Department"}
-                  {s.reporting_cycles?.submission_deadline ? ` · Deadline ${formatDate(s.reporting_cycles.submission_deadline)}` : ""}
+                  {questionsDueDate(s) ? ` · Questions due ${formatDate(questionsDueDate(s)!)}` : ""}
                 </span>
               </div>
             </div>

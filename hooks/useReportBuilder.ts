@@ -18,6 +18,7 @@ import {
   type Placement,
 } from "@/lib/sectionOutline"
 import type {
+  AssemblyReadiness,
   ContentLanguage,
   CycleReportSection,
   FinalReport,
@@ -503,6 +504,17 @@ function markEditedSinceCheck(
   qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_FINAL_REPORT(cycleId) })
 }
 
+/** A section just changed, so an assembled report no longer matches it. Says
+ *  so in the cache at once: the server's own answer takes ~3 s more, and until
+ *  then the Builder kept offering "View Report" instead of "Assemble again"
+ *  (Label Check run, 2026-12-17). The refetch below confirms or corrects it. */
+function markReportOutOfDate(qc: ReturnType<typeof useQueryClient>, cycleId: string) {
+  qc.setQueryData<AssemblyReadiness>(QUERY_KEYS.PM_ASSEMBLY_READINESS(cycleId), (old) => {
+    if (!old || !old.has_final_report) return old
+    return { ...old, stale: true }
+  })
+}
+
 function patchSectionInList(
   qc: ReturnType<typeof useQueryClient>,
   cycleId: string,
@@ -524,6 +536,7 @@ function patchSectionInList(
     },
   )
   markEditedSinceCheck(qc, cycleId, updated.section_code)
+  markReportOutOfDate(qc, cycleId)
   qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_CYCLE_SECTIONS(cycleId) })
   qc.invalidateQueries({ queryKey: QUERY_KEYS.BUILD_READINESS(cycleId) })
   // Lock/unlock changes the assemble gate (locked count, can_assemble,

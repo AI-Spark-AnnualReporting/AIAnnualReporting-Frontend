@@ -77,7 +77,7 @@ export default function KickoffDonePage({
           <p className="mt-2 text-sm text-muted-foreground">
             {withoutClient
               ? "You kicked off before the client signed off. The strategic brief, areas of focus and concept messages are not approved by the client yet."
-              : "The strategic brief, areas of focus and concept messages are approved by the client."}
+              : "The strategic brief, areas of focus and concept messages are approved."}
           </p>
         </div>
 

@@ -1348,14 +1348,18 @@ export default function SessionWorkspacePage({
 
               {/* Submit CTA — appears on the last question once every
                   question is answered or marked N/A */}
+              {/* Sticky so it can't sit below the bottom of the screen on a long
+                  answer (Label Check run, 2026-12-17). */}
               {isLastQuestion && allComplete && !isSubmitted && (
-                <div className="shrink-0 bg-white px-6 pb-4 pt-0">
+                <div className="sticky bottom-0 z-10 shrink-0 bg-white px-6 pb-4 pt-0">
                   <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                     <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-emerald-800">All questions complete</p>
                       <p className="text-xs text-emerald-700">
-                        Every question is answered or marked N/A — review your draft and submit.
+                        {session?.ai_generated_draft
+                          ? "Every question is answered or marked N/A — open your draft to review it and submit."
+                          : "Every question is answered or marked N/A. Next you build the outline; then you review the draft and submit."}
                       </p>
                     </div>
                     <Button
@@ -1373,7 +1377,8 @@ export default function SessionWorkspacePage({
                       {generateDraft.isPending
                         ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
                         : <Send className="mr-1.5 h-4 w-4" />}
-                      Review &amp; Submit
+                      {/* Says where the click goes: the outline comes before any submit. */}
+                      {session?.ai_generated_draft ? "Open my draft" : "Next: build outline"}
                     </Button>
                   </div>
                 </div>

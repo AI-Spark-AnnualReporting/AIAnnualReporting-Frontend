@@ -34,6 +34,7 @@ export function ApproveDeadlineDialog({
   withoutClient = false,
   questionStyle,
   onQuestionStyleChange,
+  confirmLabel = "Approve & continue",
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -56,6 +57,9 @@ export function ApproveDeadlineDialog({
    *  on a Spark cycle; without it the choice is hidden. */
   questionStyle?: QuestionStyle
   onQuestionStyleChange?: (value: QuestionStyle) => void
+  /** The confirm button's words — the same as the button that opened this,
+   *  so the click that finishes is clearly the same action. */
+  confirmLabel?: string
 }) {
   // Distinguish "nothing chosen yet" from "chose a past date" for the helper text.
   const isPast = !!value && value < min
@@ -202,7 +206,7 @@ export function ApproveDeadlineDialog({
             {submitting ? (
               <><Loader2 className="h-4 w-4 animate-spin" /> Setting deadline…</>
             ) : (
-              <><CheckCircle2 className="h-4 w-4" /> Approve &amp; continue</>
+              <><CheckCircle2 className="h-4 w-4" /> {confirmLabel}</>
             )}
           </Button>
         </DialogFooter>

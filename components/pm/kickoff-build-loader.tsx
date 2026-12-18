@@ -62,7 +62,7 @@ export const CONCEPT_MESSAGE_LOADER = {
 export const BRIEF_SIGNOFF_LOADER = {
   estimatedMs: 60_000,
   title: "Writing your areas of focus and concept messages",
-  subtitle: "Both are drawn from the brief your client just signed off.",
+  subtitle: "Both are drawn from the approved brief.",
   stages: [
     "Reading the approved brief…",
     "Drawing out the areas of focus…",
@@ -91,7 +91,7 @@ export const BRIEF_LOADER = {
   // assume has hung.
   stages: [
     "Reading your answers…",
-    "Reading the client's document…",
+    "Reading the attached document…",
     "Shaping the objective & narrative…",
     "Writing the strategic brief…",
     "Proposing areas of focus…",
@@ -101,7 +101,7 @@ export const BRIEF_LOADER = {
   tips: [
     "One run writes all three: the brief, the areas of focus, and a message for each.",
     "Everything here is a draft — you can edit or refine all of it afterwards.",
-    "The document your client attached steers the draft closer to it.",
+    "An attached document steers the draft closer to it.",
     "Once this goes to the client it can't be regenerated — only edited by hand.",
   ],
 } as const
@@ -112,18 +112,18 @@ export const BRIEF_LOADER = {
 export const BRIEF_ONLY_LOADER = {
   estimatedMs: 30_000,
   title: "Writing your strategic brief",
-  subtitle: "Drawn from your client's answers and their document.",
+  subtitle: "Drawn from the questionnaire answers and any attached document.",
   stages: [
     "Reading your answers…",
-    "Reading the client's document…",
+    "Reading the attached document…",
     "Shaping the objective & narrative…",
     "Writing the strategic brief…",
     "Running a final read-through…",
   ],
   tips: [
     "The brief is a draft. You can edit or refine it afterwards.",
-    "The document your client attached steers the draft closer to it.",
-    "The areas of focus are written once your client approves this brief.",
+    "An attached document steers the draft closer to it.",
+    "The areas of focus are written once this brief is approved.",
     "Once this goes to the client it can't be regenerated, only edited by hand.",
   ],
 } as const

@@ -1090,6 +1090,26 @@ export function KickoffDirectionScreen({
   // Everything else is optional. null = fine.
   const messageProblem = grouped ? primaryMessageProblem(areas, list) : null
 
+  // Why "Approve & use" / "Approve & kickoff" is off, or null when it isn't.
+  // On Spark's screen the client's step comes first: Spark can't pick the
+  // Primary area here (the role picker is hidden), so "mark one as Primary"
+  // pointed at something Spark couldn't do (Label Check run, 2026-12-17).
+  const approveBlockedReason = ((): string | null => {
+    if (!messagesLoaded) return null
+    if (list.length === 0) return "Generate the concept messages first"
+    if (sparkFlow && !areasShare) {
+      return "Share the areas of focus with the client so they can pick a Primary area"
+    }
+    if (sparkFlow && areasShare?.status === "pending") return "Waiting on the client's response"
+    if (!areaChoiceValid) {
+      return grouped
+        ? "Mark one area of focus as Primary — the others are optional"
+        : `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one Primary`
+    }
+    if (messageProblem) return messageProblem
+    return null
+  })()
+
   const editMessages = (next: ConceptMessage[]) => {
     setMessages(next)
     saveDebounced({ concept_messages: next })
@@ -1298,7 +1318,9 @@ export function KickoffDirectionScreen({
               {sparkFlow && phase === "result" && showAreas && (
                 <KickoffHistoryButton cycleId={id} stage="areas" />
               )}
-              {sparkFlow && phase === "result" && showBrief && (
+              {/* Hidden while "Skip approval" is ticked: sharing and skipping the
+                  client are opposite choices (Label Check run, 2026-12-17). */}
+              {sparkFlow && phase === "result" && showBrief && !skippingBrief && (
                 <ShareWithClientButton
                   cycleId={id}
                   stage="brief"
@@ -1311,7 +1333,7 @@ export function KickoffDirectionScreen({
                   current={{ strategic_brief: result?.brief }}
                 />
               )}
-              {sparkFlow && phase === "result" && showAreas && (
+              {sparkFlow && phase === "result" && showAreas && !skippingClient && (
                 <ShareWithClientButton
                   cycleId={id}
                   stage="areas"
@@ -2082,6 +2104,12 @@ export function KickoffDirectionScreen({
                     Kick off now
                   </Button>
                 ) : (
+                <>
+                {/* Said in words, not only on hover: a grey button with no
+                    visible reason left Spark guessing what to do next. */}
+                {phase === "result" && approveBlockedReason && (
+                  <span className="max-w-xs text-xs text-muted-foreground">{approveBlockedReason}</span>
+                )}
                 <Button
                   disabled={
                     phase !== "result" ||
@@ -2092,30 +2120,13 @@ export function KickoffDirectionScreen({
                     (sparkFlow && !(areasApproved || areasNeedsApproval))
                   }
                   onClick={openApprove}
-                  title={
-                    !messagesLoaded
-                      ? undefined
-                      : list.length === 0
-                        ? "Generate the concept messages first"
-                        : !areaChoiceValid
-                          ? grouped
-                            ? "Mark one area of focus as Primary — the others are optional"
-                            : `The client needs to mark ${MIN_SELECTED_AREAS}-${Math.min(MAX_SELECTED_AREAS, areas.length)} areas, one leading`
-                          : messageProblem
-                            ? messageProblem
-                          : !sparkFlow
-                            ? undefined
-                            : !areasShare
-                              ? "Share the areas of focus with the client first"
-                              : areasShare.status === "pending"
-                                ? "Waiting on the client's response"
-                                : undefined
-                  }
+                  title={approveBlockedReason ?? undefined}
                   className="bg-indigo-600 text-white hover:bg-indigo-700"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {areasNeedsApproval ? "Approve & kickoff" : "Approve & use"}
                 </Button>
+                </>
                 )}
               </>
             )}
@@ -2206,6 +2217,9 @@ export function KickoffDirectionScreen({
         cycleLabel={fiscalLabel}
         changedSinceResponse={changedSinceResponse}
         withoutClient={skippingClient}
+        confirmLabel={
+          skippingClient ? "Kick off now" : areasNeedsApproval ? "Approve & kickoff" : "Approve & use"
+        }
       />
 
       {/* One dialog for all three destructive paths — refine, manual edit, and

@@ -137,6 +137,12 @@ export default function CycleFindingsPage({
   const neverChecked = !data?.checked_at;
   // Past the consent the page is a record, not a workspace.
   const locked = !!data?.locked_at;
+  const destination = readiness ? pickReportBuilderDestination(id, readiness) : null;
+  // The locked note must not say the report "has been built" before anything
+  // was written from these findings (Label Check run, 2026-12-17).
+  let lockedNoteEnd = "the report has been built from this text.";
+  if (destination?.screen === "cycle") lockedNoteEnd = "Draft 1 will be built from this text.";
+  if (destination?.screen === "plan") lockedNoteEnd = "the report will be built from this text.";
   const cycleName = (dash as { cycle?: { cycle_name?: string } } | undefined)
     ?.cycle?.cycle_name;
 
@@ -208,9 +214,7 @@ export default function CycleFindingsPage({
               <OpenBuilderButton
                 cycleId={id}
                 canBuild={!!readiness?.can_build}
-                destination={
-                  readiness ? pickReportBuilderDestination(id, readiness) : null
-                }
+                destination={destination}
                 // From the screen, not the server's open_count, which lags
                 // until saves finish: locking while a click is still saving
                 // made the server refuse that save.
@@ -240,7 +244,7 @@ export default function CycleFindingsPage({
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
           <p className="text-xs text-slate-600">
             Locked on {formatDateTime(data!.locked_at!)}. These findings are a
-            record — the report has been built from this text.
+            record — {lockedNoteEnd}
           </p>
         </div>
       ) : (

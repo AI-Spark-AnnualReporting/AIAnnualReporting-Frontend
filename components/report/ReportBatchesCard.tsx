@@ -74,8 +74,12 @@ function batchRows(cycleId: string, overview: BatchesOverview): Row[] {
       title: `Batch ${batch.batch_no}`,
       status: batchStatus(batch),
       detail: `${batch.written_count} of ${batch.section_count} sections written${version}`,
+      // Once the client approved this batch there is nothing left to build in
+      // it, so it reads like the earlier batches (Label Check run, 2026-12-17).
       action: written
-        ? { label: "Open builder", href: `/pm/cycles/${cycleId}/build` }
+        ? batch.share_status === "approved"
+          ? { label: "View sections", href: `/pm/cycles/${cycleId}/build?batch=${batch.batch_no}` }
+          : { label: "Open builder", href: `/pm/cycles/${cycleId}/build` }
         : { label: `Continue Batch ${batch.batch_no}`, href: batchScreen(cycleId, batch.batch_no), primary: true },
       active: written && batch.share_status !== "approved",
     }
@@ -222,7 +226,7 @@ function ReviewMessagesStrip({ cycleId }: { cycleId: string }) {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-indigo-950">The client sent their concept message choices</p>
         <p className="mt-0.5 text-xs text-indigo-800">
-          Approve them so the next batch uses their lead message. Until then every message has the same weight.
+          Approve them so the next batch uses their Primary message. Until then every message has the same weight.
         </p>
       </div>
       <Link href={`/pm/cycles/${cycleId}/kickoff/concept`}>

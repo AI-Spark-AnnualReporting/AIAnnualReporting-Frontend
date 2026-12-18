@@ -455,7 +455,7 @@ function BatchSteps({
           <BatchHowTo
             title={`How to fill ${label}`}
             steps={[
-              <>Click <b>&quot;Not in {label}&quot;</b> on a section to put it in {label}.</>,
+              <>Click <b>&quot;+ Add to {label}&quot;</b> on a new section, or <b>&quot;+ Update in {label}&quot;</b> on an earlier one, to put it in {label}.</>,
               <>AI-written and Analyze sections: pick a department (<b>&quot;Needs a source&quot;</b>) and a writing style.</>,
               <>Other sections need no picks: you fill them in the Report Builder.</>,
               batchNo === DRAFT_ONE ? null : <>
@@ -643,7 +643,7 @@ function BatchSummaryCard({
       <p className="mt-1.5 text-sm text-slate-700">
         Each section&apos;s approved department answers, the strategic brief and{" "}
         {clientChose
-          ? "the concept messages the client chose, with their lead message first"
+          ? "the concept messages the client chose, with their Primary message first"
           : `all ${messageCount} concept messages with equal weight (the client hasn't chosen yet)`}
         , in the company&apos;s tone.
       </p>
@@ -651,7 +651,7 @@ function BatchSummaryCard({
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5">
           <p className="min-w-0 flex-1 text-xs text-indigo-900">
             The client sent their concept message choices, but they aren&apos;t approved yet. Approve them first
-            if {batchLabel(batchNo)} should use their lead message.
+            if {batchLabel(batchNo)} should use their Primary message.
           </p>
           <Link
             href={`/pm/cycles/${cycleId}/kickoff/concept`}
@@ -723,7 +723,7 @@ const BATCH_TIPS = [
 export function messagesConsentText(batchNo: number, overview: BatchesOverview): string {
   const label = batchLabel(batchNo)
   if (overview.client_chose_messages) {
-    return `${label} uses the concept messages the client chose, with their lead message first.`
+    return `${label} uses the concept messages the client chose, with their Primary message first.`
   }
   if (overview.messages_awaiting_approval) {
     return `The client sent their concept message choices, but they aren't approved yet, so ${label} uses all concept messages with equal weight. To use their choices, cancel and approve them first.`
@@ -784,9 +784,12 @@ function WritingLoader({
     <AiLoadingOverlay
       title={`Writing ${batchLabel(batchNo)}`}
       subtitle={
-        saved
-          ? `Writing ${Math.min(done + 1, total)} of ${total} sections. This can take a few minutes; keep this tab open.`
-          : `Saving your ${batchLabel(batchNo)} choices.`
+        !saved
+          ? `Saving your ${batchLabel(batchNo)} choices.`
+          : total === 0
+            // Every chosen section is one the PM fills in, so nothing is written.
+            ? "No sections need AI writing — opening the Builder…"
+            : `Writing ${Math.min(done + 1, total)} of ${total} sections. This can take a few minutes; keep this tab open.`
       }
       milestones={[`Saving your ${batchLabel(batchNo)} choices`, "Writing and updating each section"]}
       activeMilestone={saved ? 1 : 0}

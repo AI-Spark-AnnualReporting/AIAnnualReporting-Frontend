@@ -713,6 +713,7 @@ export default function ClientSharePage({
       <ClientShareBanner
         // A department's link is not one of the kickoff steps, so no trail.
         stage={view.stage === "department_questions" ? undefined : view.stage}
+        clientSteps={view.client_steps}
         cycleName={view.cycle_name}
         title={bannerTitle(view, bannerState)}
         subtitle={bannerSubtitle(view, bannerState, grouped)}

@@ -74,13 +74,30 @@ function shortDate(iso: string | null | undefined): string | null {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
 }
 
-/** The three links as a trail. Earlier steps are done by definition — a
- *  later link only exists once Spark approved the one before it. */
-function StepTrail({ stage, finished }: { stage: ShareStage; finished: boolean }) {
-  const current = STEPS.findIndex((s) => s.stage === stage)
+/** The steps to show: only the ones this client was really sent, when the
+ *  server says which. A step Spark did itself is left out, so the trail never
+ *  ticks something the client never saw (Label Check run, 2026-12-17). */
+function visibleSteps(clientSteps: ShareStage[] | undefined): { stage: ShareStage; label: string }[] {
+  if (!clientSteps || clientSteps.length === 0) return STEPS
+  return STEPS.filter((s) => clientSteps.includes(s.stage))
+}
+
+/** The links as a trail. Earlier steps are done by definition — a later link
+ *  only exists once Spark approved the one before it. */
+function StepTrail({
+  stage,
+  finished,
+  clientSteps,
+}: {
+  stage: ShareStage
+  finished: boolean
+  clientSteps?: ShareStage[]
+}) {
+  const steps = visibleSteps(clientSteps)
+  const current = steps.findIndex((s) => s.stage === stage)
   return (
     <ol className="relative mt-5 flex flex-wrap items-center gap-1.5">
-      {STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const done = i < current || (i === current && finished)
         const isCurrent = i === current
         return (
@@ -190,11 +207,14 @@ export function ClientShareBanner({
   progress,
   contactName,
   contactEmail,
+  clientSteps,
   wide = false,
 }: {
   /** The kickoff gate, for the step trail. Left out on the report review page,
    *  which has no steps. */
   stage?: ShareStage
+  /** The steps this client was really sent (from the server); see StepTrail. */
+  clientSteps?: ShareStage[]
   cycleName: string
   title: string
   subtitle: string
@@ -255,7 +275,7 @@ export function ClientShareBanner({
             )}
           </div>
 
-          {stage && <StepTrail stage={stage} finished={finished} />}
+          {stage && <StepTrail stage={stage} finished={finished} clientSteps={clientSteps} />}
 
           <div className="mt-4 flex flex-wrap items-end justify-between gap-5">
             <div className="min-w-0 flex-1 basis-80">

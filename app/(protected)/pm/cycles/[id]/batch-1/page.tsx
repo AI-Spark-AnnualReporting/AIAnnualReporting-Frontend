@@ -178,7 +178,7 @@ function BatchOneSteps({
 
   // A section the PM adds on this screen goes straight into Batch 1. Done while
   // rendering (React's "adjust state when props change"), not in an effect, so
-  // the new tile never shows "Not in Batch 1" first.
+  // the new tile never shows "Add to Batch 1" first.
   const candidateCodes = candidates.map((s) => s.section_code)
   const [knownCodes, setKnownCodes] = useState<string[]>(candidateCodes)
   const addedCodes = candidateCodes.filter((code) => !knownCodes.includes(code))
@@ -370,7 +370,7 @@ function BatchOneSteps({
           <BatchHowTo
             title="How to fill Batch 1"
             steps={[
-              <>Click <b>&quot;Not in Batch 1&quot;</b> on a section to put it in this batch.</>,
+              <>Click <b>&quot;+ Add to Batch 1&quot;</b> on a section to put it in this batch.</>,
               <>
                 AI-written sections: pick a writing style. The AI writes them from the company description, the
                 strategic brief and the concept messages; no department is needed.
@@ -749,9 +749,12 @@ function WritingLoader({ done, total, saved }: { done: number; total: number; sa
     <AiLoadingOverlay
       title="Writing Batch 1"
       subtitle={
-        saved
-          ? `Writing ${Math.min(done + 1, total)} of ${total} sections. This can take a few minutes; keep this tab open.`
-          : "Saving your Batch 1 choices."
+        !saved
+          ? "Saving your Batch 1 choices."
+          : total === 0
+            // Every chosen section is one the PM fills in, so nothing is written.
+            ? "No sections need AI writing — opening the Builder…"
+            : `Writing ${Math.min(done + 1, total)} of ${total} sections. This can take a few minutes; keep this tab open.`
       }
       milestones={BATCH_ONE_MILESTONES}
       activeMilestone={saved ? 1 : 0}

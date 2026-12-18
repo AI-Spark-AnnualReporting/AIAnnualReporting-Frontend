@@ -22,13 +22,17 @@ import {
 import { NotificationBell, EscalationBannerStrip } from "@/components/layout/notifications"
 import { BackToCentritonButton } from "@/components/layout/BackToCentritonButton"
 
-export function DeptTopNav() {
+/** The top bar of the department and Department Lead workspaces.
+ *  `asLead`: this is the Lead's workspace (set by AppShell), so the top right
+ *  names the Lead role — also when Spark staff open it as the Lead, whose own
+ *  role isn't "hod" (Label Check run, 2026-12-17). */
+export function DeptTopNav({ asLead = false }: { asLead?: boolean }) {
   const { user, logout } = useAuth()
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
 
   // Only HODs get a "{code} Lead" title — fetch their sessions (cached, shared
   // with HODSidebar) just to read the department code off any one of them.
-  const { data: hodSessions } = useHODSessions(undefined, user?.role === "hod")
+  const { data: hodSessions } = useHODSessions(undefined, asLead)
   const leadLabel = deptLeadLabel(hodSessions?.[0]?.departments?.department_code)
 
   const { data } = useNotificationsLive()
@@ -73,7 +77,7 @@ export function DeptTopNav() {
                 <div className="text-left leading-tight">
                   <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
                   <p className="text-xs text-slate-500">
-                    {user.role === "hod" ? leadLabel : "Department User"}
+                    {asLead ? leadLabel : "Department User"}
                   </p>
                 </div>
               </button>

@@ -169,7 +169,7 @@ function TextChange({ label, before, after }: { label?: string; before: string; 
   )
 }
 
-const ROLE_LABEL: Record<string, string> = { primary: "Lead", secondary: "Used", none: "Not used" }
+const ROLE_LABEL: Record<string, string> = { primary: "Primary", secondary: "Used", none: "Not used" }
 
 function roleOf(area: Record<string, unknown> | undefined): string {
   return ROLE_LABEL[text(area?.role) || "none"] ?? "Not used"
@@ -180,7 +180,7 @@ function BriefChange({ before, after }: { before: Loose; after: Loose }) {
   return <TextChange before={text(before?.strategic_brief)} after={text(after?.strategic_brief)} />
 }
 
-const ROLE_ICON: Record<string, string> = { Lead: "★", Used: "✓", "Not used": "○" }
+const ROLE_ICON: Record<string, string> = { Primary: "★", Used: "✓", "Not used": "○" }
 
 /** An area's name as a matching key: case and spacing don't make it new. */
 function areaKey(area: Record<string, unknown> | undefined): string {
@@ -358,7 +358,7 @@ function AreasResult({ areas }: { areas: Record<string, unknown>[] }) {
   const named = (role: string) =>
     areas.filter((a) => roleOf(a) === role).map((a) => text(a.slogan).trim() || "Untitled")
   const lines: { icon: string; label: string; names: string[] }[] = [
-    { icon: "★", label: "Lead", names: named("Lead") },
+    { icon: "★", label: "Primary", names: named("Primary") },
     { icon: "✓", label: "Used", names: named("Used") },
     { icon: "○", label: "Not used", names: named("Not used") },
   ]

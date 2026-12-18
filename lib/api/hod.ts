@@ -68,6 +68,8 @@ export interface HODSession {
     cycle_name?: string
     fiscal_year?: number
     submission_deadline?: string
+    /** When the department's answers are due — the date a lead acts on. */
+    questions_deadline?: string | null
     status?: string
     content_language?: string
   } | null

@@ -172,7 +172,7 @@ export function BriefReview({
 
 /** How each role reads in the review, with its icon. */
 const ROLE_LABEL: Record<AreaOfFocus["role"], string> = {
-  primary: "Lead",
+  primary: "Primary",
   secondary: "Used",
   none: "Not used",
 }
@@ -188,13 +188,13 @@ export function AreasReview({
   note: string
 }) {
   const used = areas.filter((a) => (a.role ?? "none") !== "none").length
-  const leading = areas.filter((a) => a.role === "primary").length
+  const primaryCount = areas.filter((a) => a.role === "primary").length
   // New cycles: 3 messages per area, each with its own role in that area.
   const grouped = isGrouped(concepts)
 
   return (
     <div className="space-y-3">
-      <SummaryLine items={[`${areas.length} areas`, `${used} used`, `${leading} leading`]} />
+      <SummaryLine items={[`${areas.length} areas`, `${used} used`, `${primaryCount} primary`]} />
       <ScrollBox>
         <ul className="divide-y divide-border">
           {areas.map((area, i) => {

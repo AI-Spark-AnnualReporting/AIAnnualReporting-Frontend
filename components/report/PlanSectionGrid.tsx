@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { useState, type ReactNode } from "react"
-import { AlertCircle, Check, CheckCircle2, ChevronDown, GripVertical, Loader2, Upload, X } from "lucide-react"
+import { AlertCircle, Check, CheckCircle2, ChevronDown, GripVertical, Loader2, Plus, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -386,15 +386,20 @@ function SectionTile({
             {batchOne && canBeInBatchOne(section) && (
               <BatchOnePill
                 inBatchOne={inBatchOne}
-                offLabel={statementOnBatchScreen ? "Draft it for me" : "Not in Batch 1"}
+                offLabel={statementOnBatchScreen ? "Draft it for me" : "Add to Batch 1"}
                 onToggle={() => batchOne.onToggle(section.section_code)}
               />
+            )}
+            {/* Which batch wrote it stays as a small note, so the chip itself
+                can say what clicking it does (Label Check run, 2026-12-17). */}
+            {laterBatch && laterKind === "earlier" && section.batch_no != null && (
+              <span className="text-xs text-slate-400">Batch {section.batch_no}</span>
             )}
             {laterBatch && laterKind && (
               <BatchOnePill
                 inBatchOne={inLaterBatch}
                 onLabel={laterKind === "earlier" ? `Update in ${laterBatch.label}` : laterBatch.label}
-                offLabel={laterKind === "earlier" ? `Batch ${section.batch_no}` : `Not in ${laterBatch.label}`}
+                offLabel={laterKind === "earlier" ? `Update in ${laterBatch.label}` : `Add to ${laterBatch.label}`}
                 onToggle={() => laterBatch.onToggle(section.section_code)}
               />
             )}
@@ -466,7 +471,8 @@ function SectionTile({
 // 'analyze', 'auto' and 'attach' are not offered. Analyze is reached from the source
 // dropdown below (it is a department-feeder configuration, not a source choice), and the
 // other two are set by the system. Those render as a plain badge, as before.
-/** onLabel ("Batch 1" by default) or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
+/** onLabel ("Batch 1" by default, with a tick) or offLabel ("Add to Batch 1" /
+ *  "Draft it for me", with a plus, so it reads as a button); click to switch. */
 function BatchOnePill({
   inBatchOne,
   offLabel,
@@ -490,7 +496,7 @@ function BatchOnePill({
           : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50",
       )}
     >
-      {inBatchOne && <Check className="h-3 w-3" />}
+      {inBatchOne ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
       {inBatchOne ? onLabel : offLabel}
     </button>
   )

@@ -195,6 +195,9 @@ export interface ClientShareView {
   contact_email?: string | null
   /** The file the client attached, if any. */
   document_name?: string | null
+  /** Kickoff links: the steps this client was really sent, up to this one.
+   *  Steps Spark did itself are left out. Missing on older servers. */
+  client_steps?: ShareStage[]
 }
 
 export const shareApi = {

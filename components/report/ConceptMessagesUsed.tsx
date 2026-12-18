@@ -37,10 +37,10 @@ function usedByClient(messages: ConceptMessage[]): ConceptMessage[] {
   return [...lead, ...rest]
 }
 
-/** "Lead" / "Supporting" once the client chose; nothing before. */
+/** "Primary" / "Supporting" once the client chose; nothing before. */
 function roleLabel(message: ConceptMessage, clientChose: boolean): string | null {
   if (!clientChose || !message.role) return null
-  return message.role === "primary" ? "Lead" : "Supporting"
+  return message.role === "primary" ? "Primary" : "Supporting"
 }
 
 export function ConceptMessagesUsed({
@@ -69,7 +69,7 @@ export function ConceptMessagesUsed({
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         {clientChose
-          ? "The messages the client chose, the lead one first. Messages they marked “Not used” are left out."
+          ? "The messages the client chose, the Primary one first. Messages they marked “Not used” are left out."
           : "The client hasn't chosen yet, so every concept message is used with the same weight."}
       </p>
       <div className="mt-4 space-y-5">
@@ -101,7 +101,7 @@ export function ConceptMessagesUsed({
   )
 }
 
-/** One message: title, an optional Lead / Supporting tag, and its text (folded when long). */
+/** One message: title, an optional Primary / Supporting tag, and its text (folded when long). */
 function MessagePreview({
   message,
   label,
