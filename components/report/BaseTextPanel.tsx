@@ -138,13 +138,8 @@ export function BaseTextPanel({
     )
   }
 
-  // Found: the previous report in this app, or the company description.
-  const from =
-    status.state === "company_description"
-      ? "Starts from the company description."
-      : status.fiscal_year
-        ? `Starts from the FY${status.fiscal_year} report in this app.`
-        : "Starts from last year's text (previous report in this app)."
+  // Found: the uploaded previous report, the previous report in this app, or the company description.
+  const from = foundTextOrigin(status)
   return (
     <div className="space-y-1.5">
       {fileInputEl}
@@ -169,4 +164,17 @@ export function BaseTextPanel({
 /** The message to show for a failed upload or remove. */
 export function baseTextError(err: unknown): string {
   return (err as ApiError)?.message || "That didn't work. Try again."
+}
+
+/** Where a found starting text comes from, as one sentence. */
+function foundTextOrigin(status: BaseTextStatus): string {
+  if (status.state === "company_description") return "Starts from the company description."
+  if (status.state === "previous_report") {
+    return status.fiscal_year
+      ? `Starts from the uploaded FY${status.fiscal_year} annual report.`
+      : "Starts from the uploaded annual report."
+  }
+  return status.fiscal_year
+    ? `Starts from the FY${status.fiscal_year} report in this app.`
+    : "Starts from last year's text (previous report in this app)."
 }

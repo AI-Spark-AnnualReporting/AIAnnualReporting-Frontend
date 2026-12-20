@@ -667,6 +667,9 @@ function baseTextLabel(status: BaseTextStatus | undefined): string {
   if (!status) return "…"
   if (status.state === "upload") return status.file_name ?? "uploaded file"
   if (status.state === "company_description") return "company description"
+  if (status.state === "previous_report") {
+    return status.fiscal_year ? `uploaded FY${status.fiscal_year} report` : "uploaded report"
+  }
   if (status.state === "previous_cycle") {
     return status.fiscal_year ? `FY${status.fiscal_year} report` : "last year's report"
   }

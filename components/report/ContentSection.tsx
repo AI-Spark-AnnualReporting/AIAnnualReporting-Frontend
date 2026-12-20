@@ -106,7 +106,10 @@ export function ContentSection({
   // Not in a batch-mode cycle: the Batch 1 screen drafts them, and the
   // Builder's draft needs a plan and department answers that don't exist yet
   // (user decision, 2026-12-09). They are edited or uploaded like the others.
-  const assisted = isAssistedStatement(sectionCode) && !batchMode
+  // The backend decides (assisted_statement): it also covers another leader's
+  // message the AI found, e.g. CFO's Review. The fixed codes are only the
+  // fallback for a response without the field.
+  const assisted = (section.assisted_statement ?? isAssistedStatement(sectionCode)) && !batchMode
   // The three sections the Batch 1 screen offers "Draft it for me" on: their
   // text came from the AI there, so "written by you" would be wrong.
   // Also once a later batch updated them with department data (they then have
@@ -842,6 +845,12 @@ export function ContentSection({
                           : " a previous cycle"}
                         . Review and edit before saving.
                       </>
+                    ) : suggestion.source === "previous_report" ? (
+                      <>
+                        Pre-filled from the uploaded
+                        {suggestion.fiscal_year ? ` FY${suggestion.fiscal_year}` : ""} annual
+                        report. Review and edit before saving.
+                      </>
                     ) : (
                       <>
                         Seeded from the company profile — please review and
@@ -1391,6 +1400,11 @@ function FileCard({
 /** Where a Batch 1 draft's starting text came from, as one short sentence. */
 function baseTextOrigin(section: CycleReportSection): string {
   if (section.base_source === "company_description") return "It started from the company description."
+  if (section.base_source === "previous_report") {
+    return section.base_fiscal_year
+      ? `It started from the uploaded FY${section.base_fiscal_year} annual report.`
+      : "It started from the uploaded annual report."
+  }
   if (section.base_source === "upload") {
     return section.base_file_name
       ? `It started from last year's text (${section.base_file_name}).`

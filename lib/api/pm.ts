@@ -466,6 +466,7 @@ export interface PreviousBriefResponse {
 // tells the UI where the content came from and is the only field to branch on.
 export type PreviousManualSource =
   | "previous_cycle"
+  | "previous_report" // the uploaded previous annual report (chairman, CEO, About only)
   | "company_description"
   | "none"
 
