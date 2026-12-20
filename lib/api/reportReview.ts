@@ -67,6 +67,28 @@ export interface VersionSummary {
   deleted_words: number | null
 }
 
+/** One batch sent to the client, as a batch History row. Its word counts are
+ *  against the batch sent before it. */
+export interface BatchVersionSummary extends VersionSummary {
+  batch_no: number
+}
+
+/** The Final Report History's link from the last batch sent to report v1:
+ *  the words changed between them. */
+export interface BatchReportLink {
+  batch_no: number
+  version_no: number
+  added_words: number
+  deleted_words: number
+}
+
+/** The batch History: the batches sent (newest first) and the link to report v1. */
+export interface BatchHistory {
+  batches: BatchVersionSummary[]
+  /** Null when no batch was sent, or report v1 is no longer kept. */
+  report_link: BatchReportLink | null
+}
+
 export interface ReportReviewState {
   /** e.g. "v2 · Changes requested". Null before the first version exists. */
   label: string | null
@@ -79,6 +101,8 @@ export interface ReportReviewState {
   share: ReportShare | null
   /** English, before the first share: why validation still blocks sharing. Null otherwise. */
   validation_blocker?: string | null
+  /** English only: the cycle is built in batches, so the History also lists the batches. */
+  built_in_batches?: boolean
 }
 
 export interface ShareWithClientResult {
@@ -272,6 +296,32 @@ export const reportReviewApi = {
     return data
   },
 
+  /** The batch History: every batch sent to the client, newest first. */
+  batchHistory: async (cycleId: string): Promise<BatchHistory> => {
+    const { data } = await apiClient.get<BatchHistory>(
+      `/pm/cycles/${cycleId}/report-review/batch-history`,
+    )
+    return data
+  },
+
+  /** What changed from a batch sent to the client to a version of the English report. */
+  compareBatchToReport: async (cycleId: string, batch: number, version: number): Promise<CompareResult> => {
+    const { data } = await apiClient.get<CompareResult>(
+      `/pm/cycles/${cycleId}/report-review/batch-to-report-compare`,
+      { params: { batch, version } },
+    )
+    return data
+  },
+
+  /** What changed between two batches sent to the client (from / to are batch numbers). */
+  compareBatches: async (cycleId: string, from: number, to: number): Promise<CompareResult> => {
+    const { data } = await apiClient.get<CompareResult>(
+      `/pm/cycles/${cycleId}/report-review/batch-compare`,
+      { params: { from, to } },
+    )
+    return data
+  },
+
   compare: async (cycleId: string, from: number, to: number, arabic = false): Promise<CompareResult> => {
     const { data } = await apiClient.get<CompareResult>(
       `/pm/cycles/${cycleId}/report-review/compare`,
@@ -289,6 +339,20 @@ export const reportReviewApi = {
         { responseType: "blob", timeout: 180000, params: reportParams(arabic) },
       )
       const name = fileNameFrom(response.headers?.["content-disposition"], `Report_v${versionNo}.docx`)
+      saveFile(response.data as Blob, name)
+    } catch (err) {
+      throw new Error(await blobErrorMessage(err, "Couldn't make the Word file."))
+    }
+  },
+
+  /** A batch the client got, as the designed Word file (the batch History's Word button). */
+  downloadBatchWord: async (cycleId: string, batchNo: number): Promise<void> => {
+    try {
+      const response = await apiClient.get(
+        `/pm/cycles/${cycleId}/report-review/batches/${batchNo}/docx`,
+        { responseType: "blob", timeout: 180000 },
+      )
+      const name = fileNameFrom(response.headers?.["content-disposition"], `Batch_${batchNo}.docx`)
       saveFile(response.data as Blob, name)
     } catch (err) {
       throw new Error(await blobErrorMessage(err, "Couldn't make the Word file."))

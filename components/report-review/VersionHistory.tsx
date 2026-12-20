@@ -12,8 +12,14 @@ import {
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeletons"
 import { cn, formatDateTime } from "@/lib/utils"
-import type { DiffParagraph, DiffPart, SectionDiff, VersionSummary } from "@/lib/api/reportReview"
-import { useCompareVersions, useDownloadVersionWord } from "@/hooks/useReportReview"
+import type { BatchReportLink, DiffParagraph, DiffPart, SectionDiff, VersionSummary } from "@/lib/api/reportReview"
+import {
+  useCompareBatches,
+  useCompareBatchToReport,
+  useCompareVersions,
+  useDownloadBatchWord,
+  useDownloadVersionWord,
+} from "@/hooks/useReportReview"
 
 const STATUS_LABEL: Record<VersionSummary["status"], string> = {
   draft: "Draft",
@@ -29,9 +35,38 @@ const STATUS_PILL: Record<VersionSummary["status"], string> = {
   approved: "bg-green-50 text-green-800",
 }
 
+/** What a History row is: a version of the report, or a batch sent to the client. */
+type RowKind = "version" | "batch"
+
+/** One row of the History list, and the row it is compared with. */
+interface HistoryItem {
+  kind: RowKind
+  row: VersionSummary
+  /** The row it is compared with; null when there is none. */
+  previous: { kind: RowKind; no: number } | null
+}
+
+/** "Version" or "Batch". */
+function nounOf(kind: RowKind): string {
+  return kind === "batch" ? "Batch" : "Version"
+}
+
+/** A row's key and name, e.g. "batch-2". */
+function keyOf(kind: RowKind, no: number): string {
+  return `${kind}-${no}`
+}
+
 /**
  * Every kept version of the report (the last 3). Click one to see what
  * changed in it since the version before it: green words added, red removed.
+ *
+ * `batches`: the batch History instead (batch delivery). Each row is a batch
+ * sent to the client (its `version_no` is the batch number), compared with
+ * the batch sent before it. Same screen, "Batch" for "Version"; its Word file is the batch the client got.
+ *
+ * `earlierBatches` + `reportLink`: the Final Report page of a cycle built in
+ * batches. The report's versions come first, then the batches sent; Version 1
+ * is compared with the last batch (plan: batch-history.md, revision 2).
  */
 export function VersionHistory({
   cycleId,
@@ -39,6 +74,10 @@ export function VersionHistory({
   open,
   onOpenChange,
   arabic = false,
+  batches = false,
+  earlierBatches = [],
+  reportLink = null,
+  loading = false,
 }: {
   cycleId: string
   /** Newest first. */
@@ -47,13 +86,24 @@ export function VersionHistory({
   onOpenChange: (open: boolean) => void
   /** The Arabic translation's versions: shown right to left. */
   arabic?: boolean
+  /** The batches sent to the client, one row each (plan: batch-history.md). */
+  batches?: boolean
+  /** The batches sent before the report, newest first, each row's number its batch. */
+  earlierBatches?: VersionSummary[]
+  /** Last batch sent → report v1: what Version 1 is compared with. */
+  reportLink?: BatchReportLink | null
+  /** True while the batches are still loading: grey rows instead of the list,
+   *  so the list doesn't show half and then jump. */
+  loading?: boolean
 }) {
-  const [selectedNo, setSelectedNo] = useState<number | null>(null)
-  const selected = versions.find((version) => version.version_no === selectedNo) ?? null
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const items = historyItems(versions, batches, earlierBatches, reportLink)
+  const selected = items.find((item) => keyOf(item.kind, item.row.version_no) === selectedKey) ?? null
+  const withBatches = earlierBatches.length > 0
 
   /** Closes the dialog, back on the list next time it opens. */
   const close = (next: boolean) => {
-    if (!next) setSelectedNo(null)
+    if (!next) setSelectedKey(null)
     onOpenChange(next)
   }
 
@@ -66,25 +116,39 @@ export function VersionHistory({
         {selected ? (
           <VersionChanges
             cycleId={cycleId}
-            version={selected}
+            item={selected}
             arabic={arabic}
-            onBack={() => setSelectedNo(null)}
+            onBack={() => setSelectedKey(null)}
           />
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>{arabic ? "Arabic version history" : "Version history"}</DialogTitle>
+              <DialogTitle>{batches ? "Batch history" : arabic ? "Arabic version history" : "Version history"}</DialogTitle>
               <DialogDescription>
-                The last 3 versions are kept. Click a version to see what changed in it.
+                {batches
+                  ? "Every batch sent to the client. Click a batch to see what changed since the batch before it."
+                  : loading
+                    ? "Loading the batches sent to the client…"
+                    : withBatches
+                      ? "The report's last 3 versions, then every batch sent to the client. Version 1 is compared with the last batch. Click one to see what changed in it."
+                      : "The last 3 versions are kept. Click a version to see what changed in it."}
               </DialogDescription>
             </DialogHeader>
             <div className="-mx-6 min-h-0 flex-1 space-y-2 overflow-y-auto px-6">
-              {versions.map((version) => (
-                <VersionRow
-                  key={version.version_no}
-                  version={version}
-                  onOpen={() => setSelectedNo(version.version_no)}
-                />
+              {loading && <HistoryListSkeleton />}
+              {!loading && items.map((item, index) => (
+                <Fragment key={keyOf(item.kind, item.row.version_no)}>
+                  {/* On the Final Report page, a small label where the batches start. */}
+                  {withBatches && item.kind === "batch" && items[index - 1]?.kind === "version" && (
+                    <p className="pt-2 text-[11px] font-bold tracking-wide text-muted-foreground">BATCHES SENT TO THE CLIENT</p>
+                  )}
+                  <VersionRow
+                    version={item.row}
+                    noun={nounOf(item.kind)}
+                    canCompare={item.previous !== null}
+                    onOpen={() => setSelectedKey(keyOf(item.kind, item.row.version_no))}
+                  />
+                </Fragment>
               ))}
             </div>
           </>
@@ -94,13 +158,67 @@ export function VersionHistory({
   )
 }
 
+/**
+ * The History's rows, newest first, each with the row it is compared with:
+ * the report's versions (or, with `batches`, the batches), then the earlier
+ * batches. Version 1 is compared with the last batch when `reportLink` says so.
+ */
+function historyItems(
+  versions: VersionSummary[],
+  batches: boolean,
+  earlierBatches: VersionSummary[],
+  reportLink: BatchReportLink | null,
+): HistoryItem[] {
+  const ownKind: RowKind = batches ? "batch" : "version"
+  const items: HistoryItem[] = []
+
+  for (const row of versions) {
+    const previousNo = previousNumber(versions, row)
+    if (previousNo !== null) {
+      items.push({ kind: ownKind, row, previous: { kind: ownKind, no: previousNo } })
+    } else if (ownKind === "version" && reportLink && row.version_no === reportLink.version_no) {
+      // Version 1 of a cycle built in batches: compared with the last batch sent.
+      const linked = { ...row, added_words: reportLink.added_words, deleted_words: reportLink.deleted_words }
+      items.push({ kind: "version", row: linked, previous: { kind: "batch", no: reportLink.batch_no } })
+    } else {
+      items.push({ kind: ownKind, row, previous: null })
+    }
+  }
+
+  for (const row of earlierBatches) {
+    const previousNo = previousNumber(earlierBatches, row)
+    const previous = previousNo === null ? null : { kind: "batch" as RowKind, no: previousNo }
+    items.push({ kind: "batch", row, previous })
+  }
+  return items
+}
+
+/** The number of the row before this one (the next one down: the list is
+ *  newest first), or null when there is none to compare with. */
+function previousNumber(versions: VersionSummary[], version: VersionSummary): number | null {
+  if (!version.has_previous) return null
+  const older = versions[versions.indexOf(version) + 1]
+  return older ? older.version_no : version.version_no - 1
+}
+
 /** "word" for one, "words" otherwise. */
 function wordLabel(count: number): string {
   return count === 1 ? "word" : "words"
 }
 
 /** One version in the list. The whole row opens its changes. */
-function VersionRow({ version, onOpen }: { version: VersionSummary; onOpen: () => void }) {
+function VersionRow({
+  version,
+  noun,
+  canCompare,
+  onOpen,
+}: {
+  version: VersionSummary
+  noun: string
+  /** It has a row to be compared with ("See changes"); otherwise "View". */
+  canCompare: boolean
+  onOpen: () => void
+}) {
   return (
     <button
       type="button"
@@ -109,7 +227,7 @@ function VersionRow({ version, onOpen }: { version: VersionSummary; onOpen: () =
     >
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">Version {version.version_no}</span>
+          <span className="font-semibold">{noun} {version.version_no}</span>
           <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_PILL[version.status])}>
             {STATUS_LABEL[version.status]}
           </span>
@@ -148,34 +266,62 @@ function VersionRow({ version, onOpen }: { version: VersionSummary; onOpen: () =
         )}
       </span>
       <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-        {version.has_previous ? "See changes" : "View"}
+        {canCompare ? "See changes" : "View"}
         <ChevronRight className="h-3.5 w-3.5" />
       </span>
     </button>
   )
 }
 
-/** What changed in one version since the version before it. */
+/** What changed in one row (a version or a batch) since the row it is compared with. */
 function VersionChanges({
   cycleId,
-  version,
+  item,
   arabic,
   onBack,
 }: {
   cycleId: string
-  version: VersionSummary
+  item: HistoryItem
   arabic: boolean
   onBack: () => void
 }) {
-  // The designed Word file of this version (internal users; the client gets a simple PDF).
-  const word = useDownloadVersionWord(cycleId, arabic)
-  const previousNo = version.has_previous ? version.version_no - 1 : null
-  const compare = useCompareVersions(
+  // The designed Word file of this version or batch (internal users; the client gets a simple PDF).
+  const versionWord = useDownloadVersionWord(cycleId, arabic)
+  const batchWord = useDownloadBatchWord(cycleId)
+  const version = item.row
+  const batches = item.kind === "batch"
+  const word = batches ? batchWord : versionWord
+  const noun = nounOf(item.kind)
+  const previous = item.previous
+  const previousNo = previous ? previous.no : null
+  const fromLabel = previous ? `${nounOf(previous.kind)} ${previous.no}` : ""
+  const toLabel = `${noun} ${version.version_no}`
+
+  // Which compare this is: version → version, batch → batch, or batch → version
+  // (Version 1 against the last batch). All three hooks always run (hook
+  // order); only the one that matches is switched on.
+  const versionToVersion = previous?.kind === "version" && item.kind === "version"
+  const batchToBatch = previous?.kind === "batch" && item.kind === "batch"
+  const batchToVersion = previous?.kind === "batch" && item.kind === "version"
+  const reportCompare = useCompareVersions(
     cycleId,
-    previousNo,
-    previousNo === null ? null : version.version_no,
+    versionToVersion ? previousNo : null,
+    versionToVersion ? version.version_no : null,
     arabic,
   )
+  const batchCompare = useCompareBatches(
+    cycleId,
+    batchToBatch ? previousNo : null,
+    batchToBatch ? version.version_no : null,
+  )
+  const batchToReportCompare = useCompareBatchToReport(
+    cycleId,
+    batchToVersion ? previousNo : null,
+    batchToVersion ? version.version_no : null,
+  )
+  let compare = reportCompare
+  if (batchToBatch) compare = batchCompare
+  if (batchToVersion) compare = batchToReportCompare
   const changed = compare.data?.sections.filter((section) => section.status !== "same") ?? []
   const same = compare.data?.sections.filter((section) => section.status === "same") ?? []
 
@@ -188,9 +334,7 @@ function VersionChanges({
           </Button>
           <div className="min-w-0 flex-1">
             <DialogTitle>
-              {previousNo === null
-                ? `Version ${version.version_no}`
-                : `Version ${version.version_no} — what changed since Version ${previousNo}`}
+              {previousNo === null ? toLabel : `${toLabel} — what changed since ${fromLabel}`}
             </DialogTitle>
             <DialogDescription>
               {compare.data
@@ -198,6 +342,7 @@ function VersionChanges({
                 : STATUS_LABEL[version.status]}
             </DialogDescription>
           </div>
+          {/* A batch row's number is its batch, so the same call shape works for both. */}
           <Button
             size="sm"
             variant="outline"
@@ -211,8 +356,8 @@ function VersionChanges({
         </div>
         {compare.data && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted-foreground">
-            <span><span className="rounded bg-green-100 px-1.5 font-semibold text-green-900">green</span> added in Version {version.version_no}</span>
-            <span><span className="rounded bg-red-100 px-1.5 text-red-800 line-through">red</span> removed in Version {version.version_no}</span>
+            <span><span className="rounded bg-green-100 px-1.5 font-semibold text-green-900">green</span> added in {toLabel}</span>
+            <span><span className="rounded bg-red-100 px-1.5 text-red-800 line-through">red</span> removed in {toLabel}</span>
             <span><span className="rounded border px-1.5">grey</span> unchanged, shown so you can see where the change sits</span>
           </div>
         )}
@@ -224,8 +369,8 @@ function VersionChanges({
             dir={arabic ? "rtl" : "ltr"}
             className="hidden grid-cols-2 rounded-md border bg-muted/40 pt-0 text-[11px] font-bold tracking-wide text-muted-foreground md:grid"
           >
-            <span dir="ltr" className={cn("px-3 py-1.5", arabic ? "text-right" : "border-r")}>VERSION {previousNo} (BEFORE)</span>
-            <span dir="ltr" className={cn("px-3 py-1.5", arabic ? "border-r text-right" : "")}>VERSION {version.version_no} (AFTER)</span>
+            <span dir="ltr" className={cn("px-3 py-1.5", arabic ? "text-right" : "border-r")}>{fromLabel.toUpperCase()} (BEFORE)</span>
+            <span dir="ltr" className={cn("px-3 py-1.5", arabic ? "border-r text-right" : "")}>{toLabel.toUpperCase()} (AFTER)</span>
           </div>
         )}
       </DialogHeader>
@@ -235,11 +380,13 @@ function VersionChanges({
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center">
           <FileText className="h-6 w-6 text-muted-foreground" />
           <p className="font-semibold">
-            {version.version_no === 1
-              ? "This is the first version, so there's nothing to compare."
-              : "The version before this one is no longer kept, so there's nothing to compare."}
+            {batches
+              ? "This is the first batch sent, so there's nothing to compare."
+              : version.version_no === 1
+                ? "This is the first version, so there's nothing to compare."
+                : "The version before this one is no longer kept, so there's nothing to compare."}
           </p>
-          {version.version_no > 1 && (
+          {!batches && version.version_no > 1 && (
             <p className="text-sm text-muted-foreground">
               History keeps only the last 3 versions, so Version {version.version_no - 1} was removed.
               Version {version.version_no} can&apos;t be compared with it.
@@ -263,8 +410,8 @@ function VersionChanges({
                 key={section.code}
                 section={section}
                 arabic={arabic}
-                fromNo={previousNo ?? version.version_no - 1}
-                toNo={version.version_no}
+                fromLabel={fromLabel}
+                toLabel={toLabel}
               />
             ))}
           </div>
@@ -272,6 +419,20 @@ function VersionChanges({
       )}
       </div>
     </>
+  )
+}
+
+/** The History list's shape while the batches load: three grey rows. */
+function HistoryListSkeleton() {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Loading the history">
+      {[0, 1, 2].map((key) => (
+        <div key={key} className="space-y-2 rounded-lg border p-3">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-3 w-3/4" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -397,13 +558,15 @@ function toBlocks(paragraphs: DiffParagraph[]): Block[] {
 function ChangedSection({
   section,
   arabic,
-  fromNo,
-  toNo,
+  fromLabel,
+  toLabel,
 }: {
   section: SectionDiff
   arabic: boolean
-  fromNo: number
-  toNo: number
+  /** The older row's name, e.g. "Version 1" or "Batch 2". */
+  fromLabel: string
+  /** The newer row's name. */
+  toLabel: string
 }) {
   return (
     <section className="overflow-hidden rounded-lg border" dir={arabic ? "rtl" : undefined} lang={arabic ? "ar" : undefined}>
@@ -440,9 +603,9 @@ function ChangedSection({
                 </p>
               )}
               {paragraph.type === "row" ? (
-                <TablePair rows={block.paragraphs} fromNo={fromNo} toNo={toNo} arabic={arabic} />
+                <TablePair rows={block.paragraphs} fromLabel={fromLabel} toLabel={toLabel} arabic={arabic} />
               ) : (
-                <SidePair paragraph={paragraph} fromNo={fromNo} toNo={toNo} arabic={arabic} ruleAbove={ruleAbove} />
+                <SidePair paragraph={paragraph} fromLabel={fromLabel} toLabel={toLabel} arabic={arabic} ruleAbove={ruleAbove} />
               )}
             </Fragment>
           )
@@ -469,14 +632,14 @@ function Skipped({ count }: { count: number }) {
  */
 function SidePair({
   paragraph,
-  fromNo,
-  toNo,
+  fromLabel,
+  toLabel,
   arabic,
   ruleAbove,
 }: {
   paragraph: DiffParagraph
-  fromNo: number
-  toNo: number
+  fromLabel: string
+  toLabel: string
   arabic: boolean
   /** A line above the row: a subheading starting a new part. */
   ruleAbove: boolean
@@ -494,15 +657,15 @@ function SidePair({
       {/* Stacked (phone), an unchanged neighbour shows once: the two cells are the same. */}
       <div className={cn(cell, context && "hidden md:block", arabic ? "" : "md:border-r")}>
         {!context && (
-          <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">VERSION {fromNo} (BEFORE)</p>
+          <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">{fromLabel.toUpperCase()} (BEFORE)</p>
         )}
-        <SideParagraph paragraph={paragraph} side="old" emptyText={`— not in Version ${fromNo}`} />
+        <SideParagraph paragraph={paragraph} side="old" emptyText={`— not in ${fromLabel}`} />
       </div>
       <div className={cn(cell, arabic ? "md:border-r" : "")}>
         {!context && (
-          <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">VERSION {toNo} (AFTER)</p>
+          <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">{toLabel.toUpperCase()} (AFTER)</p>
         )}
-        <SideParagraph paragraph={paragraph} side="new" emptyText={`— removed in Version ${toNo}`} />
+        <SideParagraph paragraph={paragraph} side="new" emptyText={`— removed in ${toLabel}`} />
       </div>
     </>
   )
@@ -514,25 +677,25 @@ function SidePair({
  */
 function TablePair({
   rows,
-  fromNo,
-  toNo,
+  fromLabel,
+  toLabel,
   arabic,
 }: {
   rows: DiffParagraph[]
-  fromNo: number
-  toNo: number
+  fromLabel: string
+  toLabel: string
   arabic: boolean
 }) {
   const cell = "min-w-0 px-3 py-2"
   return (
     <>
       <div className={cn(cell, arabic ? "" : "md:border-r")}>
-        <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">VERSION {fromNo} (BEFORE)</p>
-        <SideTable rows={rows} side="old" emptyText={`— not in Version ${fromNo}`} />
+        <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">{fromLabel.toUpperCase()} (BEFORE)</p>
+        <SideTable rows={rows} side="old" emptyText={`— not in ${fromLabel}`} />
       </div>
       <div className={cn(cell, arabic ? "md:border-r" : "")}>
-        <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">VERSION {toNo} (AFTER)</p>
-        <SideTable rows={rows} side="new" emptyText={`— removed in Version ${toNo}`} />
+        <p dir="ltr" className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground md:hidden">{toLabel.toUpperCase()} (AFTER)</p>
+        <SideTable rows={rows} side="new" emptyText={`— removed in ${toLabel}`} />
       </div>
     </>
   )
