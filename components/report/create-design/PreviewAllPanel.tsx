@@ -24,13 +24,22 @@
  * one in CSS only makes its pixels bigger; the engine takes a `scale` and the
  * pages someone is actually looking at are re-fetched at the density the
  * screen can show. See scaleFor.
+ *
+ * FULL SCREEN (2026-12-20): the preview is a full-screen layer over the whole
+ * app, like the digital report studio, with floating frosted toolbars the
+ * pages scroll under and a chat sidebar on the right (UI only for now, see
+ * PreviewChatPanel). It is a Radix dialog so that focus stays inside it, Esc
+ * is handled in the right order with the zoom menu, and nothing behind it
+ * can scroll. Two pages now pair 1 | 2, 3 | 4 like macOS Preview.
+ * Plan: Centriton/.claude/plans/create-design-fullscreen-preview.md
  */
 
+import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { useQueryClient } from "@tanstack/react-query"
-import { Loader2, RefreshCw, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { ArrowLeft, Loader2, RefreshCw, Sparkles, X } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
-import { Button } from "@/components/ui/button"
+import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { annualDesignApi } from "@/lib/api/annual-design"
 import type { CycleDesign } from "@/lib/api/createDesign"
 import { renderSectionPages } from "@/lib/api/sectionBlocks"
@@ -40,14 +49,30 @@ import { cacheKey, evict, getOrRender, peek } from "@/lib/createDesignCache"
 import {
   keyForFormat, pageSize, pickedKey, type LandscapeFormat, type Orientation,
 } from "@/lib/orientation"
+import {
+  TWO_PAGE_GAP, isLeftPage, pageWidthFor, pinchZoomFactor, readingPoint, rowWidthFor,
+  scrollTopForReadingPoint,
+} from "@/lib/previewLayout"
 import { isReportGeneratedSection } from "@/lib/section-filters"
+import { cn } from "@/lib/utils"
 
+import preview from "./preview.module.css"
+import { PreviewChatPanel } from "./PreviewChatPanel"
 import { clampZoom, PreviewZoomBar, stepZoom } from "./PreviewZoomBar"
 
 const CONCURRENCY = 2
 
-/** The scroller's p-5, both sides. */
+/** Breathing room kept around the pages at 100%, both sides together. */
 const GUTTER = 40
+
+/** How long the leave animation runs (preview.module.css `.stageLeaving`). */
+const LEAVE_MS = 180
+
+/**
+ * How long to keep the reading place pinned after the chat opens or closes:
+ * a little longer than the panel's 380 ms slide, so its last frame is covered.
+ */
+const KEEP_PLACE_MS = 500
 
 /** As wide as a portrait page is worth showing; past this it is bigger than paper. */
 const MAX_FIT_W = 1100
@@ -140,11 +165,35 @@ export function PreviewAllPanel({
   // 1 = the page filling the pane, so the opening view is 100% at any window
   // size and "Fit width" is a reset rather than a mode.
   const [zoom, setZoom] = useState(1)
+  // The zoom as last set, read by zoomAround. A pinch sends many wheel events
+  // between two renders, and the `zoom` state would still hold the old value
+  // for all of them.
+  const zoomRef = useRef(1)
+  // A pinch in progress: the zoom factor gathered since the last frame and
+  // where the pointer is. Applied once per frame (see the wheel handler).
+  const pinch = useRef({ factor: 1, x: 0, y: 0, frame: 0 })
   // Portrait only: a spread of two landscape sheets is too small to read.
   const [twoPages, setTwoPages] = useState(false)
   const twoUp = twoPages && orientation === "portrait"
+  // The chat sidebar starts open and can be hidden.
+  const [chatOpen, setChatOpen] = useState(true)
+  // Back was pressed: the leave animation is playing, then onExit runs.
+  const [leaving, setLeaving] = useState(false)
+  const leaveTimer = useRef<number | null>(null)
+  // The reading place saved when the chat opens or closes (see showChat).
+  const keepPlace = useRef<number | null>(null)
+  const keepPlaceTimer = useRef<number | null>(null)
   const [pane, setPane] = useState({ w: 0, h: 0 })
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  // The scroll area, ALSO as state. The preview renders through a portal,
+  // and the portal only adds its content after the first render — so on
+  // mount scrollRef is still empty, and an effect that reads it once never
+  // attaches its observer. Effects that need the element depend on this.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const attachScroller = useCallback((el: HTMLDivElement | null) => {
+    scrollRef.current = el
+    setScroller(el)
+  }, [])
   // Sharper re-renders, deliberately OUT of the shared module cache: that is
   // an LRU of 240 entries holding base64 strings, and a report's worth of 4x
   // pages would be hundreds of megabytes evicting everything else. These die
@@ -158,22 +207,37 @@ export function PreviewAllPanel({
   // launch thrown away.
   const asked = useRef(new Set<string>())
 
-  // Two pages share the pane, so 100% still means "fill it".
-  const baseW = twoUp
-    ? Math.max(120, Math.min((pane.w - GUTTER) / 2, maxFitWidth(orientation, format)))
-    : Math.max(240, Math.min(pane.w - GUTTER, maxFitWidth(orientation, format)))
+  // Two pages share the pane (and the gap between them), so 100% still means "fill it".
+  const baseW = pageWidthFor(pane.w - GUTTER, twoUp, maxFitWidth(orientation, format))
   const pageW = pane.w ? baseW * zoom : 0
   const pageH = pageW * ratio
+  const rowW = rowWidthFor(pageW, twoUp)
   const wantScale = scaleFor(pageW, orientation, format)
 
   useEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
+    if (!scroller) return
     const ro = new ResizeObserver(([entry]) => {
       setPane({ w: entry.contentRect.width, h: entry.contentRect.height })
     })
-    ro.observe(el)
+    ro.observe(scroller)
     return () => ro.disconnect()
+  }, [scroller])
+
+  // Keep my place while the chat panel slides: the pages change width every
+  // frame of the slide, so they get taller or shorter, and a fixed scrollTop
+  // would drift to another page. Runs after each new width is laid out.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el || keepPlace.current === null) return
+    el.scrollTop = scrollTopForReadingPoint(keepPlace.current, el.scrollHeight, el.clientHeight)
+  }, [pane.w])
+
+  // The two timers must not fire after the preview has gone.
+  useEffect(() => {
+    return () => {
+      if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
+      if (keepPlaceTimer.current !== null) window.clearTimeout(keepPlaceTimer.current)
+    }
   }, [])
 
   const pages: Page[] = [
@@ -280,7 +344,8 @@ export function PreviewAllPanel({
 
   // Two-page view pairs printed SHEETS, not units: one unit can print several.
   // A unit with nothing drawn yet holds one slot, so pairs shift once when it
-  // lands. Like a book, the cover sits alone on the right.
+  // lands. Pages pair 1 | 2, 3 | 4 like macOS Preview (see isLeftPage); the
+  // cover is no longer pushed to the right on its own.
   type Slot = { page: Page; sheet?: string; index: number }
   const slots: Slot[] = []
   if (twoUp) {
@@ -306,9 +371,12 @@ export function PreviewAllPanel({
           // Without this the spinner never stops. The preview has no
           // per-page re-render button of its own, so a failure here used to
           // be a page that simply span forever.
+          // readError, not `instanceof Error`: the api client rejects with a
+          // plain { error, message } object, so the old check always showed
+          // the fallback and never the server's own reason.
           setFailed((prev) => ({
             ...prev,
-            [page.key]: e instanceof Error ? e.message : "Could not draw this page.",
+            [page.key]: readError(e as MutationError, "Could not draw this page."),
           }))
         }
       },
@@ -326,7 +394,7 @@ export function PreviewAllPanel({
   // worth re-rendering sharply. A generous margin so a page is ready slightly
   // before it is scrolled to.
   useEffect(() => {
-    const root = scrollRef.current
+    const root = scroller
     if (!root) return
     // By element, not by key: in two-page view several sheets share a key,
     // and one scrolling off must not hide a sibling still on screen.
@@ -346,7 +414,7 @@ export function PreviewAllPanel({
     figures.current.forEach((el) => io.observe(el))
     return () => io.disconnect()
     // Two-page slots come and go as sheets land and as the view toggles.
-  }, [pages.length, twoUp, slots.length])
+  }, [scroller, pages.length, twoUp, slots.length])
 
   // ── sharpen what is on screen ─────────────────────────────────────────
   useEffect(() => {
@@ -401,9 +469,10 @@ export function PreviewAllPanel({
       // line being read stays put. Ctrl-scroll passes the pointer instead.
       const ax = anchorX ?? el.clientWidth / 2
       const ay = anchorY ?? el.clientHeight / 2
-      const ratio = applied / zoom
+      const ratio = applied / zoomRef.current
       const left = (el.scrollLeft + ax) * ratio - ax
       const top = (el.scrollTop + ay) * ratio - ay
+      zoomRef.current = applied
       setZoom(applied)
       // After the new width has been laid out, or the scroll clamps against
       // the old, smaller scrollWidth.
@@ -412,7 +481,7 @@ export function PreviewAllPanel({
         el.scrollTop = top
       })
     },
-    [zoom],
+    [],
   )
 
   const fitWidth = useCallback(() => zoomAround(1), [zoomAround])
@@ -423,36 +492,50 @@ export function PreviewAllPanel({
     zoomAround(clampZoom(room / (baseW * ratio)))
   }, [pane.h, baseW, ratio, zoomAround])
 
-  // Ctrl/Cmd + wheel, bound to the element with passive:false. React's onWheel
-  // is passive, and preventDefault is the only thing stopping the browser from
-  // zooming the whole page instead of this one.
+  // Ctrl/Cmd + wheel, and a trackpad PINCH (which the browser sends as
+  // Ctrl + wheel). Bound to the element with passive:false: React's onWheel
+  // is passive, and preventDefault is the only thing stopping the browser
+  // from zooming the whole page instead of this one.
+  //
+  // The page follows the fingers 1:1 (pinchZoomFactor), not a fixed step per
+  // event: one small pinch is dozens of events, and a fixed 12% each sent it
+  // to 400%. The events are gathered and applied ONCE PER FRAME, because
+  // several can arrive between two frames and the anchoring maths in
+  // zoomAround reads the scroll position, which only moves on the next frame.
   useEffect(() => {
-    const el = scrollRef.current
+    const el = scroller
     if (!el) return
+    const gathered = pinch.current
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       const box = el.getBoundingClientRect()
-      zoomAround(
-        clampZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)),
-        e.clientX - box.left,
-        e.clientY - box.top,
-      )
+      gathered.factor *= pinchZoomFactor(e.deltaY, e.deltaMode)
+      gathered.x = e.clientX - box.left
+      gathered.y = e.clientY - box.top
+      if (gathered.frame) return
+      gathered.frame = requestAnimationFrame(() => {
+        gathered.frame = 0
+        const factor = gathered.factor
+        gathered.factor = 1
+        zoomAround(zoomRef.current * factor, gathered.x, gathered.y)
+      })
     }
     el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  }, [zoom, zoomAround])
+    return () => {
+      el.removeEventListener("wheel", onWheel)
+      if (gathered.frame) cancelAnimationFrame(gathered.frame)
+      gathered.frame = 0
+      gathered.factor = 1
+    }
+  }, [scroller, zoomAround])
 
   useEffect(() => {
-    // On the window, not on a wrapper div. The click that opens the preview
-    // leaves focus on a button inside the rail that then unmounts, so focus
-    // falls back to the body and a handler on any element in here never sees
-    // the key.
+    // On the window, not on a wrapper div, so the keys work wherever focus is
+    // in the preview. Esc is NOT handled here any more: the dialog handles it
+    // (handleEscape), after the zoom menu has had its turn. The zoom box and
+    // the chat box stop their own keys, so typing there never zooms.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onExit()
-        return
-      }
       if (!e.metaKey && !e.ctrlKey) return
       // Deliberately takes the browser's own zoom keys, and only while this
       // panel is mounted.
@@ -469,7 +552,54 @@ export function PreviewAllPanel({
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [onExit, zoom, zoomAround, fitWidth])
+  }, [zoom, zoomAround, fitWidth])
+
+  /**
+   * Back to designing: play the leave animation, then tell the parent.
+   * A second press while leaving does nothing.
+   */
+  const leave = useCallback(() => {
+    if (leaveTimer.current !== null) return
+    setLeaving(true)
+    leaveTimer.current = window.setTimeout(onExit, LEAVE_MS)
+  }, [onExit])
+
+  /**
+   * Esc closes the preview, except while typing: in the chat box it only
+   * leaves the box (the words stay), and in the zoom box it only puts the old
+   * value back (the box does that itself).
+   *
+   * @param event the dialog's Escape event; preventDefault keeps it open
+   */
+  const handleEscape = (event: KeyboardEvent) => {
+    const active = document.activeElement
+    if (active instanceof HTMLTextAreaElement) {
+      event.preventDefault()
+      scrollRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (active instanceof HTMLInputElement) event.preventDefault()
+  }
+
+  /**
+   * Open or close the chat panel, keeping the page you are reading in view
+   * while the pages change width (see the layout effect on pane.w).
+   *
+   * @param next true to show the panel
+   */
+  const showChat = (next: boolean) => {
+    const el = scrollRef.current
+    if (el) keepPlace.current = readingPoint(el.scrollTop, el.scrollHeight, el.clientHeight)
+    if (keepPlaceTimer.current !== null) window.clearTimeout(keepPlaceTimer.current)
+    keepPlaceTimer.current = window.setTimeout(() => {
+      keepPlace.current = null
+      keepPlaceTimer.current = null
+    }, KEEP_PLACE_MS)
+    setChatOpen(next)
+    // The hide button is about to go inert; give focus to the pages so the
+    // keyboard keeps working (arrows and space scroll them).
+    if (!next) scrollRef.current?.focus({ preventScroll: true })
+  }
 
   const retry = (key: string) => {
     evict(key)
@@ -486,13 +616,13 @@ export function PreviewAllPanel({
   const pageBody = (page: Page, sheets: string[] | undefined, first = 0) =>
     !page.templateKey ? (
       <div
-        className="flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-sm text-slate-400"
+        className="flex items-center justify-center rounded-[3px] border border-dashed border-slate-300 bg-white/60 px-6 text-center text-[13px] font-medium text-slate-400"
         style={{ height: pageH || 260 }}
       >
         {page.missing}
       </div>
     ) : sheets ? (
-      <div className="space-y-3">
+      <div className="space-y-8">
         {sheets.map((sheet, i) => (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -503,36 +633,41 @@ export function PreviewAllPanel({
             // decodes to tens of MB. Async keeps that decode off
             // the scroll path; nothing about what is shown moves.
             decoding="async"
-            className="block w-full rounded-lg border border-slate-200 bg-white shadow-sm"
+            draggable={false}
+            className={cn(preview.sheet, "block w-full")}
           />
         ))}
       </div>
     ) : failed[page.key] ? (
       <div
-        className="flex flex-col items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 text-sm"
+        role="alert"
+        className="flex flex-col items-center justify-center gap-3 rounded-[3px] bg-amber-50 px-6 ring-1 ring-amber-200"
         style={{ height: pageH || 260 }}
       >
-        <p className="px-6 text-center text-[12px] text-amber-900">
+        <p className="max-w-sm text-center text-[13px] leading-snug text-amber-900">
           {failed[page.key]}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 text-[11px]"
+        <button
+          type="button"
           onClick={() => retry(page.key)}
+          className={cn(
+            preview.press,
+            "inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3.5 text-[12.5px] font-semibold text-amber-900 shadow-sm ring-1 ring-amber-200",
+            "hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400",
+          )}
         >
-          <RefreshCw className="mr-1.5 h-3 w-3" />
+          <RefreshCw className="h-3.5 w-3.5" />
           Try again
-        </Button>
+        </button>
       </div>
     ) : (
-      // Height reserved from the A4 ratio, so the run does not
+      // Height reserved from the page ratio, so the run does not
       // jump as pages land — the old fixed 360px did.
       <div
-        className="flex items-center justify-center rounded-lg border border-slate-200 bg-white"
+        className={cn(preview.sheet, "flex items-center justify-center")}
         style={{ height: pageH || 360 }}
       >
-        <Loader2 className="h-4 w-4 animate-spin text-slate-300" />
+        <Loader2 className="h-5 w-5 animate-spin text-slate-300" />
       </div>
     )
 
@@ -542,98 +677,191 @@ export function PreviewAllPanel({
   }
 
   const here = pages.find((p) => visible.includes(p.key))
+  const where = here
+    ? `${here.caption} · ${pages.indexOf(here) + 1} of ${pages.length}`
+    : "Every page you have chosen a template for, in order."
+
+  const caption = (text: string) => (
+    <figcaption dir="auto" className="mb-2 truncate px-0.5 text-[12px] font-medium tracking-[0.005em] text-slate-500">
+      {text}
+    </figcaption>
+  )
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-2.5">
-        <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-slate-900">
-            The report as pages
-          </h2>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">
-            {here
-              ? `${here.caption} · ${pages.indexOf(here) + 1} of ${pages.length}`
-              : "Every page you have chosen a template for, in order."}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {running && (
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Rendering {done} of {chosen.length}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-[11px]"
-                onClick={() => abort.current?.abort()}
-              >
-                <X className="mr-1 h-3 w-3" />
-                Stop
-              </Button>
-            </div>
-          )}
-          <PreviewZoomBar
-            zoom={zoom}
-            onZoom={(z) => zoomAround(z)}
-            onFitWidth={fitWidth}
-            onFitPage={fitPage}
-            twoPages={twoUp}
-            onTwoPages={orientation === "portrait" ? setTwoPages : undefined}
-          />
-          <div className="h-5 w-px bg-slate-200" />
-          <Button variant="outline" size="sm" className="h-8" onClick={onExit}>
-            Back to designing
-          </Button>
-        </div>
-      </div>
-
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-slate-100 p-5">
-        <div
-          className="mx-auto space-y-6"
-          style={{ width: (twoUp ? 2 * pageW : pageW) || undefined }}
-          onDoubleClick={() => zoomAround(zoom > 1.5 ? 1 : 2)}
+    // Always open while mounted: the parent mounts this panel only while
+    // previewing. Esc arrives as onOpenChange(false), after handleEscape.
+    <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) leave() }}>
+      <DialogPrimitive.Portal>
+        {/* Invisible. It is there so the page behind cannot scroll while the
+            preview is open (Radix locks scrolling through the overlay). */}
+        <DialogPrimitive.Overlay className="fixed inset-0 z-40" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          // Focus the pages, not the first button: arrows and space scroll
+          // them straight away, and no focus ring flashes on Back.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            scrollRef.current?.focus({ preventScroll: true })
+          }}
+          onEscapeKeyDown={handleEscape}
+          // Nothing is "outside" a full-screen preview. A click on a toast
+          // floating over it must never close it.
+          onPointerDownOutside={(event) => event.preventDefault()}
+          onInteractOutside={(event) => event.preventDefault()}
+          className={cn(preview.preview, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef] outline-none")}
         >
-          {pages.length === 0 && (
-            <p className="py-10 text-center text-sm text-slate-500">
-              Nothing to preview yet.
-            </p>
-          )}
-          {twoUp ? (
-            // One flat grid, not a row per pair: when a unit lands with several
-            // sheets the pairing shifts, and figures in fixed rows would remount
-            // and flash. Here they just flow to the next cell.
-            <div className="grid grid-cols-2 gap-y-6">
-              {slots.map((slot, i) => (
-                <figure
-                  key={`${slot.page.key}|${slot.index}`}
-                  data-page-key={slot.page.key}
-                  ref={track(`${slot.page.key}|${slot.index}`)}
-                  className={i === 0 ? "col-start-2 m-0" : "m-0"}
-                >
-                  <figcaption className="mb-1.5 truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                    {slot.page.caption}
-                  </figcaption>
-                  {pageBody(slot.page, slot.sheet ? [slot.sheet] : undefined, slot.index)}
-                </figure>
-              ))}
+          <div className={cn(preview.stage, leaving && preview.stageLeaving, "flex min-w-0 flex-1")}>
+          <div className="relative min-w-0 flex-1">
+            <div
+              ref={attachScroller}
+              tabIndex={-1}
+              aria-label="Report pages"
+              // Padding top and bottom so the first and last page clear the
+              // floating toolbars; in between, the pages scroll under them.
+              className="absolute inset-0 overflow-auto overscroll-contain px-6 pb-[104px] pt-[76px] outline-none"
+            >
+              <div
+                className="mx-auto"
+                style={{ width: rowW || undefined }}
+                onDoubleClick={() => zoomAround(zoom > 1.5 ? 1 : 2)}
+              >
+                {pages.length === 0 && (
+                  <p className="py-24 text-center text-[14px] font-medium text-slate-500">
+                    Nothing to preview yet.
+                  </p>
+                )}
+                {twoUp ? (
+                  // One flat grid, not a row per pair: when a unit lands with several
+                  // sheets the pairing shifts, and figures in fixed rows would remount
+                  // and flash. Here they just flow to the next cell.
+                  <div className="grid grid-cols-2 gap-y-8" style={{ columnGap: TWO_PAGE_GAP }}>
+                    {slots.map((slot, i) => (
+                      <figure
+                        key={`${slot.page.key}|${slot.index}`}
+                        data-page-key={slot.page.key}
+                        ref={track(`${slot.page.key}|${slot.index}`)}
+                        className="m-0 min-w-0"
+                        style={{ gridColumnStart: isLeftPage(i) ? 1 : 2 }}
+                      >
+                        {caption(slot.page.caption)}
+                        {pageBody(slot.page, slot.sheet ? [slot.sheet] : undefined, slot.index)}
+                      </figure>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-8">
+                    {pages.map((page) => (
+                      <figure
+                        key={page.key}
+                        data-page-key={page.key}
+                        ref={track(page.key)}
+                        className="m-0"
+                      >
+                        {caption(page.caption)}
+                        {pageBody(page, sheetsFor(page))}
+                      </figure>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          ) : (
-            pages.map((page) => (
-                <figure
-                  key={page.key}
-                  data-page-key={page.key}
-                  ref={track(page.key)}
-                  className="m-0"
+
+            {/* The pages soften where they pass under the toolbars. */}
+            <div aria-hidden className={preview.edgeTop} />
+            <div aria-hidden className={preview.edgeBottom} />
+
+            {/* Top row: back + where am I, the drawing status, and the way
+                back to the assistant when it is hidden. One flex row, so at a
+                narrow width the title gives way instead of overlapping. */}
+            <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
+              <div className={cn(preview.material, preview.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
+                <button
+                  type="button"
+                  onClick={leave}
+                  className={cn(
+                    preview.press,
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                    "hover:bg-slate-900/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                  )}
                 >
-                  <figcaption className="mb-1.5 truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                    {page.caption}
-                  </figcaption>
-                  {pageBody(page, sheetsFor(page))}
-                </figure>
-              ))
-          )}
-        </div>
-      </div>
-    </div>
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to designing
+                </button>
+                <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-slate-900/10" />
+                <div className="min-w-0 ps-1">
+                  <DialogPrimitive.Title className="truncate text-[13.5px] font-semibold leading-tight tracking-[-0.01em] text-slate-900">
+                    The report as pages
+                  </DialogPrimitive.Title>
+                  <p dir="auto" className="truncate text-[12px] font-medium leading-tight tracking-[0.005em] text-slate-500">
+                    {where}
+                  </p>
+                </div>
+              </div>
+
+              {running && (
+                <div
+                  role="status"
+                  className={cn(preview.material, preview.materialize, "pointer-events-auto flex h-11 shrink-0 items-center gap-2 rounded-full pe-1.5 ps-3.5 text-[12.5px] font-semibold text-slate-700")}
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+                  <span className="tabular-nums">Drawing pages {done} of {chosen.length}</span>
+                  <button
+                    type="button"
+                    onClick={() => abort.current?.abort()}
+                    className={cn(
+                      preview.press,
+                      "inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-semibold text-slate-600",
+                      "hover:bg-slate-900/[0.06] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                    )}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Stop
+                  </button>
+                </div>
+              )}
+
+              <div className="flex-1" />
+
+              {!chatOpen && (
+                <button
+                  type="button"
+                  onClick={() => showChat(true)}
+                  aria-label="Show the assistant"
+                  className={cn(
+                    preview.material, preview.materialize, preview.press,
+                    "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full pe-4 ps-2 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                    "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                  )}
+                >
+                  <span aria-hidden className={cn(preview.orb, "grid h-7 w-7 place-items-center rounded-full text-white")}>
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  Assistant
+                </button>
+              )}
+            </div>
+
+            {/* Bottom: the page-view toolbar, centred on the pages. */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-4 z-20 flex justify-center">
+              <PreviewZoomBar
+                zoom={zoom}
+                onZoom={(z) => zoomAround(z)}
+                onFitWidth={fitWidth}
+                onFitPage={fitPage}
+                twoPages={twoUp}
+                onTwoPages={orientation === "portrait" ? setTwoPages : undefined}
+              />
+            </div>
+          </div>
+
+          <PreviewChatPanel
+            open={chatOpen}
+            onHide={() => showChat(false)}
+            onScreenTitle={here?.caption ?? null}
+          />
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }

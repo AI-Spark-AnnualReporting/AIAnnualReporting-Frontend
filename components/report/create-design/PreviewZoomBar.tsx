@@ -1,9 +1,11 @@
 "use client"
 
 /**
- * The zoom control: fit buttons, a stepper, and a box you can type into.
+ * The preview's floating toolbar: Single | Two pages, the fit buttons, a
+ * stepper, and a zoom box you can type into. A frosted capsule the pages
+ * scroll under (see preview.module.css).
  *
- * 100% means the page filling the pane, so it is exactly the view the preview
+ * 100% means the page filling the area, so it is exactly the view the preview
  * opens on whatever the window size — and "Fit width" is therefore a reset
  * rather than a separate mode to reason about.
  *
@@ -11,16 +13,22 @@
  * keystroke is what the typography stepper in this repo does, and its own
  * comment records the cost: typing "1" on the way to 150 snaps you to the
  * minimum and you can never get there.
+ *
+ * Plan: Centriton/.claude/plans/create-design-fullscreen-preview.md
  */
 
-import { BookOpen, ChevronDown, Maximize2, Minus, MoveHorizontal, Plus } from "lucide-react"
-import { useEffect, useState } from "react"
+import {
+  ChevronDown, Columns2, Maximize2, Minus, MoveHorizontal, Plus, RectangleVertical,
+} from "lucide-react"
+import { useState, type ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { cn } from "@/lib/utils"
+
+import styles from "./preview.module.css"
 
 /** The stops −/+ walk. A flat step is too coarse small and too fine large. */
 export const LADDER = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]
@@ -36,6 +44,13 @@ export const stepZoom = (z: number, dir: 1 | -1) => {
 
 const pct = (z: number) => `${Math.round(z * 100)}%`
 
+/** A round icon button in the toolbar. */
+const ICON_BUTTON = cn(
+  styles.press,
+  "grid h-8 w-8 place-items-center rounded-full text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-900",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-30",
+)
+
 export function PreviewZoomBar({
   zoom,
   onZoom,
@@ -48,18 +63,22 @@ export function PreviewZoomBar({
   onZoom: (z: number) => void
   onFitWidth: () => void
   onFitPage: () => void
-  /** Pages side by side like an open book. Shown only when onTwoPages is given. */
+  /** Pages side by side, in pairs. Shown only when onTwoPages is given. */
   twoPages?: boolean
   onTwoPages?: (on: boolean) => void
 }) {
   const [draft, setDraft] = useState(pct(zoom))
-
-  // Follow the zoom while the box is not being edited. Typed text is not
-  // overwritten mid-keystroke because commit happens on Enter or blur, and
-  // both of those settle `zoom` first.
-  useEffect(() => {
+  // The zoom the box last showed. When the zoom changes (buttons, keys,
+  // Ctrl-scroll), the box follows it. Done during render, React's pattern for
+  // "reset state when a prop changes", not in an effect: this repo's lint
+  // forbids setState inside effects. Typed text is not overwritten
+  // mid-keystroke because commit happens on Enter or blur, and both of those
+  // settle `zoom` first.
+  const [shownZoom, setShownZoom] = useState(zoom)
+  if (zoom !== shownZoom) {
+    setShownZoom(zoom)
     setDraft(pct(zoom))
-  }, [zoom])
+  }
 
   const commit = () => {
     const n = parseFloat(draft.replace("%", "").trim())
@@ -73,53 +92,53 @@ export function PreviewZoomBar({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div
+      role="toolbar"
+      aria-label="Page view"
+      className={cn(styles.material, styles.materialize, "pointer-events-auto flex items-center gap-0.5 rounded-full p-1")}
+    >
       {onTwoPages && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className={`h-7 px-2 text-[11px] ${twoPages ? "bg-slate-100 text-slate-900" : ""}`}
-          onClick={() => onTwoPages(!twoPages)}
-          aria-pressed={!!twoPages}
-          title="Show pages side by side, like an open book"
-        >
-          <BookOpen className="mr-1 h-3.5 w-3.5" />
-          Two pages
-        </Button>
+        <>
+          <div role="group" aria-label="Pages at a time" className={cn(styles.segmented, "shrink-0")}>
+            <span aria-hidden data-two={twoPages ? "true" : "false"} className={styles.segmentThumb} />
+            <SegmentButton active={!twoPages} onClick={() => onTwoPages(false)}
+                           icon={<RectangleVertical className="h-3.5 w-3.5" />}>
+              Single
+            </SegmentButton>
+            <SegmentButton active={!!twoPages} onClick={() => onTwoPages(true)}
+                           icon={<Columns2 className="h-3.5 w-3.5" />}>
+              Two pages
+            </SegmentButton>
+          </div>
+          <Divider />
+        </>
       )}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2 text-[11px]"
-        onClick={onFitWidth}
-        title="Fit the page to the width of the pane"
-      >
-        <MoveHorizontal className="mr-1 h-3.5 w-3.5" />
-        Fit width
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 px-2 text-[11px]"
-        onClick={onFitPage}
-        title="Fit a whole page on screen"
-      >
-        <Maximize2 className="mr-1 h-3.5 w-3.5" />
-        Fit page
-      </Button>
 
-      <div className="mx-1 h-5 w-px bg-slate-200" />
+      <ToolbarTip text="Fit width">
+        <button type="button" onClick={onFitWidth} aria-label="Fit the page to the width" className={ICON_BUTTON}>
+          <MoveHorizontal className="h-4 w-4" />
+        </button>
+      </ToolbarTip>
+      <ToolbarTip text="Fit page">
+        <button type="button" onClick={onFitPage} aria-label="Fit a whole page on screen" className={ICON_BUTTON}>
+          <Maximize2 className="h-4 w-4" />
+        </button>
+      </ToolbarTip>
 
-      <div className="flex items-center rounded-md border border-slate-200">
+      <Divider />
+
+      <ToolbarTip text="Zoom out">
         <button
           type="button"
           onClick={() => onZoom(stepZoom(zoom, -1))}
           disabled={zoom <= MIN_ZOOM + 0.001}
-          className="rounded-l-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30"
-          title="Zoom out"
+          aria-label="Zoom out"
+          className={ICON_BUTTON}
         >
-          <Minus className="h-3.5 w-3.5" />
+          <Minus className="h-4 w-4" />
         </button>
+      </ToolbarTip>
+      <div className="flex items-center">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -133,39 +152,94 @@ export function PreviewZoomBar({
           onBlur={commit}
           onFocus={(e) => e.target.select()}
           aria-label="Zoom"
-          className="w-[52px] border-x border-slate-200 bg-transparent py-1 text-center text-[11px] tabular-nums text-slate-800 outline-none focus:bg-slate-50"
+          inputMode="decimal"
+          maxLength={6}
+          className={cn(
+            "h-8 w-[54px] rounded-full bg-transparent text-center text-[12.5px] font-semibold tabular-nums tracking-[0.005em] text-slate-800",
+            "outline-none transition-colors hover:bg-slate-900/[0.05] focus:bg-white focus:ring-2 focus:ring-brand/30",
+          )}
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="px-1 py-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-              title="Zoom presets"
-            >
+            <button type="button" aria-label="Zoom presets"
+                    className={cn(ICON_BUTTON, "h-8 w-6 rounded-full text-slate-400")}>
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-[140px]">
-            <DropdownMenuItem onSelect={onFitWidth}>Fit width</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onFitPage}>Fit page</DropdownMenuItem>
+          <DropdownMenuContent side="top" align="center" sideOffset={10} className="min-w-[150px] rounded-xl p-1">
+            <DropdownMenuItem className="rounded-lg text-[13px]" onSelect={onFitWidth}>Fit width</DropdownMenuItem>
+            <DropdownMenuItem className="rounded-lg text-[13px]" onSelect={onFitPage}>Fit page</DropdownMenuItem>
             <DropdownMenuSeparator />
             {[0.5, 0.75, 1, 1.5, 2, 3, 4].map((z) => (
-              <DropdownMenuItem key={z} onSelect={() => onZoom(z)}>
+              <DropdownMenuItem key={z} className="rounded-lg text-[13px] tabular-nums" onSelect={() => onZoom(z)}>
                 {pct(z)}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+      <ToolbarTip text="Zoom in">
         <button
           type="button"
           onClick={() => onZoom(stepZoom(zoom, 1))}
           disabled={zoom >= MAX_ZOOM - 0.001}
-          className="rounded-r-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30"
-          title="Zoom in"
+          aria-label="Zoom in"
+          className={ICON_BUTTON}
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
         </button>
-      </div>
+      </ToolbarTip>
     </div>
+  )
+}
+
+/** One half of the Single | Two pages switch. */
+function SegmentButton({ active, onClick, icon, children }: {
+  active: boolean; onClick: () => void; icon: ReactNode; children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        styles.press,
+        "relative z-10 inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-semibold tracking-[0.005em]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+        active ? "text-slate-900" : "text-slate-500 hover:text-slate-800",
+      )}
+    >
+      {icon}
+      {children}
+    </button>
+  )
+}
+
+/** A thin line between groups of the toolbar. */
+function Divider() {
+  return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-slate-900/10" />
+}
+
+/**
+ * A small label that appears ABOVE a toolbar button on hover or keyboard
+ * focus. Above, because this toolbar sits at the bottom of the screen; the
+ * app's HintTooltip opens below and would fall off it. The button carries its
+ * own aria-label, so this is for sighted users only.
+ */
+function ToolbarTip({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <span className="group relative inline-flex">
+      {children}
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute bottom-full left-1/2 mb-2.5 -translate-x-1/2 whitespace-nowrap rounded-md",
+          "bg-slate-900/90 px-2 py-1 text-[11.5px] font-medium text-white shadow-lg",
+          "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-300 group-has-[:focus-visible]:opacity-100",
+        )}
+      >
+        {text}
+      </span>
+    </span>
   )
 }

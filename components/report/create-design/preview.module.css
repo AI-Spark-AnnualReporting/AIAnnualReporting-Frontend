@@ -1,0 +1,245 @@
+/*
+  The full-screen preview's motion and materials, following the Apple design
+  skill (~/.claude/skills/apple-design). A separate file on purpose: the
+  digital report studio has its own (studio.module.css), and editing one must
+  never change the other.
+
+  - Response: every control dips the instant it is pressed.
+  - One critically damped curve (no overshoot) for things arriving, and its
+    mirror for leaving, so the preview and the chat panel leave the way they came.
+  - Materials: the floating toolbars are a frosted layer the pages scroll
+    under; the chat panel is solid (nothing translucent stacks on something
+    translucent).
+  - Reduced motion: short cross-fades only. Reduced transparency or more
+    contrast: solid surfaces with a clear edge.
+
+  Only transform, opacity and filter animate.
+
+  Plan: Centriton/.claude/plans/create-design-fullscreen-preview.md
+*/
+
+/* The full-screen layer. Its grey is there at once, so the Create Design
+   screen behind (rail collapsed, nothing on the right while previewing) is
+   never seen half-way through a fade. Only the stage inside moves. */
+.preview {
+  --pv-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --pv-leave: cubic-bezier(0.64, 0, 0.78, 0);
+  --pv-panel: 380px;
+}
+@media (max-width: 1180px) {
+  .preview {
+    --pv-panel: 360px;
+  }
+}
+/* The stage: the pages, the toolbars and the chat panel. They settle in
+   over the grey... */
+.stage {
+  animation: pv-enter 320ms var(--pv-settle) backwards;
+}
+@keyframes pv-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* Toasts float above the preview and must stay clickable (Close, Undo, …).
+   The dialog switches pointer events off on everything outside itself, and
+   the toasts live outside it. Only while this preview is open (the :has),
+   and never for a toast that is on its way out. */
+:global(body):has(.preview) :global([data-sonner-toast]:not([data-visible="false"])) {
+  pointer-events: auto;
+}
+
+/* ...and leave along the same path. The grey layer stays until the end, so
+   the second click of a double-click on Back lands on it, not on the app. */
+.stageLeaving {
+  animation: pv-leave 180ms var(--pv-leave) forwards;
+  pointer-events: none;
+}
+@keyframes pv-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* ── Response ──────────────────────────────────────────────────────────── */
+
+.press {
+  transition: transform 100ms ease-out, background-color 150ms ease, color 150ms ease,
+    box-shadow 150ms ease, opacity 150ms ease, border-color 150ms ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* ── A page: white paper floating on the grey ──────────────────────────── */
+
+.sheet {
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.06),
+    0 14px 34px -16px rgb(15 23 42 / 0.38);
+}
+
+/* ── Material: the floating toolbars over the pages ───────────────────── */
+
+.material {
+  background: rgb(255 255 255 / 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.6);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 0 0 0.5px rgb(15 23 42 / 0.12),
+    0 14px 36px -14px rgb(15 23 42 / 0.42);
+}
+
+/* Materialize: blur and scale arrive together, rather than a plain fade. */
+.materialize {
+  animation: pv-materialize 420ms var(--pv-settle) backwards;
+}
+@keyframes pv-materialize {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+    filter: blur(6px);
+  }
+}
+
+/* Scroll edges: the pages soften where they pass under the toolbars,
+   instead of a hard line. Only where floating chrome sits over them. */
+.edgeTop,
+.edgeBottom {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  height: 64px;
+  z-index: 10;
+}
+.edgeTop {
+  top: 0;
+  background: linear-gradient(to bottom, rgb(232 234 239 / 0.92), rgb(232 234 239 / 0));
+}
+.edgeBottom {
+  bottom: 0;
+  background: linear-gradient(to top, rgb(232 234 239 / 0.92), rgb(232 234 239 / 0));
+}
+
+/* ── Segmented control (Single | Two pages) ────────────────────────────── */
+
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.06);
+}
+.segmentThumb {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: calc(50% - 2px);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.14), 0 0 0 0.5px rgb(15 23 42 / 0.08);
+  transition: transform 380ms var(--pv-settle);
+  pointer-events: none;
+}
+.segmentThumb[data-two="true"] {
+  transform: translateX(100%);
+}
+:global([dir="rtl"]) .segmentThumb[data-two="true"] {
+  transform: translateX(-100%);
+}
+
+/* ── The chat panel: in from the right, out to the right ──────────────── */
+
+.panel {
+  width: var(--pv-panel);
+  transition: transform 380ms var(--pv-settle), opacity 380ms var(--pv-settle),
+    margin 380ms var(--pv-settle);
+}
+.panelHidden {
+  margin-inline-end: calc(var(--pv-panel) * -1);
+  transform: translateX(24px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 300ms var(--pv-leave), opacity 300ms var(--pv-leave),
+    margin 300ms var(--pv-leave);
+}
+:global([dir="rtl"]) .panelHidden {
+  transform: translateX(-24px);
+}
+
+/* The suggestions rise in a short stagger (--i = position). */
+.rise {
+  animation: pv-rise 380ms var(--pv-settle) backwards;
+  animation-delay: calc(120ms + var(--i, 0) * 40ms);
+}
+@keyframes pv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* The assistant's mark: a soft brand orb. */
+.orb {
+  background: radial-gradient(120% 120% at 30% 20%, #7b7bf0 0%, #4040c8 55%, #2c2c96 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 10px 24px -10px rgb(64 64 200 / 0.6);
+}
+
+/* ── Accessibility ─────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .materialize,
+  .rise {
+    animation: pv-fade 160ms ease backwards;
+  }
+  .stageLeaving {
+    animation: pv-fade-out 160ms ease forwards;
+  }
+  .panel,
+  .panelHidden,
+  .segmentThumb {
+    transition: opacity 160ms ease;
+  }
+  .panelHidden {
+    transform: none;
+  }
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+}
+@keyframes pv-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pv-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material {
+    background: #fff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .material {
+    background: #fff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1.5px solid rgb(15 23 42 / 0.7);
+  }
+  .sheet {
+    box-shadow: 0 0 0 1.5px rgb(15 23 42 / 0.8);
+  }
+}
