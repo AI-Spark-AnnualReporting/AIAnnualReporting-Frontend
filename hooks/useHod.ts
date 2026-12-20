@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { hodApi, HODSession, HODQuestion, ReviewStatus } from "@/lib/api/hod"
-import type { DepartmentShareState } from "@/lib/api/hod"
+import type { DepartmentShareState, QuestionUploadApplyBody } from "@/lib/api/hod"
 import { QUERY_KEYS } from "@/lib/constants"
 import { toast } from "sonner"
 
@@ -179,6 +179,42 @@ export function useAssignSession(sessionId: string) {
       toast.success("Questions assigned")
     },
     onError: (err: { message?: string }) => toast.error(err?.message || "Failed to assign questions"),
+  })
+}
+
+type ApiError = { response?: { data?: { detail?: string } }; message?: string }
+
+/** The server's own message for a failed request, else `fallback`. */
+export function apiErrorMessage(err: unknown, fallback: string): string {
+  const e = err as ApiError | null
+  return e?.response?.data?.detail || e?.message || fallback
+}
+
+// Reads an uploaded questions file. Saves nothing, so it doesn't join the
+// write queue; the pop-up shows any error itself.
+export function useParseQuestionUpload(sessionId: string) {
+  return useMutation({
+    mutationFn: (file: File) => hodApi.parseQuestionUpload(sessionId, file),
+  })
+}
+
+// Saves the upload choice. Not optimistic: the server gives the new questions
+// their ids and, after Assign, clears the draft and tells the person
+// answering. Queued behind other curation writes so it sees the final set.
+export function useApplyQuestionUpload(sessionId: string, afterAssign: boolean) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationKey: HOD_WRITE_KEY(sessionId),
+    mutationFn: (body: QuestionUploadApplyBody) =>
+      serializeWrite(sessionId, () => hodApi.applyQuestionUpload(sessionId, body)),
+    onSuccess: (session) => {
+      qc.setQueryData(QUERY_KEYS.HOD_SESSION(sessionId), session)
+      qc.invalidateQueries({ queryKey: ["hod", "sessions"] })
+      toast.success(
+        afterAssign ? "Questions changed. The team member has been told." : "Questions changed.",
+      )
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Couldn't change the questions.")),
   })
 }
 

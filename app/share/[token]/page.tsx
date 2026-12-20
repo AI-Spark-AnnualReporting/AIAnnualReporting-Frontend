@@ -443,6 +443,15 @@ export default function ClientSharePage({
     return ids
   }, [view, extraQuestions])
 
+  /** Questions Spark added after the client's last reply: the link marks them "New". */
+  const newQuestionIds = useMemo(() => {
+    const ids: string[] = []
+    for (const q of view?.payload.questions ?? []) {
+      if ((q as SurveyQuestion & { is_new?: boolean }).is_new) ids.push(q.id)
+    }
+    return ids
+  }, [view])
+
   /** The question as the link showed it, before any change of theirs. */
   const originalQuestion = (questionId: string): SurveyQuestion | undefined =>
     (view?.payload.questions ?? []).find((q) => q.id === questionId)
@@ -772,6 +781,7 @@ export default function ClientSharePage({
               onUndoEdit={undoQuestionEdit}
               showEditedBy={false}
               usedIn={view.stage === "department_questions" ? "the report" : "the brief"}
+              newQuestionIds={newQuestionIds}
             />
 
             {/* Anything we didn't think to ask. They write the question and

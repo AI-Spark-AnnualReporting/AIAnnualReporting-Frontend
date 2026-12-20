@@ -23,6 +23,8 @@ export interface HODQuestion {
   edited_by?: string | null
   /** The Lead added it after Assign & send; shown as "New" to the person answering. */
   added_after_assign?: boolean | null
+  /** "upload" when it came from the question upload; shown as "From document". */
+  source?: string | null
 }
 
 export interface HODAnswer {
@@ -73,6 +75,31 @@ export interface HODSession {
   } | null
   users?: { full_name?: string; email?: string } | null
 }
+
+// ── Question upload (Spark only) ───────────────────────────────────────────
+
+/** One question found in an uploaded file. */
+export interface UploadedQuestion {
+  text: string
+  /** Number (1-based) of an earlier question in the file it repeats. */
+  duplicate_of?: number | null
+  /** Id of the current question it matches. */
+  matches_question_id?: string | null
+}
+
+/** The questions found in an uploaded file. Nothing is saved yet. */
+export interface QuestionUploadParse {
+  filename: string
+  /** "ai" when the AI picked them out: the screen asks the user to check them. */
+  method: "rules" | "ai"
+  note?: string | null
+  questions: UploadedQuestion[]
+}
+
+/** The choice from the review screen. */
+export type QuestionUploadApplyBody =
+  | { mode: "replace_all"; questions: string[] }
+  | { mode: "swap"; swaps: { question_id: string; text: string }[]; added: string[] }
 
 export interface AssignableUser {
   user_id: string
@@ -149,6 +176,26 @@ export const hodApi = {
 
   approveAll: async (sessionId: string): Promise<HODSession> => {
     const { data } = await apiClient.post(`/hod/sessions/${sessionId}/questions/approve-all`)
+    return data.session
+  },
+
+  // Reads the file and returns its questions; saves nothing. Spark only.
+  parseQuestionUpload: async (sessionId: string, file: File): Promise<QuestionUploadParse> => {
+    const formData = new FormData()
+    formData.append("file", file)
+    // Drop the default JSON Content-Type so axios sets the multipart boundary.
+    // The AI may read the file, which can take a while.
+    const { data } = await apiClient.post(
+      `/hod/sessions/${sessionId}/question-upload/parse`,
+      formData,
+      { headers: { "Content-Type": undefined }, timeout: 120000 },
+    )
+    return data
+  },
+
+  // Saves the swaps or the replace-all choice. Spark only.
+  applyQuestionUpload: async (sessionId: string, body: QuestionUploadApplyBody): Promise<HODSession> => {
+    const { data } = await apiClient.post(`/hod/sessions/${sessionId}/question-upload/apply`, body)
     return data.session
   },
 
