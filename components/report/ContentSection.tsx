@@ -111,7 +111,7 @@ export function ContentSection({
   // text came from the AI there, so "written by you" would be wrong.
   // Also once a later batch updated them with department data (they then have
   // feeders): "written by you" was wrong there (bug 2026-12-10).
-  const aiDraftable = isAssistedStatement(sectionCode) || sectionCode === "about_company"
+  const aiDraftable = section.drafted_for_you === true
   const batchNo = section.batch_no ?? 0
   const updatedInLaterBatch = batchMode && aiDraftable && batchNo > 1 && (section.feeders ?? []).length > 0
   const draftedInBatchOne = (batchMode && aiDraftable && batchNo === 1) || updatedInLaterBatch
