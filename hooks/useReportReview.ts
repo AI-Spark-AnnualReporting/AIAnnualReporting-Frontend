@@ -90,6 +90,42 @@ export function useCompareVersions(
   })
 }
 
+/** The batch History: every batch sent to the client, newest first. */
+export function useBatchHistory(cycleId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-history"],
+    queryFn: () => reportReviewApi.batchHistory(cycleId),
+    enabled: !!cycleId && enabled,
+  })
+}
+
+/** What changed between two sent batches. Off while either number is null. */
+export function useCompareBatches(cycleId: string, from: number | null, to: number | null) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-compare", from, to],
+    queryFn: () => reportReviewApi.compareBatches(cycleId, from as number, to as number),
+    enabled: !!cycleId && from !== null && to !== null && from !== to,
+  })
+}
+
+/** What changed from a sent batch to a report version. Off while either number is null.
+ *  Batch 1 and Version 1 are different things, so equal numbers still compare. */
+export function useCompareBatchToReport(cycleId: string, batch: number | null, version: number | null) {
+  return useQuery({
+    queryKey: [...QUERY_KEYS.PM_REPORT_REVIEW(cycleId), "batch-to-report-compare", batch, version],
+    queryFn: () => reportReviewApi.compareBatchToReport(cycleId, batch as number, version as number),
+    enabled: !!cycleId && batch !== null && version !== null,
+  })
+}
+
+/** Downloads a sent batch as the designed Word file. */
+export function useDownloadBatchWord(cycleId: string) {
+  return useMutation({
+    mutationFn: (batchNo: number) => reportReviewApi.downloadBatchWord(cycleId, batchNo),
+    onError: (err: MutationError) => toast.error(err?.message || "Couldn't make the Word file."),
+  })
+}
+
 export function useDownloadVersionWord(cycleId: string, arabic = false) {
   return useMutation({
     mutationFn: (versionNo: number) => reportReviewApi.downloadWord(cycleId, versionNo, arabic),

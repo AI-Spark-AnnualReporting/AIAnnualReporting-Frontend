@@ -20,13 +20,14 @@ import {
 } from "@/components/hod/DepartmentClientShare"
 import { DepartmentHistoryButton } from "@/components/pm/KickoffHistoryPanel"
 import { AddQuestionAfterAssign } from "@/components/hod/AddQuestionAfterAssign"
+import { UploadQuestions } from "@/components/hod/UploadQuestions"
 import { ClientDocumentsList } from "@/components/share/ClientDocumentsList"
 import type { ClientSupportingDocument } from "@/lib/api/share"
 import { useAuth } from "@/contexts/AuthContext"
 import { QUERY_KEYS } from "@/lib/constants"
 import { formatDateTime } from "@/lib/utils"
-import type { AssignableUser, HODQuestion, HODSession } from "@/lib/api/hod"
-import { QuestionTag, QuestionBody } from "@/components/ui/question-text"
+import type { AssignableUser, HODAnswer, HODQuestion, HODSession } from "@/lib/api/hod"
+import { FromDocumentTag, QuestionTag, QuestionBody } from "@/components/ui/question-text"
 import { QUESTION_PLACEHOLDER, TOPIC_PLACEHOLDER, joinQuestion, splitQuestion } from "@/lib/questionText"
 import { dirOf } from "@/lib/lang"
 import {
@@ -65,6 +66,8 @@ export default function HODCuratePage() {
     if (prevWriting.current > 0 && writing === 0) {
       qc.invalidateQueries({ queryKey: QUERY_KEYS.HOD_SESSION(id) })
       qc.invalidateQueries({ queryKey: ["hod", "sessions"] })
+      // A change after the client replied also rewrites their link and reply.
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.HOD_CLIENT_SHARE(id) })
     }
     prevWriting.current = writing
   }, [writing, id, qc])
@@ -114,6 +117,11 @@ export default function HODCuratePage() {
     clientAnswerById.set(a.question_id, a.answer)
   }
   const clientRejectedIds = new Set(clientShare?.response?.rejected_question_ids ?? [])
+  // Once the client has replied (not approved yet), questions can be added or
+  // uploaded before approving or sending back; edits stay locked.
+  // Plan: hod-question-upload.md, "Change questions after the client replies".
+  const canAddAfterReply = clientShare?.status === "responded"
+  const clientAnswers: HODAnswer[] = clientShare?.response?.answers ?? []
 
   if (isLoading) {
     return <div className="flex items-center justify-center py-24 text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
@@ -168,6 +176,17 @@ export default function HODCuratePage() {
         historyButton={
           isSpark ? <DepartmentHistoryButton sessionId={id} title={`${deptName} questions`} /> : null
         }
+        uploadButton={
+          isSpark ? (
+            <UploadQuestions
+              sessionId={id}
+              questions={questions}
+              answers={session.answers ?? []}
+              afterAssign
+              deptName={deptName}
+            />
+          ) : null
+        }
         onBack={() => router.push("/hod")}
         onAnswer={() => router.push("/department")}
         onReview={() => router.push(`/hod/sessions/${id}/review`)}
@@ -201,6 +220,17 @@ export default function HODCuratePage() {
               recorded too, not only what happens with the client. */}
           {(clientShare || clientState?.required) && (
             <DepartmentHistoryButton sessionId={id} title={`${deptName} questions`} />
+          )}
+          {/* Spark only; before sending, or once the client replied (plan: hod-question-upload). */}
+          {(!locked || canAddAfterReply) && isSpark && (
+            <UploadQuestions
+              sessionId={id}
+              questions={questions}
+              answers={canAddAfterReply ? clientAnswers : session.answers ?? []}
+              afterAssign={false}
+              clientReplied={canAddAfterReply}
+              deptName={deptName}
+            />
           )}
           {!locked && (
             <button
@@ -259,7 +289,7 @@ export default function HODCuratePage() {
                   {/* Topic tag left, review status right — the status is the
                       thing being acted on here, so it sits at the edge. */}
                   <div className="flex items-start justify-between gap-2">
-                    {topic ? <QuestionTag topic={topic} /> : <span />}
+                    <QuestionTags topic={topic} fromDocument={q.source === "upload"} />
                     <StatusPill status={status} />
                   </div>
                   {editing ? (
@@ -342,7 +372,7 @@ export default function HODCuratePage() {
         })}
 
         {/* Add a question */}
-        {locked ? null : adding ? (
+        {locked && !canAddAfterReply ? null : adding ? (
           <div className="rounded-2xl border border-[#4040c8] bg-white p-4">
             <input
               value={newTopic}
@@ -360,6 +390,7 @@ export default function HODCuratePage() {
             />
             <p className="mt-1.5 text-[11px] text-slate-400">
               The topic becomes the question&apos;s tag.
+              {canAddAfterReply && " It goes on the client's link marked New, ready if you send it back."}
             </p>
             <div className="mt-2 flex justify-end gap-2">
               <button onClick={() => { setAdding(false); setNewTopic(""); setNewText("") }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
@@ -452,7 +483,7 @@ export default function HODCuratePage() {
 /** The page after the questions were sent: read-only, saying to whom and
  *  when, with the way on. */
 function SentView({
-  session, questions, title, mine, clientDocuments, historyButton, onBack, onAnswer, onReview,
+  session, questions, title, mine, clientDocuments, historyButton, uploadButton, onBack, onAnswer, onReview,
 }: {
   session: HODSession
   questions: HODQuestion[]
@@ -461,6 +492,8 @@ function SentView({
   clientDocuments: ClientSupportingDocument[]
   /** Spark-led sessions: the History stays readable after Assign & send. */
   historyButton?: React.ReactNode
+  /** Spark only: upload questions, shown until the department is approved. */
+  uploadButton?: React.ReactNode
   /** Sent to the person viewing: they answer them next. */
   mine: boolean
   onBack: () => void
@@ -525,6 +558,7 @@ function SentView({
           <span className="text-xs font-semibold text-slate-500">
             {sent.length} sent · {rejected} rejected
           </span>
+          {stage !== "approved" && uploadButton}
           {historyButton}
         </div>
       </div>
@@ -574,7 +608,7 @@ function SentView({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    {topic ? <QuestionTag topic={topic} /> : <span />}
+                    <QuestionTags topic={topic} fromDocument={q.source === "upload"} />
                     <span
                       className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold tracking-wide ${isRejected ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-700"}`}
                     >
@@ -764,6 +798,16 @@ function ClientAnswer({ answer }: { answer: string | undefined }) {
     <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
       <p className="text-[10px] font-bold tracking-wider text-slate-500">CLIENT&apos;S ANSWER</p>
       <p dir={dirOf(answer)} className="mt-0.5 whitespace-pre-line text-sm text-slate-700">{answer}</p>
+    </div>
+  )
+}
+
+/** The pills left of a question's status: its topic, and "From document" when it came from an upload. */
+function QuestionTags({ topic, fromDocument }: { topic: string | null | undefined; fromDocument: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {topic && <QuestionTag topic={topic} />}
+      {fromDocument && <FromDocumentTag />}
     </div>
   )
 }

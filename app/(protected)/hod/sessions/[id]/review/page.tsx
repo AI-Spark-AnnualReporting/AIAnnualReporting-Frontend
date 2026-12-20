@@ -13,6 +13,8 @@ import { ArrowLeft, Check, Send, X, Loader2, Info, CircleSlash, FileText, ListCh
 import { ClaimLine } from "@/components/report/ClaimLine"
 import { cn } from "@/lib/utils"
 import { AddQuestionAfterAssign } from "@/components/hod/AddQuestionAfterAssign"
+import { UploadQuestions } from "@/components/hod/UploadQuestions"
+import { useAuth } from "@/contexts/AuthContext"
 
 const isNA = (a: string) => a.trim().toUpperCase().startsWith("N/A")
 
@@ -46,6 +48,8 @@ export default function HODReviewPage() {
   const router = useRouter()
   const { data: session, isLoading, isError, refetch } = useHODSession(id)
   const review = useReviewAnswers(id)
+  const { user: me } = useAuth()
+  const isSpark = me?.role === "spark_internal"
   // Approving and sending back both go through an AI step on the server
   // (it reads the answers), so both wait when the company can't afford it.
   const reviewCredits = useAiStep("annual.documents")
@@ -291,6 +295,18 @@ export default function HODReviewPage() {
           answers back with the draft cleared (plan: hod-add-question-after-assign). */}
       {canAddQuestion && activeTab === "answers" && (
         <div className="mb-6">
+          {/* Spark only: swap questions or replace them all from a file (plan: hod-question-upload). */}
+          {isSpark && (
+            <div className="mb-3 flex justify-end">
+              <UploadQuestions
+                sessionId={session.session_id}
+                questions={session.questions || []}
+                answers={session.answers ?? []}
+                afterAssign
+                deptName={dept}
+              />
+            </div>
+          )}
           <AddQuestionAfterAssign sessionId={session.session_id} deptName={dept} />
         </div>
       )}

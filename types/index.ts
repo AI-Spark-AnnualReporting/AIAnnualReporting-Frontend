@@ -177,14 +177,22 @@ export interface CycleReportSection {
   base_text?: string | null
   base_file_name?: string | null
   base_fiscal_year?: number | null
+  /** Chairman's / CEO's statement or About the Company, found by the backend (also by title in a company's own outline). Batch 1 drafts it from last year's text. */
+  drafted_for_you?: boolean
+  /** The Builder offers "Draft it for me": Chairman's / CEO's statement or another leader's message (e.g. CFO's Review), decided by the backend. */
+  assisted_statement?: boolean
   // Figures kept from last year that are still in the text: the PM checks them.
   carried_over_figures?: string[]
   // Figures from last year the draft left out (this year gave no new value).
   dropped_figures?: string[]
 }
 
-/** Where a "Drafted for you" section's starting text came from. */
-export type BaseTextSource = "previous_cycle" | "company_description" | "upload"
+/**
+ * Where a "Drafted for you" section's starting text came from. "previous_report"
+ * is the previous annual report the client uploaded; "previous_cycle" is an
+ * approved report made in this app. The newer of the two is used.
+ */
+export type BaseTextSource = "previous_cycle" | "previous_report" | "company_description" | "upload"
 
 /** Paragraphs (the default), bullet points, or the AI chooses. */
 export type WritingStyle = "paragraphs" | "bullets" | "ai"

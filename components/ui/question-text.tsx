@@ -9,6 +9,15 @@ export function QuestionTag({ topic }: { topic: string }) {
   )
 }
 
+/** Marks a question that came from an uploaded file (HOD question upload). */
+export function FromDocumentTag() {
+  return (
+    <span className="inline-flex items-center rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-teal-700">
+      From document
+    </span>
+  )
+}
+
 /**
  * A question with its guidance (Long questions) in smaller grey text below.
  * Drops into an existing `<p>`/`<h2>`, like QuestionText. Short questions
