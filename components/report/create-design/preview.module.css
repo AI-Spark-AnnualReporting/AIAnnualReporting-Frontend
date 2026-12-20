@@ -51,6 +51,13 @@
   pointer-events: auto;
 }
 
+/* The TanStack Query devtools button (dev builds only, never in production)
+   sits bottom-right on top of the chat's Send button. Hidden while this
+   preview is open; it is back everywhere else. */
+:global(body):has(.preview) :global(.tsqd-open-btn-container) {
+  display: none;
+}
+
 /* ...and leave along the same path. The grey layer stays until the end, so
    the second click of a double-click on Back lands on it, not on the app. */
 .stageLeaving {
