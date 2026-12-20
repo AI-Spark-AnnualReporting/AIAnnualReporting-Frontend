@@ -117,7 +117,10 @@ export function ContentSection({
   const aiDraftable = section.drafted_for_you === true
   const batchNo = section.batch_no ?? 0
   const updatedInLaterBatch = batchMode && aiDraftable && batchNo > 1 && (section.feeders ?? []).length > 0
-  const draftedInBatchOne = (batchMode && aiDraftable && batchNo === 1) || updatedInLaterBatch
+  // base_source is set only when the AI drafted it: a "Document later" section
+  // (Batch 1 "Choose source") has none and gets the normal "written by you" note.
+  const draftedInBatchOne =
+    (batchMode && aiDraftable && batchNo === 1 && !!section.base_source) || updatedInLaterBatch
   // Batch 1 drafts start from last year's text (user decision 2026-12-14).
   // Figures it kept because this year had no new value are flagged until the
   // PM changes them or a later batch brings this year's value.

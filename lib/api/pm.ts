@@ -707,7 +707,15 @@ export interface BatchChoicesInput {
   links: Record<string, string[]>
   /** Section code → writing style. */
   styles: Record<string, WritingStyle>
+  /** Batch 1 only: "Draft it for me" section code → where its text comes from. */
+  sources?: Record<string, BatchOneSource>
 }
+
+/**
+ * Batch 1 "Choose source" on a "Draft it for me" section: the AI drafts it,
+ * or the PM adds a document later in the Report Builder.
+ */
+export type BatchOneSource = "draft" | "later"
 
 export interface BatchChoices extends BatchChoicesInput {
   batch_no: number
@@ -1384,8 +1392,8 @@ export const pmApi = {
   // its writing style. Sections left out are taken out of Batch 1.
   setBatchOne: async (
     cycleId: string,
-    // No writing style for the "Draft it for me" sections.
-    sections: { section_code: string; writing_style?: WritingStyle }[],
+    // No writing style for the "Draft it for me" sections; they send a source instead.
+    sections: { section_code: string; writing_style?: WritingStyle; source?: BatchOneSource }[],
   ): Promise<string[]> => {
     const { data } = await apiClient.put<{ section_codes: string[] }>(
       `/pm/cycles/${cycleId}/batches/1/sections`,

@@ -32,6 +32,7 @@ import {
   pmApi,
   type BaseTextStatus,
   type BatchChoices,
+  type BatchOneSource,
   type ConceptMessage,
   type SuggestedTheme,
 } from "@/lib/api/pm"
@@ -180,8 +181,12 @@ function BatchOneSteps({
   const [styles, setStyles] = useState<Record<string, WritingStyle>>(
     () => savedChoices?.styles ?? {},
   )
+  // "Choose source" on the "Draft it for me" sections (plan batch-one-source-dropdown.md).
+  const [sources, setSources] = useState<Record<string, BatchOneSource>>(
+    () => savedChoices?.sources ?? {},
+  )
   // Auto-saved on the server; nothing moves forward half-saved (user decision 2026-12-10).
-  const save = useBatchChoicesAutoSave(cycleId, 1, { sections: ticked, links: {}, styles })
+  const save = useBatchChoicesAutoSave(cycleId, 1, { sections: ticked, links: {}, styles, sources })
   const allSaved = save.status === "saved"
   // The consent box before "Go ahead" (Stage 1 wording: the client has not
   // chosen its concept messages yet).
@@ -216,9 +221,12 @@ function BatchOneSteps({
   const styleOf = (s: CycleReportSection): WritingStyle | null =>
     styles[s.section_code] ?? s.writing_style ?? null
   const tickedSections = candidates.filter((s) => ticked.includes(s.section_code))
+  const sourceOf = (s: CycleReportSection): BatchOneSource | undefined => sources[s.section_code]
+  // A "Draft it for me" section the PM chose "Document later" for: filled in the Builder.
+  const isDocumentLater = (s: CycleReportSection) => isDraftedForYou(s) && sourceOf(s) === "later"
   // Only these are written by the AI; the PM fills the rest in the Builder
   // (user decision 2026-12-10).
-  const aiSections = tickedSections.filter(aiWritesInBatchOne)
+  const aiSections = tickedSections.filter((s) => aiWritesInBatchOne(s) && !isDocumentLater(s))
   // The "Draft it for me" sections (statements, About the Company) have no writing style.
   const needingStyle = aiSections.filter((s) => !isDraftedForYou(s) && !styleOf(s))
   const missingStyle = needingStyle.length > 0
@@ -231,11 +239,20 @@ function BatchOneSteps({
   const [baseTextErrors, setBaseTextErrors] = useState<Record<string, string>>({})
   const baseTextOf = (code: string) => baseTexts.data?.find((b) => b.section_code === code)
   const draftedInBatch = tickedSections.filter(isDraftedForYou)
-  const needingBaseText = draftedInBatch.filter((s) => baseTextOf(s.section_code)?.state === "missing")
+  const needingSource = draftedInBatch.filter((s) => !sourceOf(s))
+  const missingSource = needingSource.length > 0
+  // Only "Draft it for me" needs last year's text; "Document later" needs nothing.
+  const draftingInBatch = draftedInBatch.filter((s) => sourceOf(s) === "draft")
+  const needingBaseText = draftingInBatch.filter((s) => baseTextOf(s.section_code)?.state === "missing")
   const missingBaseText = needingBaseText.length > 0
-  const baseTextsLoading = draftedInBatch.length > 0 && !baseTexts.data
+  const baseTextsLoading = draftingInBatch.length > 0 && !baseTexts.data
   const canContinue =
-    tickedSections.length > 0 && !missingStyle && !missingBaseText && !baseTextsLoading && allSaved
+    tickedSections.length > 0 &&
+    !missingStyle &&
+    !missingSource &&
+    !missingBaseText &&
+    !baseTextsLoading &&
+    allSaved
 
   const runBaseText = async (code: string, action: () => Promise<unknown>) => {
     setBaseTextBusy(code)
@@ -275,6 +292,7 @@ function BatchOneSteps({
         tickedSections.map((s) => ({
           section_code: s.section_code,
           writing_style: aiWritesInBatchOne(s) && !isDraftedForYou(s) ? styleOf(s)! : undefined,
+          source: isDraftedForYou(s) ? sourceOf(s) : undefined,
         })),
       )
     } catch (err) {
@@ -352,6 +370,11 @@ function BatchOneSteps({
                   {needingStyle.length} need a writing style
                 </span>
               )}
+              {missingSource && (
+                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                  {needingSource.length} need{needingSource.length === 1 ? "s" : ""} a source
+                </span>
+              )}
               {missingBaseText && (
                 <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
                   {needingBaseText.length} need{needingBaseText.length === 1 ? "s" : ""} last year&apos;s text
@@ -367,6 +390,10 @@ function BatchOneSteps({
               <>
                 AI-written sections: pick a writing style. The AI writes them from the company description, the
                 strategic brief and the concept messages; no department is needed.
+              </>,
+              <>
+                &quot;Draft it for me&quot; sections: choose a source. The AI drafts it from last year&apos;s
+                text, or you add a document later in the Report Builder.
               </>,
               <>Other sections need no picks: you fill them in the Report Builder.</>,
             ]}
@@ -388,19 +415,24 @@ function BatchOneSteps({
               onToggle: toggle,
               renderBaseText,
               needsBaseText: needingBaseText.map((s) => s.section_code),
+              sourceOf: (code) => sources[code],
+              onSourceChange: (code, source) => setSources((prev) => ({ ...prev, [code]: source })),
+              needsSource: needingSource.map((s) => s.section_code),
             }}
           />
 
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <AddSectionPicker cycleId={cycleId} departments={departments} batchOneScreen />
             <div className="flex items-center gap-3">
-              {tickedSections.length === 0 || missingStyle || missingBaseText ? (
+              {tickedSections.length === 0 || missingStyle || missingSource || missingBaseText ? (
                 <span className="hidden text-xs text-amber-700 sm:block">
                   {tickedSections.length === 0
                     ? "Put at least one section in Batch 1 to continue."
                     : missingStyle
                       ? "Choose a writing style for every Batch 1 section to continue."
-                      : `Upload last year's ${needingBaseText.map((s) => s.title).join(" and ")} to continue.`}
+                      : missingSource
+                        ? `Choose a source for ${needingSource.map((s) => s.title).join(" and ")} to continue.`
+                        : `Upload last year's ${needingBaseText.map((s) => s.title).join(" and ")} to continue.`}
                 </span>
               ) : (
                 !allSaved && <BatchSaveStatus save={save} />
@@ -422,6 +454,7 @@ function BatchOneSteps({
             cycle={cycle}
             sections={tickedSections}
             styleOf={styleOf}
+            sourceOf={sourceOf}
             baseTextOf={baseTextOf}
             isRtl={isRtl}
           />
@@ -541,12 +574,14 @@ function ConsentStep({
   cycle,
   sections,
   styleOf,
+  sourceOf,
   baseTextOf,
   isRtl,
 }: {
   cycle: CycleForBatchOne
   sections: CycleReportSection[]
   styleOf: (s: CycleReportSection) => WritingStyle | null
+  sourceOf: (s: CycleReportSection) => BatchOneSource | undefined
   /** What each "Drafted for you" section starts from. */
   baseTextOf: (sectionCode: string) => BaseTextStatus | undefined
   isRtl: boolean
@@ -560,6 +595,7 @@ function ConsentStep({
       <BatchOneSummary
         sections={sections}
         styleOf={styleOf}
+        sourceOf={sourceOf}
         baseTextOf={baseTextOf}
         messageCount={messageCount}
         isRtl={isRtl}
@@ -597,17 +633,21 @@ function ConsentStep({
 function BatchOneSummary({
   sections,
   styleOf,
+  sourceOf,
   baseTextOf,
   messageCount,
   isRtl,
 }: {
   sections: CycleReportSection[]
   styleOf: (s: CycleReportSection) => WritingStyle | null
+  sourceOf: (s: CycleReportSection) => BatchOneSource | undefined
   baseTextOf: (sectionCode: string) => BaseTextStatus | undefined
   messageCount: number
   isRtl: boolean
 }) {
-  const anyDrafted = sections.some(isDraftedForYou)
+  // Drafted by the AI now: "Draft it for me" with the "Draft it for me" source.
+  const draftsNow = (s: CycleReportSection) => isDraftedForYou(s) && sourceOf(s) !== "later"
+  const anyDrafted = sections.some(draftsNow)
   return (
     <div className="rounded-2xl border border-indigo-100 bg-white p-6 shadow-sm">
       <div className="flex items-center justify-between gap-3">
@@ -637,7 +677,7 @@ function BatchOneSummary({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-slate-900">{s.title}</span>
-              {isDraftedForYou(s) && (
+              {draftsNow(s) && (
                 // English label inside a row that may be right-to-left: keep the
                 // words in order, but align it with the title.
                 <span
@@ -648,7 +688,7 @@ function BatchOneSummary({
                 </span>
               )}
             </span>
-            <SectionWayBadge section={s} styleOf={styleOf} />
+            <SectionWayBadge section={s} styleOf={styleOf} documentLater={!draftsNow(s) && isDraftedForYou(s)} />
           </li>
         ))}
       </ol>
@@ -680,10 +720,20 @@ function baseTextLabel(status: BaseTextStatus | undefined): string {
 function SectionWayBadge({
   section,
   styleOf,
+  documentLater,
 }: {
   section: CycleReportSection
   styleOf: (s: CycleReportSection) => WritingStyle | null
+  /** A "Draft it for me" section the PM chose "Document later" for. */
+  documentLater: boolean
 }) {
+  if (documentLater) {
+    return (
+      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+        You add it later
+      </span>
+    )
+  }
   if (isDraftedForYou(section)) {
     return (
       <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-medium text-indigo-700">

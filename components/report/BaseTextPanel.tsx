@@ -1,9 +1,7 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { CheckCircle2, FileText, Loader2, Upload } from "lucide-react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ProsePreview } from "@/components/ui/prose-preview"
+import { useRef } from "react"
+import { FileText, Loader2, Upload } from "lucide-react"
 import type { ApiError } from "@/lib/api/client"
 import type { BaseTextStatus } from "@/lib/api/pm"
 import { cn } from "@/lib/utils"
@@ -17,6 +15,8 @@ const ACCEPTED = ".docx,.doc,.txt"
  * (user decision 2026-12-14). Found in the previous report, the company
  * description (About the Company only), an uploaded file, or missing — then
  * an upload is required before Batch 1 can go ahead.
+ * Shown only when the PM chose "Draft it for me" as the source. No Preview and
+ * no "Use a file instead" (user decision 2026-12-20, plan batch-one-source-dropdown.md).
  */
 export function BaseTextPanel({
   status,
@@ -32,7 +32,6 @@ export function BaseTextPanel({
   onRemove: () => void
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
-  const [previewOpen, setPreviewOpen] = useState(false)
 
   if (!status) {
     return (
@@ -59,16 +58,6 @@ export function BaseTextPanel({
     />
   )
   const link = "text-xs font-medium text-indigo-600 hover:underline disabled:opacity-50"
-  const preview = status.text ? (
-    <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle><bdi>{status.title}</bdi>: the text the AI starts from</DialogTitle>
-        </DialogHeader>
-        <ProsePreview content={status.text} />
-      </DialogContent>
-    </Dialog>
-  ) : null
 
   if (status.state === "missing") {
     return (
@@ -106,7 +95,6 @@ export function BaseTextPanel({
     return (
       <div className="space-y-2">
         {fileInputEl}
-        {preview}
         <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 p-2.5">
           <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
           <div className="min-w-0 flex-1">
@@ -118,9 +106,6 @@ export function BaseTextPanel({
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
         </div>
         <div className="flex gap-3">
-          <button type="button" className={link} onClick={() => setPreviewOpen(true)}>
-            Preview
-          </button>
           <button type="button" className={link} onClick={pickFile} disabled={busy}>
             Replace
           </button>
@@ -139,26 +124,7 @@ export function BaseTextPanel({
   }
 
   // Found: the uploaded previous report, the previous report in this app, or the company description.
-  const from = foundTextOrigin(status)
-  return (
-    <div className="space-y-1.5">
-      {fileInputEl}
-      {preview}
-      <p className="inline-flex items-start gap-1.5 text-xs text-slate-600">
-        <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-green-600" />
-        <span>{from} The AI updates it for this year.</span>
-      </p>
-      <div className="flex gap-3 ps-[18px]">
-        <button type="button" className={link} onClick={() => setPreviewOpen(true)}>
-          Preview
-        </button>
-        <button type="button" className={link} onClick={pickFile} disabled={busy}>
-          {busy ? "Reading the file…" : "Use a file instead"}
-        </button>
-      </div>
-      {error && <p className="text-xs text-red-600">{error}</p>}
-    </div>
-  )
+  return <p className="text-xs leading-relaxed text-slate-600">{foundTextSentence(status)}</p>
 }
 
 /** The message to show for a failed upload or remove. */
@@ -166,15 +132,19 @@ export function baseTextError(err: unknown): string {
   return (err as ApiError)?.message || "That didn't work. Try again."
 }
 
-/** Where a found starting text comes from, as one sentence. */
-function foundTextOrigin(status: BaseTextStatus): string {
-  if (status.state === "company_description") return "Starts from the company description."
-  if (status.state === "previous_report") {
-    return status.fiscal_year
-      ? `Starts from the uploaded FY${status.fiscal_year} annual report.`
-      : "Starts from the uploaded annual report."
+const UPDATED_WITH = "with this year's strategic brief and concept messages."
+
+/** What the AI does with a found starting text, as one sentence. */
+export function foundTextSentence(status: BaseTextStatus): string {
+  if (status.state === "company_description") {
+    return `The AI updates the company description ${UPDATED_WITH}`
   }
-  return status.fiscal_year
-    ? `Starts from the FY${status.fiscal_year} report in this app.`
-    : "Starts from last year's text (previous report in this app)."
+  if (status.state === "previous_report") {
+    const report = status.fiscal_year
+      ? `the uploaded FY${status.fiscal_year} annual report`
+      : "the uploaded annual report"
+    return `The AI updates last year's text from ${report} ${UPDATED_WITH}`
+  }
+  const report = status.fiscal_year ? `the FY${status.fiscal_year} report in this app` : "last year's report in this app"
+  return `The AI updates last year's text from ${report} ${UPDATED_WITH}`
 }

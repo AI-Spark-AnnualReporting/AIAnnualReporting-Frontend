@@ -46,6 +46,8 @@ import {
   type PendingSources,
 } from "@/lib/pendingSectionSources"
 import { FeederPicker, type FeederDepartment } from "./FeederPicker"
+import { BatchOneSourcePicker, DOCUMENT_LATER_TEXT } from "./BatchOneSourcePicker"
+import type { BatchOneSource } from "@/lib/api/pm"
 
 interface PlanSectionGridProps {
   cycleId: string
@@ -77,6 +79,11 @@ export interface BatchOneChoice {
   renderBaseText?: (sectionCode: string) => ReactNode
   /** "Drafted for you" sections in Batch 1 still missing last year's text (amber, like other blockers). */
   needsBaseText?: string[]
+  /** "Drafted for you" sections: the source the PM chose ("Choose source"), if any. */
+  sourceOf?: (sectionCode: string) => BatchOneSource | undefined
+  onSourceChange?: (sectionCode: string, source: BatchOneSource) => void
+  /** "Drafted for you" sections in Batch 1 with no source chosen yet (amber, blocks Continue). */
+  needsSource?: string[]
 }
 
 /**
@@ -297,6 +304,11 @@ function SectionTile({
   const needsMode = !onBatchScreen && !section.mode_confirmed && !pendingMode
   // Batch 1: a "Drafted for you" section with no last-year text blocks Go ahead.
   const needsBaseText = inBatchOne && !!batchOne?.needsBaseText?.includes(section.section_code)
+  // Batch 1: a "Drafted for you" section's chosen source; one with none blocks Continue.
+  const startSource = statementOnBatchScreen ? batchOne?.sourceOf?.(section.section_code) : undefined
+  const needsStartSource = inBatchOne && !!batchOne?.needsSource?.includes(section.section_code)
+  // "Document later": the AI doesn't write it in Batch 1, so it needs no writing style.
+  const documentLater = statementOnBatchScreen && startSource === "later"
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
   // On the Batch 1 screen only the Batch 1 sections need one now.
@@ -304,7 +316,7 @@ function SectionTile({
     !readOnly &&
     showsStyle &&
     (!onBatchScreen ||
-      (inBatchOne && aiWritesInBatchOne(section)) ||
+      (inBatchOne && aiWritesInBatchOne(section) && !documentLater) ||
       (inLaterBatch && laterKind === "new" && aiWritesInLaterBatch(section))) &&
     !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
@@ -313,7 +325,7 @@ function SectionTile({
   const removing = useIsRemoving(cycleId, section.section_code)
   // On a batch screen a section the PM fills has no writing style to pick.
   const filledByPm =
-    (!!batchOne && !aiWritesInBatchOne(section)) ||
+    (!!batchOne && (!aiWritesInBatchOne(section) || documentLater)) ||
     (!!laterBatch && laterKind === "new" && !aiWritesInLaterBatch(section))
 
   return (
@@ -324,12 +336,12 @@ function SectionTile({
       className={cn(
         "group relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all",
         "hover:shadow-md",
-        (needsSource || needsMode || needsStyle || needsBaseText) && "border-amber-200",
+        (needsSource || needsMode || needsStyle || needsBaseText || needsStartSource) && "border-amber-200",
         isDragging && "z-10 opacity-60 shadow-lg ring-2 ring-indigo-300",
         removing && "pointer-events-none opacity-40",
       )}
     >
-      {(needsSource || needsMode || needsStyle || needsBaseText) && (
+      {(needsSource || needsMode || needsStyle || needsBaseText || needsStartSource) && (
         <div className="absolute left-0 top-0 h-full w-1 rounded-l-2xl bg-amber-400" />
       )}
       {/* dir on the row so the drag handle, the "01" number chip and the badges
@@ -423,18 +435,21 @@ function SectionTile({
               )
             )
           ) : onBatchScreen ? (
-            inBatchOne && (
-              <>
-                <p className="text-xs italic text-slate-500">
-                  {!aiWritesInBatchOne(section)
-                    ? FILLED_BY_PM_TEXT
-                    : statementOnBatchScreen
-                    ? "Drafted by the AI from last year's text, updated with the strategic brief and the concept messages, in the company's tone."
-                    : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
-                </p>
-                {statementOnBatchScreen && batchOne?.renderBaseText?.(section.section_code)}
-              </>
-            )
+            inBatchOne &&
+            (statementOnBatchScreen ? (
+              <BatchOneStart
+                title={section.title}
+                source={startSource}
+                onChange={(next) => batchOne?.onSourceChange?.(section.section_code, next)}
+                baseText={batchOne?.renderBaseText?.(section.section_code)}
+              />
+            ) : (
+              <p className="text-xs italic text-slate-500">
+                {!aiWritesInBatchOne(section)
+                  ? FILLED_BY_PM_TEXT
+                  : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
+              </p>
+            ))
           ) : (
           <FeederArea
             section={section}
@@ -587,6 +602,31 @@ function ModePicker({
         })}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * Batch 1, a "Drafted for you" section: "Starts from [Choose source]", then
+ * last year's text (Draft it for me) or the Document later line.
+ */
+function BatchOneStart({
+  title,
+  source,
+  onChange,
+  baseText,
+}: {
+  title: string
+  source: BatchOneSource | undefined
+  onChange: (source: BatchOneSource) => void
+  baseText: ReactNode
+}) {
+  return (
+    <div className="space-y-2">
+      <BatchOneSourcePicker title={title} source={source} onChange={onChange} />
+      {source === "draft" && baseText}
+      {source === "later" && <p className="text-xs leading-relaxed text-slate-600">{DOCUMENT_LATER_TEXT}</p>}
+      {!source && <p className="text-xs text-amber-700">Choose how this section starts.</p>}
+    </div>
   )
 }
 
