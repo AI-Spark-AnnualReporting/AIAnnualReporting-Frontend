@@ -52,8 +52,8 @@
 }
 
 /* The TanStack Query devtools button (dev builds only, never in production)
-   sits bottom-right on top of the chat's Send button. Hidden while this
-   preview is open; it is back everywhere else. */
+   sits bottom-right over the page area. Hidden while a full-screen
+   preview or the Custom Design screen is open; it is back everywhere else. */
 :global(body):has(.preview) :global(.tsqd-open-btn-container) {
   display: none;
 }
@@ -179,6 +179,40 @@
   transform: translateX(-24px);
 }
 
+/* The Custom Design chat sits on the LEFT, so it leaves to the left and comes
+   back from the left (same path both ways). */
+.panelLeft.panelHidden {
+  margin-inline-end: 0;
+  margin-inline-start: calc(var(--pv-panel) * -1);
+  transform: translateX(-24px);
+}
+:global([dir="rtl"]) .panelLeft.panelHidden {
+  transform: translateX(24px);
+}
+
+/* An empty page waiting for the concept: paper with a soft dashed edge. */
+.sheetEmpty {
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.55);
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.08);
+  background-image: repeating-linear-gradient(
+    135deg, rgb(15 23 42 / 0.025) 0 1px, transparent 1px 10px
+  );
+}
+
+/* The two choice cards on the Create Design entry screen: they lift a little
+   under the pointer and dip the instant they are pressed. */
+.choiceCard {
+  transition: transform 100ms ease-out, box-shadow 220ms var(--pv-settle, ease),
+    border-color 150ms ease;
+}
+.choiceCard:hover {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 22px 44px -22px rgb(15 23 42 / 0.35);
+}
+.choiceCard:active {
+  transform: scale(0.985);
+}
+
 /* The suggestions rise in a short stagger (--i = position). */
 .rise {
   animation: pv-rise 380ms var(--pv-settle) backwards;
@@ -213,10 +247,12 @@
   .segmentThumb {
     transition: opacity 160ms ease;
   }
-  .panelHidden {
+  .panelHidden,
+  .panelLeft.panelHidden {
     transform: none;
   }
-  .press:active:not(:disabled) {
+  .press:active:not(:disabled),
+  .choiceCard:active {
     transform: none;
   }
 }
@@ -246,7 +282,8 @@
     backdrop-filter: none;
     border: 1.5px solid rgb(15 23 42 / 0.7);
   }
-  .sheet {
+  .sheet,
+  .sheetEmpty {
     box-shadow: 0 0 0 1.5px rgb(15 23 42 / 0.8);
   }
 }

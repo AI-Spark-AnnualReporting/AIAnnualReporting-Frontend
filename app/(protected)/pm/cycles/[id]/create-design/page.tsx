@@ -1,13 +1,13 @@
 "use client"
 
-import Link from "next/link"
-import { use } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Suspense, use } from "react"
 
 import { RouteGuard } from "@/components/auth/RouteGuard"
+import { ApprovedForDesign } from "@/components/report/create-design/ApprovedForDesign"
 import { CreateDesignShell } from "@/components/report/create-design/CreateDesignShell"
-import { Button } from "@/components/ui/button"
+import { DesignModeChoice } from "@/components/report/create-design/DesignModeChoice"
 import { PageLoader } from "@/components/ui/spinner"
-import { useReportApproval } from "@/hooks/useReportBuilder"
 
 export default function CreateDesignPage({
   params,
@@ -17,32 +17,35 @@ export default function CreateDesignPage({
   const { id } = use(params)
   return (
     <RouteGuard allowedRoles={["project_manager", "admin"]}>
-      <ApprovedOnly cycleId={id} />
+      <ApprovedForDesign cycleId={id}>
+        {/* useSearchParams needs a Suspense boundary in the App Router. */}
+        <Suspense fallback={<PageLoader />}>
+          <TemplatesOrChoice cycleId={id} />
+        </Suspense>
+      </ApprovedForDesign>
     </RouteGuard>
   )
 }
 
-/** Opens the designer only once the report is approved.
- *  The server refuses every Create Design call before then, so without this a
- *  direct link or a bookmark would open a screen full of errors. */
-function ApprovedOnly({ cycleId }: { cycleId: string }) {
-  const approval = useReportApproval(cycleId)
+/**
+ * Asks "templates or custom?" every time Create Design opens. Templates puts
+ * `?mode=templates` in the address, so a refresh stays on the templates screen
+ * instead of asking again.
+ *
+ * @param cycleId the reporting cycle
+ */
+function TemplatesOrChoice({ cycleId }: { cycleId: string }) {
+  const router = useRouter()
+  const mode = useSearchParams().get("mode")
+  const base = `/pm/cycles/${cycleId}/create-design`
 
-  if (approval.isLoading) return <PageLoader />
+  if (mode === "templates") return <CreateDesignShell cycleId={cycleId} />
 
-  if (!approval.data?.locked) {
-    return (
-      <div className="mx-auto mt-24 max-w-md space-y-4 text-center">
-        <h1 className="text-lg font-semibold">Create Design isn&apos;t open yet</h1>
-        <p className="text-sm text-muted-foreground">
-          The report is approved first, then its design can be created.
-        </p>
-        <Link href={`/pm/cycles/${cycleId}/report`}>
-          <Button variant="outline" size="sm">Back to the report</Button>
-        </Link>
-      </div>
-    )
-  }
-
-  return <CreateDesignShell cycleId={cycleId} />
+  return (
+    <DesignModeChoice
+      cycleId={cycleId}
+      onUseTemplates={() => router.replace(`${base}?mode=templates`)}
+      onCreateCustom={() => router.push(`${base}/custom`)}
+    />
+  )
 }

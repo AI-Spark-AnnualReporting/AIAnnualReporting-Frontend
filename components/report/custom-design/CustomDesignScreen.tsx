@@ -1,0 +1,165 @@
+"use client"
+
+/**
+ * The Custom Design screen: the chat with the design team on the left, and the
+ * design concept's pages on the right. UI only for now: the chat sends
+ * nothing and the six spreads are empty placeholders until the directors are
+ * built.
+ *
+ * It looks and moves like the full-screen Preview (same materials, motion and
+ * accessibility rules, preview.module.css) but is its own page and shares no
+ * data with the Templates side.
+ *
+ * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
+ */
+
+import { ArrowLeft, Sparkles } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
+
+import styles from "@/components/report/create-design/preview.module.css"
+import { cn } from "@/lib/utils"
+
+import { DesignChatPanel } from "./DesignChatPanel"
+
+/** The six two-page spreads of the design concept, in report order. */
+const SPREADS: { pages: string; name: string; left: string; right: string }[] = [
+  { pages: "1 | 2", name: "Cover", left: "Cover", right: "Inside cover" },
+  { pages: "3 | 4", name: "Contents", left: "Contents", right: "Contents" },
+  { pages: "5 | 6", name: "Leadership", left: "Chairman's statement", right: "Chairman's statement" },
+  { pages: "7 | 8", name: "Content", left: "Report section", right: "Report section" },
+  { pages: "9 | 10", name: "Infographics", left: "Key figures", right: "Key figures" },
+  { pages: "11 | 12", name: "Financials", left: "Financial statements", right: "Financial statements" },
+]
+
+/**
+ * The whole screen.
+ *
+ * @param cycleId the reporting cycle being designed
+ */
+export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
+  const router = useRouter()
+  const [chatOpen, setChatOpen] = useState(true)
+  const pagesRef = useRef<HTMLDivElement | null>(null)
+
+  const goBack = () => router.push(`/pm/cycles/${cycleId}/create-design`)
+
+  const showChat = (next: boolean) => {
+    setChatOpen(next)
+    // The hide button is about to go inert; give focus to the pages so the
+    // keyboard keeps working (arrows and space scroll them).
+    if (!next) pagesRef.current?.focus({ preventScroll: true })
+  }
+
+  return (
+    <div className={cn(styles.preview, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
+      <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
+        <DesignChatPanel open={chatOpen} onHide={() => showChat(false)} />
+
+        <main className="relative min-w-0 flex-1" aria-label="Design concept">
+          <div
+            ref={pagesRef}
+            tabIndex={-1}
+            aria-label="Design concept pages"
+            // Room at the top so the first spread clears the floating toolbar;
+            // after that the pages scroll under it.
+            className="absolute inset-0 overflow-auto overscroll-contain px-8 pb-16 pt-[84px] outline-none"
+          >
+            <div className="mx-auto w-full max-w-[920px]">
+              <EmptyConceptNote />
+              <ol className="mt-10 space-y-12" aria-label="Spreads">
+                {SPREADS.map((spread) => (
+                  <li key={spread.pages}>
+                    <p className="mb-2.5 flex items-baseline gap-2 text-[12.5px] font-semibold tracking-[0.005em] text-slate-600">
+                      {spread.name}
+                      <span className="font-medium tabular-nums text-slate-400">Pages {spread.pages}</span>
+                    </p>
+                    <div className="grid grid-cols-2 gap-[3px]">
+                      <EmptySheet label={spread.left} />
+                      <EmptySheet label={spread.right} />
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+
+          <div aria-hidden className={styles.edgeTop} />
+
+          {/* Top row: back, where am I, and the way back to the chat when it is hidden. */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
+            <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
+              <button
+                type="button"
+                onClick={goBack}
+                className={cn(
+                  styles.press,
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                  "hover:bg-slate-900/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                )}
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </button>
+              <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-slate-900/10" />
+              <div className="min-w-0 ps-1">
+                <h1 className="truncate text-[13.5px] font-semibold leading-tight tracking-[-0.01em] text-slate-900">
+                  Custom design
+                </h1>
+                <p className="truncate text-[12px] font-medium leading-tight tracking-[0.005em] text-slate-500">
+                  Design concept · draft
+                </p>
+              </div>
+            </div>
+
+            {!chatOpen && (
+              <button
+                type="button"
+                onClick={() => showChat(true)}
+                aria-label="Show the chat with your design team"
+                className={cn(
+                  styles.material, styles.materialize, styles.press,
+                  "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full pe-4 ps-2 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                  "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                )}
+              >
+                <span aria-hidden className={cn(styles.orb, "grid h-7 w-7 place-items-center rounded-full text-white")}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                </span>
+                Design team
+              </button>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+/** The note above the empty spreads, saying what will appear and how to start. */
+function EmptyConceptNote() {
+  return (
+    <div className="rounded-2xl border border-white/70 bg-white/70 px-6 py-5 shadow-[0_1px_2px_rgb(15_23_42/0.05)]">
+      <h2 className="text-[17px] font-semibold leading-tight tracking-[-0.014em] text-slate-900">
+        Your design concept will appear here
+      </h2>
+      <p className="mt-1.5 max-w-[60ch] text-[13.5px] leading-[1.55] text-slate-500">
+        Tell your design team about the report in the chat. They&apos;ll draft six two-page spreads for you to
+        review: cover, contents, leadership, a content section, infographics and financials.
+      </p>
+    </div>
+  )
+}
+
+/**
+ * One empty A4 portrait page.
+ *
+ * @param label what this page will hold
+ */
+function EmptySheet({ label }: { label: string }) {
+  return (
+    <div className={cn(styles.sheetEmpty, "grid aspect-[210/297] place-items-center p-4")}>
+      <span className="text-center text-[12px] font-medium tracking-[0.01em] text-slate-400">{label}</span>
+    </div>
+  )
+}

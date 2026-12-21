@@ -27,8 +27,7 @@
  *
  * FULL SCREEN (2026-12-20): the preview is a full-screen layer over the whole
  * app, like the digital report studio, with floating frosted toolbars the
- * pages scroll under and a chat sidebar on the right (UI only for now, see
- * PreviewChatPanel). It is a Radix dialog so that focus stays inside it, Esc
+ * pages scroll under. It is a Radix dialog so that focus stays inside it, Esc
  * is handled in the right order with the zoom menu, and nothing behind it
  * can scroll. Two pages now pair 1 | 2, 3 | 4 like macOS Preview.
  * Plan: Centriton/.claude/plans/create-design-fullscreen-preview.md
@@ -36,8 +35,8 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Loader2, RefreshCw, Sparkles, X } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ArrowLeft, Loader2, RefreshCw, X } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { annualDesignApi } from "@/lib/api/annual-design"
@@ -50,14 +49,12 @@ import {
   keyForFormat, pageSize, pickedKey, type LandscapeFormat, type Orientation,
 } from "@/lib/orientation"
 import {
-  TWO_PAGE_GAP, isLeftPage, pageWidthFor, pinchZoomFactor, readingPoint, rowWidthFor,
-  scrollTopForReadingPoint,
+  TWO_PAGE_GAP, isLeftPage, pageWidthFor, pinchZoomFactor, rowWidthFor,
 } from "@/lib/previewLayout"
 import { isReportGeneratedSection } from "@/lib/section-filters"
 import { cn } from "@/lib/utils"
 
 import preview from "./preview.module.css"
-import { PreviewChatPanel } from "./PreviewChatPanel"
 import { clampZoom, PreviewZoomBar, stepZoom } from "./PreviewZoomBar"
 
 const CONCURRENCY = 2
@@ -67,12 +64,6 @@ const GUTTER = 40
 
 /** How long the leave animation runs (preview.module.css `.stageLeaving`). */
 const LEAVE_MS = 180
-
-/**
- * How long to keep the reading place pinned after the chat opens or closes:
- * a little longer than the panel's 380 ms slide, so its last frame is covered.
- */
-const KEEP_PLACE_MS = 500
 
 /** As wide as a portrait page is worth showing; past this it is bigger than paper. */
 const MAX_FIT_W = 1100
@@ -175,14 +166,9 @@ export function PreviewAllPanel({
   // Portrait only: a spread of two landscape sheets is too small to read.
   const [twoPages, setTwoPages] = useState(false)
   const twoUp = twoPages && orientation === "portrait"
-  // The chat sidebar starts open and can be hidden.
-  const [chatOpen, setChatOpen] = useState(true)
   // Back was pressed: the leave animation is playing, then onExit runs.
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<number | null>(null)
-  // The reading place saved when the chat opens or closes (see showChat).
-  const keepPlace = useRef<number | null>(null)
-  const keepPlaceTimer = useRef<number | null>(null)
   const [pane, setPane] = useState({ w: 0, h: 0 })
   const scrollRef = useRef<HTMLDivElement | null>(null)
   // The scroll area, ALSO as state. The preview renders through a portal,
@@ -223,20 +209,10 @@ export function PreviewAllPanel({
     return () => ro.disconnect()
   }, [scroller])
 
-  // Keep my place while the chat panel slides: the pages change width every
-  // frame of the slide, so they get taller or shorter, and a fixed scrollTop
-  // would drift to another page. Runs after each new width is laid out.
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (!el || keepPlace.current === null) return
-    el.scrollTop = scrollTopForReadingPoint(keepPlace.current, el.scrollHeight, el.clientHeight)
-  }, [pane.w])
-
-  // The two timers must not fire after the preview has gone.
+  // The leave timer must not fire after the preview has gone.
   useEffect(() => {
     return () => {
       if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
-      if (keepPlaceTimer.current !== null) window.clearTimeout(keepPlaceTimer.current)
     }
   }, [])
 
@@ -533,8 +509,8 @@ export function PreviewAllPanel({
   useEffect(() => {
     // On the window, not on a wrapper div, so the keys work wherever focus is
     // in the preview. Esc is NOT handled here any more: the dialog handles it
-    // (handleEscape), after the zoom menu has had its turn. The zoom box and
-    // the chat box stop their own keys, so typing there never zooms.
+    // (handleEscape), after the zoom menu has had its turn. The zoom box
+    // stops its own keys, so typing there never zooms.
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey && !e.ctrlKey) return
       // Deliberately takes the browser's own zoom keys, and only while this
@@ -565,40 +541,14 @@ export function PreviewAllPanel({
   }, [onExit])
 
   /**
-   * Esc closes the preview, except while typing: in the chat box it only
-   * leaves the box (the words stay), and in the zoom box it only puts the old
-   * value back (the box does that itself).
+   * Esc closes the preview, except in the zoom box, where it only puts the
+   * old value back (the box does that itself).
    *
    * @param event the dialog's Escape event; preventDefault keeps it open
    */
   const handleEscape = (event: KeyboardEvent) => {
     const active = document.activeElement
-    if (active instanceof HTMLTextAreaElement) {
-      event.preventDefault()
-      scrollRef.current?.focus({ preventScroll: true })
-      return
-    }
     if (active instanceof HTMLInputElement) event.preventDefault()
-  }
-
-  /**
-   * Open or close the chat panel, keeping the page you are reading in view
-   * while the pages change width (see the layout effect on pane.w).
-   *
-   * @param next true to show the panel
-   */
-  const showChat = (next: boolean) => {
-    const el = scrollRef.current
-    if (el) keepPlace.current = readingPoint(el.scrollTop, el.scrollHeight, el.clientHeight)
-    if (keepPlaceTimer.current !== null) window.clearTimeout(keepPlaceTimer.current)
-    keepPlaceTimer.current = window.setTimeout(() => {
-      keepPlace.current = null
-      keepPlaceTimer.current = null
-    }, KEEP_PLACE_MS)
-    setChatOpen(next)
-    // The hide button is about to go inert; give focus to the pages so the
-    // keyboard keeps working (arrows and space scroll them).
-    if (!next) scrollRef.current?.focus({ preventScroll: true })
   }
 
   const retry = (key: string) => {
@@ -770,9 +720,9 @@ export function PreviewAllPanel({
             <div aria-hidden className={preview.edgeTop} />
             <div aria-hidden className={preview.edgeBottom} />
 
-            {/* Top row: back + where am I, the drawing status, and the way
-                back to the assistant when it is hidden. One flex row, so at a
-                narrow width the title gives way instead of overlapping. */}
+            {/* Top row: back + where am I, and the drawing status. One flex
+                row, so at a narrow width the title gives way instead of
+                overlapping. */}
             <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
               <div className={cn(preview.material, preview.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
                 <button
@@ -822,23 +772,6 @@ export function PreviewAllPanel({
 
               <div className="flex-1" />
 
-              {!chatOpen && (
-                <button
-                  type="button"
-                  onClick={() => showChat(true)}
-                  aria-label="Show the assistant"
-                  className={cn(
-                    preview.material, preview.materialize, preview.press,
-                    "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full pe-4 ps-2 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
-                    "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                  )}
-                >
-                  <span aria-hidden className={cn(preview.orb, "grid h-7 w-7 place-items-center rounded-full text-white")}>
-                    <Sparkles className="h-3.5 w-3.5" />
-                  </span>
-                  Assistant
-                </button>
-              )}
             </div>
 
             {/* Bottom: the page-view toolbar, centred on the pages. */}
@@ -854,11 +787,6 @@ export function PreviewAllPanel({
             </div>
           </div>
 
-          <PreviewChatPanel
-            open={chatOpen}
-            onHide={() => showChat(false)}
-            onScreenTitle={here?.caption ?? null}
-          />
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

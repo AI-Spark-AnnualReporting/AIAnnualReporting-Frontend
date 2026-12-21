@@ -1,55 +1,54 @@
 "use client"
 
 /**
- * The chat sidebar of the full-screen preview — the UI only.
+ * The chat with the design team (creative director + art director), on the
+ * left of the Custom Design screen. The UI only for now.
  *
  * There is no assistant behind it yet: you can type, pick a suggestion and
  * press Send, and nothing is sent, saved or answered. The words stay in the
- * box. When the assistant is built, `sendMessage` below is the one place to
- * wire it in.
+ * box. When the directors are built, `sendMessage` below is the one place to
+ * wire them in.
  *
  * Solid, not translucent: it holds reading and typing, and the pages must
- * never show through it. It slides out to the right and comes back the same
- * way (preview.module.css); while hidden it is inert, so Tab never lands in it.
+ * never show through it. It slides out to the left and comes back the same
+ * way (preview.module.css `.panelLeft`); while hidden it is inert, so Tab never
+ * lands in it.
  *
- * Plan: Centriton/.claude/plans/create-design-fullscreen-preview.md
+ * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
  */
 
 import {
-  ArrowUp, Calculator, Eye, FileText, LayoutTemplate, PanelRightClose, Sparkles, WandSparkles,
+  ArrowUp, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, WandSparkles,
   type LucideIcon,
 } from "lucide-react"
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
+import styles from "@/components/report/create-design/preview.module.css"
 import { cn } from "@/lib/utils"
-
-import styles from "./preview.module.css"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
 
 /** Ideas shown before anything is typed. Picking one only fills the box. */
 const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
-  { icon: FileText, text: "Summarise this page" },
-  { icon: Calculator, text: "Check the numbers on this page" },
-  { icon: LayoutTemplate, text: "Which pages still need a design?" },
-  { icon: WandSparkles, text: "Make the cover feel more premium" },
+  { icon: FileText, text: "Here is our design brief" },
+  { icon: Palette, text: "I'll upload our brand design guideline" },
+  { icon: ImageIcon, text: "Use last year's report as a reference" },
+  { icon: WandSparkles, text: "We want it to feel bold and modern" },
 ]
 
-interface PreviewChatPanelProps {
-  /** Shown, or slid away to the right. */
+interface DesignChatPanelProps {
+  /** Shown, or slid away to the left. */
   open: boolean
   onHide: () => void
-  /** The name of the page on screen, or null before any page is in view. */
-  onScreenTitle: string | null
 }
 
 /**
- * The chat sidebar.
+ * The chat sidebar of the Custom Design screen.
  *
- * @param props see PreviewChatPanelProps
+ * @param props see DesignChatPanelProps
  */
-export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPanelProps) {
+export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
   const box = useRef<HTMLTextAreaElement | null>(null)
   const canSend = message.trim().length > 0
@@ -71,9 +70,6 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // The preview listens on the window for its zoom keys (Cmd + / − / 0);
-    // inside the box every key belongs to the text.
-    event.stopPropagation()
     // Enter sends and Shift + Enter makes a new line, like every chat. Not
     // while an input method is still composing a word (Arabic, Japanese…).
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -84,33 +80,36 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
 
   return (
     <aside
-      aria-label="Assistant"
+      aria-label="Design team chat"
       aria-hidden={!open}
       inert={!open}
-      className={cn(styles.panel, !open && styles.panelHidden, "relative z-20 flex h-full shrink-0 flex-col border-s border-slate-200/80 bg-white")}
+      className={cn(
+        styles.panel, styles.panelLeft, !open && styles.panelHidden,
+        "relative z-20 flex h-full shrink-0 flex-col border-e border-slate-200/80 bg-white",
+      )}
     >
       <header className="flex shrink-0 items-center gap-3 px-4 pb-3 pt-4">
         <span aria-hidden className={cn(styles.orb, "grid h-9 w-9 shrink-0 place-items-center rounded-full text-white")}>
           <Sparkles className="h-[18px] w-[18px]" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.012em] text-slate-900">Assistant</h2>
+          <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.012em] text-slate-900">Your design team</h2>
           <p className="truncate text-[12px] font-medium leading-tight tracking-[0.005em] text-slate-500">
-            Ask about the report you&apos;re previewing
+            Creative director · Art director
           </p>
         </div>
         <button
           type="button"
           onClick={onHide}
-          aria-label="Hide the assistant"
-          title="Hide the assistant"
+          aria-label="Hide the chat"
+          title="Hide the chat"
           className={cn(
             styles.press,
             "grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
           )}
         >
-          <PanelRightClose className="h-[18px] w-[18px]" />
+          <PanelLeftClose className="h-[18px] w-[18px]" />
         </button>
       </header>
       <div aria-hidden className="h-px shrink-0 bg-slate-200/80" />
@@ -121,10 +120,11 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
             <Sparkles className="h-6 w-6" />
           </span>
           <h3 className={cn(styles.rise, "text-[19px] font-semibold leading-[1.2] tracking-[-0.018em] text-slate-900")}>
-            Ask anything about this report
+            Let&apos;s design your report
           </h3>
           <p className={cn(styles.rise, "mt-1.5 text-[13.5px] leading-[1.5] text-slate-500")}>
-            Get a page explained, check its figures, or ask for a change to the design.
+            Tell us about the report you want. We&apos;ll ask for your brief, your brand design guideline,
+            your fonts and any references, then draft a design concept for you.
           </p>
 
           <ul className="mt-6 space-y-2" aria-label="Suggestions">
@@ -157,15 +157,6 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
       </div>
 
       <footer className="shrink-0 px-4 pb-4 pt-2">
-        {onScreenTitle && (
-          <p className="mb-2 flex min-w-0 max-w-full items-center gap-1.5 text-[12px] font-medium text-slate-500">
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1">
-              <Eye aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="shrink-0">On screen:</span>
-              <span dir="auto" className="min-w-0 truncate text-slate-700">{onScreenTitle}</span>
-            </span>
-          </p>
-        )}
         <form
           onSubmit={handleSubmit}
           className={cn(
@@ -173,17 +164,17 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
             "focus-within:border-brand/50 focus-within:ring-4 focus-within:ring-brand/10",
           )}
         >
-          <label htmlFor="preview-assistant-message" className="sr-only">A message for the assistant</label>
+          <label htmlFor="design-team-message" className="sr-only">A message for your design team</label>
           <textarea
-            id="preview-assistant-message"
+            id="design-team-message"
             ref={box}
             rows={1}
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about this report…"
+            placeholder="Describe the report you want…"
             dir="auto"
-            aria-describedby="preview-assistant-help"
+            aria-describedby="design-team-help"
             className="min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[13.5px] leading-[1.45] text-slate-900 placeholder:text-slate-400 focus:outline-none"
             style={{ maxHeight: MAX_BOX_HEIGHT }}
           />
@@ -201,7 +192,7 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
             <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
           </button>
         </form>
-        <p id="preview-assistant-help" className="mt-1.5 px-1 text-[11.5px] text-slate-400">
+        <p id="design-team-help" className="mt-1.5 px-1 text-[11.5px] text-slate-400">
           Enter to send · Shift + Enter for a new line
         </p>
       </footer>
@@ -210,11 +201,11 @@ export function PreviewChatPanel({ open, onHide, onScreenTitle }: PreviewChatPan
 }
 
 /**
- * Send the typed message. Nothing yet: the assistant is not built, so this
+ * Send the typed message. Nothing yet: the directors are not built, so this
  * deliberately does nothing and the text stays in the box.
  */
 function sendMessage(): void {
-  // Wire the assistant in here.
+  // Wire the design team in here.
 }
 
 /**
