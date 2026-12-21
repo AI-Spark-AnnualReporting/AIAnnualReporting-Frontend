@@ -20,6 +20,7 @@ import {
 } from "@/components/hod/DepartmentClientShare"
 import { DepartmentHistoryButton } from "@/components/pm/KickoffHistoryPanel"
 import { AddQuestionAfterAssign } from "@/components/hod/AddQuestionAfterAssign"
+import { AddQuestionCard, NewQuestionInput } from "@/components/pm/AddQuestionCard"
 import { UploadQuestions } from "@/components/hod/UploadQuestions"
 import { ClientDocumentsList } from "@/components/share/ClientDocumentsList"
 import type { ClientSupportingDocument } from "@/lib/api/share"
@@ -31,7 +32,7 @@ import { FromDocumentTag, QuestionTag, QuestionBody } from "@/components/ui/ques
 import { QUESTION_PLACEHOLDER, TOPIC_PLACEHOLDER, joinQuestion, splitQuestion } from "@/lib/questionText"
 import { dirOf } from "@/lib/lang"
 import {
-  ArrowLeft, Check, X, Pencil, Trash2, Plus, RotateCcw, Undo2,
+  ArrowLeft, Check, X, Pencil, Trash2, RotateCcw, Undo2,
   Loader2, Send, Clock, CheckCircle2,
 } from "lucide-react"
 
@@ -76,9 +77,6 @@ export default function HODCuratePage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTopic, setEditTopic] = useState("")
   const [editText, setEditText] = useState("")
-  const [adding, setAdding] = useState(false)
-  const [newTopic, setNewTopic] = useState("")
-  const [newText, setNewText] = useState("")
   const [assignOpen, setAssignOpen] = useState(false)
 
   const questions = useMemo(
@@ -150,13 +148,10 @@ export default function HODCuratePage() {
     setEditingId(null) // close immediately; the optimistic update shows the new text
     review.mutate({ questionId, body: { text } })
   }
-  const submitAdd = () => {
-    const text = joinQuestion(newTopic, newText)
-    if (!newText.trim()) return
-    setNewTopic("")
-    setNewText("")
-    setAdding(false) // close immediately; the optimistic update appends the question
-    addQ.mutate(text)
+  /** Add a question. The card closes straight away; the optimistic update
+   *  appends the question to the list. */
+  const addQuestion = ({ topic, text }: NewQuestionInput) => {
+    addQ.mutate(joinQuestion(topic, text))
   }
 
   const deptName = session.departments?.department_name || "Department"
@@ -372,38 +367,20 @@ export default function HODCuratePage() {
         })}
 
         {/* Add a question */}
-        {locked && !canAddAfterReply ? null : adding ? (
-          <div className="rounded-2xl border border-[#4040c8] bg-white p-4">
-            <input
-              value={newTopic}
-              onChange={(e) => setNewTopic(e.target.value)}
-              autoFocus
-              placeholder={TOPIC_PLACEHOLDER}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#1A1D2E] outline-none focus:border-[#4040c8] focus:ring-2 focus:ring-[#4040c8]/20"
-            />
-            <textarea
-              value={newText}
-              onChange={(e) => setNewText(e.target.value)}
-              rows={3}
-              placeholder={QUESTION_PLACEHOLDER}
-              className="mt-2 w-full resize-y rounded-lg border border-slate-200 p-3 text-sm text-[#1A1D2E] outline-none focus:border-[#4040c8] focus:ring-2 focus:ring-[#4040c8]/20"
-            />
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              The topic becomes the question&apos;s tag.
-              {canAddAfterReply && " It goes on the client's link marked New, ready if you send it back."}
-            </p>
-            <div className="mt-2 flex justify-end gap-2">
-              <button onClick={() => { setAdding(false); setNewTopic(""); setNewText("") }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={submitAdd} disabled={!newText.trim()} className="rounded-lg bg-[#4040c8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3535b5] disabled:opacity-40">Add question</button>
-            </div>
-          </div>
-        ) : (
-          <button
-            onClick={() => setAdding(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#4040c8]/40 py-4 text-sm font-bold text-[#4040c8] hover:bg-[#4040c8]/[0.03]"
-          >
-            <Plus className="h-4 w-4" /> Add a question
-          </button>
+        {locked && !canAddAfterReply ? null : (
+          <AddQuestionCard
+            title="Add a question"
+            description="Something the team should answer that isn't on the list yet."
+            withTopic
+            withChoices={false}
+            questionPlaceholder={QUESTION_PLACEHOLDER}
+            onAdd={addQuestion}
+            saveHint={
+              canAddAfterReply
+                ? "Added straight away. It goes on the client's link marked New, ready if you send it back."
+                : "Added straight away. You can still edit or remove it before you assign."
+            }
+          />
         )}
       </div>
 

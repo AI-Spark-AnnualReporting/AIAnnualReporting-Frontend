@@ -13,13 +13,18 @@ import { Button } from "@/components/ui/button"
 import { KickoffStepper } from "@/components/pm/kickoff-stepper"
 import { ShareWithClientButton } from "@/components/pm/ShareWithClientButton"
 import { KickoffHistoryButton } from "@/components/pm/KickoffHistoryPanel"
+import {
+  AddQuestionCard,
+  NewQuestionInput,
+  PendingQuestion,
+  PendingQuestionCard,
+} from "@/components/pm/AddQuestionCard"
 import { useAuth } from "@/contexts/AuthContext"
 import {
   QuestionnaireForm,
   QuestionnaireValue,
   QuestionDrafts,
   answerAfterOptionsChange,
-  cleanChoices,
   finishDraft,
   buildAnswersPayload as buildPayload,
   emptyQuestionnaireValue,
@@ -46,7 +51,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, FileText, Loader2,
-  Plus, Save, ShieldAlert, Sparkles, Undo2, X,
+  Save, ShieldAlert, Sparkles, Undo2,
 } from "lucide-react"
 import { documentsApi } from "@/lib/api/documents"
 
@@ -224,20 +229,13 @@ export default function KickoffQuestionnairePage({
   // an answer is stored against a question id, so a set that keeps moving
   // leaves answers pointing at questions that changed. The server refuses it
   // too. Deliberately NOT tied to answersLocked — that reopens between rounds.
-  const [newQuestion, setNewQuestion] = useState("")
-  // Choices for the new question, and the "+ Add choice" box's text. None
-  // means the client answers it in their own words.
-  const [newChoices, setNewChoices] = useState<string[]>([])
-  const [newChoiceDraft, setNewChoiceDraft] = useState("")
   const [savingQuestions, setSavingQuestions] = useState(false)
-
-  /** Turn the "+ Add choice" box's text into a choice, then clear the box. */
-  const addNewChoice = () => {
-    const text = newChoiceDraft.trim()
-    if (!text) return
-    setNewChoices((prev) => [...prev, text])
-    setNewChoiceDraft("")
-  }
+  // Spark only: questions added but not saved yet. They go with the footer
+  // "Save changes", like edits and rejections, so all of Spark's question
+  // changes are one save and one History entry.
+  const [pendingAdds, setPendingAdds] = useState<PendingQuestion[]>([])
+  // Counts every question added this visit, so each held one gets its own key.
+  const [addedCount, setAddedCount] = useState(0)
   const canEditQuestions = !share && !briefExists
 
   const saveQuestions = async (next: SurveyQuestion[]) => {
@@ -252,24 +250,31 @@ export default function KickoffQuestionnairePage({
     }
   }
 
-  const addQuestion = async () => {
-    const text = newQuestion.trim()
-    if (!text || savingQuestions) return
+  /** Add a question. Spark: held until "Save changes". Everyone else: saved
+   *  straight away, as their edits and rejections are. */
+  const addQuestion = async ({ text, options }: NewQuestionInput) => {
+    if (sparkFlow) {
+      const key = `new-${addedCount}`
+      setAddedCount(addedCount + 1)
+      setPendingAdds((prev) => [...prev, { key, text, options }])
+      return
+    }
+    if (savingQuestions) return
     // Ids only have to be unique within the cycle; "m" keeps them clear of the
     // template's t* and the AI's g*, and unknown ids sort before the catch-all.
+    // (Spark's held questions get their id from the server on Save instead.)
     const taken = new Set(questions.map((q) => q.id))
     let n = 1
     while (taken.has(`m${n}`)) n += 1
-    // A choice still sitting in the box counts, so it isn't lost on Add.
-    const pending = newChoiceDraft.trim()
-    const options = cleanChoices(pending ? [...newChoices, pending] : newChoices)
-    setNewQuestion("")
-    setNewChoices([])
-    setNewChoiceDraft("")
     await saveQuestions([
       ...questions,
       { id: `m${n}`, text, source: "manual", options },
     ])
+  }
+
+  /** Spark: drop a question added but not saved yet. */
+  const removePendingAdd = (key: string) => {
+    setPendingAdds((prev) => prev.filter((q) => q.key !== key))
   }
 
   const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(null)
@@ -314,7 +319,8 @@ export default function KickoffQuestionnairePage({
   // Rejections not saved yet, by question id: true = reject, false = bring back.
   const [pendingRejections, setPendingRejections] = useState<Record<string, boolean>>({})
   const [savingEdits, setSavingEdits] = useState(false)
-  const unsavedEdits = Object.keys(drafts).length + Object.keys(pendingRejections).length
+  const unsavedEdits =
+    Object.keys(drafts).length + Object.keys(pendingRejections).length + pendingAdds.length
 
   /** Spark's Reject / Undo: the form has already flipped the card on screen.
    *  Remember it until Save — or forget it if it's back to what's saved. */
@@ -340,9 +346,10 @@ export default function KickoffQuestionnairePage({
     })
     setDrafts({})
     setPendingRejections({})
+    setPendingAdds([])
   }
 
-  /** Save every open edit and held rejection in one request. Picked answers
+  /** Save every open edit, held rejection and new question in one request. Picked answers
    *  are moved onto the new choices so nothing they chose vanishes. On
    *  failure nothing is saved (the server refuses the whole batch), so the
    *  changes stay on screen. */
@@ -361,7 +368,8 @@ export default function KickoffQuestionnairePage({
     }))
     setSavingEdits(true)
     try {
-      await pmApi.editQuestions(id, edits, rejections)
+      const added = pendingAdds.map((q) => ({ text: q.text, options: q.options }))
+      await pmApi.editQuestions(id, edits, rejections, added)
       setQValue((prev) => {
         const answers = { ...prev.answers }
         for (const edit of edits) {
@@ -375,6 +383,7 @@ export default function KickoffQuestionnairePage({
       await qc.refetchQueries({ queryKey: ["pm", "survey-questions", id] })
       setDrafts({})
       setPendingRejections({})
+      setPendingAdds([])
     } catch (err) {
       toast.error((err as { message?: string })?.message || "Couldn't save your changes.")
     } finally {
@@ -738,79 +747,29 @@ export default function KickoffQuestionnairePage({
 
             {/* Spark's own questions. Only before it goes out — once the client
                 has the list, changing it would leave their answers pointing at
-                questions that no longer exist. */}
+                questions that no longer exist. Spark's new questions wait for
+                "Save changes" (shown here until then); everyone else's save
+                straight away. */}
             {canEditQuestions && (
-              <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/30 p-4">
-                <p className="text-sm font-semibold text-foreground">
-                  Add your own question
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Goes to the client with the rest. Add choices for them to pick
-                  from, or leave none and they&apos;ll answer in their own words.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={newQuestion}
-                    onChange={(e) => setNewQuestion(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault()
-                        addQuestion()
-                      }
-                    }}
-                    placeholder="e.g. Which three achievements should lead this year's report?"
-                    className="h-9 min-w-[18rem] flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors focus:border-indigo-400"
+              <div className="flex flex-col gap-4">
+                {pendingAdds.map((question, index) => (
+                  <PendingQuestionCard
+                    key={question.key}
+                    number={questions.length + index + 1}
+                    question={question}
+                    onRemove={removePendingAdd}
                   />
-                  <Button
-                    type="button"
-                    disabled={!newQuestion.trim() || savingQuestions}
-                    onClick={addQuestion}
-                    className="h-9 bg-indigo-600 text-white hover:bg-indigo-700"
-                  >
-                    {savingQuestions ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Plus className="h-4 w-4" />
-                    )}
-                    Add question
-                  </Button>
-                </div>
-                {/* Choices — same pills and "+ Add choice" box as editing a
-                    question, so adding and editing look alike. */}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {newChoices.map((choice, idx) => (
-                    <span
-                      key={idx}
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-2 text-sm font-medium text-foreground"
-                    >
-                      {choice}
-                      <button
-                        type="button"
-                        onClick={() => setNewChoices((prev) => prev.filter((_, k) => k !== idx))}
-                        title={`Remove "${choice}"`}
-                        className="text-muted-foreground transition-colors hover:text-destructive"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    type="text"
-                    value={newChoiceDraft}
-                    onChange={(e) => setNewChoiceDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault()
-                        addNewChoice()
-                      }
-                    }}
-                    onBlur={addNewChoice}
-                    placeholder="+ Add choice (optional)"
-                    aria-label="Add a choice to the new question"
-                    className="min-w-[12rem] max-w-full rounded-full border border-dashed border-muted-foreground/40 bg-background px-3.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-indigo-400"
-                  />
-                </div>
+                ))}
+                <AddQuestionCard
+                  nextNumber={questions.length + pendingAdds.length + 1}
+                  onAdd={addQuestion}
+                  busy={!sparkFlow && savingQuestions}
+                  saveHint={
+                    sparkFlow
+                      ? "Saved with your other changes when you click Save changes."
+                      : "Saved as soon as you add it. You can still edit or delete it until the brief is written."
+                  }
+                />
               </div>
             )}
 

@@ -315,6 +315,13 @@ export function QuestionnaireForm({
         const longForm = isLongForm(q)
         const draft = drafts[q.id]
         const isEditing = !!draft
+        // One remove button per question, never both. Your own question, while
+        // it can still be deleted, shows Delete; every other question (and
+        // your own once it can't be deleted) shows Reject. A rejected one
+        // shows only Undo. Reject adds nothing on a question you wrote
+        // yourself, and showing both made it unclear which one to use.
+        const canDelete =
+          !readOnly && !!onRemoveQuestion && mine.has(q.id) && !isEditing && !isRejected
         const canEdit = (oneSave || !!onEditQuestion) && !readOnly && !isRejected
 
         return (
@@ -432,10 +439,10 @@ export function QuestionnaireForm({
                   <Pencil className="h-3 w-3" /> Edit
                 </button>
               )}
-              {!readOnly && onRemoveQuestion && mine.has(q.id) && !isEditing && (
+              {canDelete && (
                 <button
                   type="button"
-                  onClick={() => onRemoveQuestion(q.id)}
+                  onClick={() => onRemoveQuestion?.(q.id)}
                   disabled={deletingQuestionId === q.id}
                   title="Delete this question"
                   className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
@@ -451,11 +458,15 @@ export function QuestionnaireForm({
                   )}
                 </button>
               )}
-              {!readOnly && !isEditing && (
+              {!readOnly && !isEditing && !canDelete && (
                 <button
                   type="button"
                   onClick={() => toggleRejected(i)}
-                  title={isRejected ? "Include this question again" : "Reject this question"}
+                  title={
+                    isRejected
+                      ? "Include this question again"
+                      : "Leave this question out. It stays visible with who rejected it."
+                  }
                   className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
                 >
                   {isRejected ? (

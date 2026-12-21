@@ -1080,16 +1080,19 @@ export const pmApi = {
   // rounds; 409 while the client holds the link, once the brief exists, or if
   // a question is rejected — then none are saved. Empty or null options make
   // it free-text.
-  // Spark's one Save also carries rejections (reject / bring back); both are
-  // applied together, and if anything is refused nothing is saved.
+  // Spark's one Save also carries rejections (reject / bring back) and new
+  // questions; all are applied together, and if anything is refused nothing
+  // is saved. New questions get their id from the server and are refused
+  // (409) once the questionnaire has been sent to the client.
   editQuestions: async (
     cycleId: string,
     edits: { id: string; text: string; options: string[] | null }[],
     rejections: { id: string; rejected: boolean }[] = [],
+    added: { text: string; options: string[] | null }[] = [],
   ): Promise<SurveyQuestionsResponse> => {
     const { data } = await apiClient.put<SurveyQuestionsResponse>(
       `/pm/cycles/${cycleId}/questions`,
-      { edits, rejections },
+      { edits, rejections, added },
     )
     return data
   },
