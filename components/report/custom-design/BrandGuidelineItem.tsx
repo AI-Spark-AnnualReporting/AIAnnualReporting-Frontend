@@ -13,12 +13,14 @@
  */
 
 import { AlertCircle, Check, ChevronRight, FileUp, RotateCcw, Sparkles } from "lucide-react"
-import { useRef, useState, type DragEvent } from "react"
+import { useEffect, useRef, useState, type DragEvent } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandEvents, useUploadBrandGuideline } from "@/hooks/useDesignKit"
 import type { KitRow } from "@/lib/api/customDesign"
-import { brandFileProblem, brandStateLine, isWorking, latestProgress, normaliseHex, recentFinds } from "@/lib/designKit"
+import {
+  brandFileProblem, brandStateLine, clock, isWorking, islandState, normaliseHex, recentFinds, type IslandStage,
+} from "@/lib/designKit"
 import { cn } from "@/lib/utils"
 
 import styles from "./custom-design.module.css"
@@ -223,16 +225,37 @@ function UploadArea({ cycleId, onDone, replacing }: { cycleId: string; onDone: (
 interface ReadingIslandProps {
   open: boolean
   onToggle: () => void
-  events: { id: number; kind: string; content: string; data: Record<string, unknown> }[]
+  events: { id: number; kind: string; content: string; data: Record<string, unknown>; created_at?: string }[]
   pageCount: number | null
 }
 
+const STAGE_WORDS: Record<IslandStage, string> = {
+  starting: "Opening the file…",
+  reading: "Looking at every page",
+  pictures: "Cutting out logos, icons and brand elements",
+  merging: "Putting it all together — usually 2–3 minutes",
+}
+
+/** Seconds since an ISO time, ticking every second while `active` (display only — never a time limit). */
+function useElapsed(since: string | null, active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active])
+  return since ? (now - new Date(since).getTime()) / 1000 : 0
+}
+
 function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps) {
-  const progress = latestProgress(events)
-  const total = progress?.total ?? pageCount ?? 0
-  const done = progress?.done ?? 0
+  const state = islandState(events)
+  const total = state.total || pageCount || 0
+  const determinate = (state.stage === "reading" || state.stage === "pictures") && total > 0
+  const fraction = determinate ? state.done / total : 0
+  const elapsed = useElapsed(state.since, state.stage === "pictures" || state.stage === "merging")
   const latest = events.length ? events[events.length - 1].content : "Starting to read…"
   const finds = recentFinds(events)
+  const busyLoop = state.stage === "merging" || state.stage === "pictures" || state.stage === "starting"
 
   return (
     <div className={cn(styles.island, open && styles.islandOpen)}>
@@ -248,8 +271,17 @@ function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps
           <span className="block text-[12.5px] font-semibold tracking-[-0.004em]">Reading your brand guideline</span>
           <span aria-live="polite" className="block truncate text-[11.5px] text-white/60">{latest}</span>
         </span>
-        {total > 0 && <span className="shrink-0 text-[11.5px] font-semibold tabular-nums text-white/70">{done}/{total}</span>}
+        <span className="shrink-0 text-[11.5px] font-semibold tabular-nums text-white/70">
+          {state.stage === "merging" ? clock(elapsed) : total > 0 ? `${state.done}/${total}` : ""}
+        </span>
       </button>
+
+      {/* Always a slim live bar under the header, even collapsed, so it never looks frozen. */}
+      {!open && (
+        <div className="px-3.5 pb-3">
+          <LiveBar determinate={determinate} fraction={fraction} />
+        </div>
+      )}
 
       <div className={styles.islandBody}>
         <div>
@@ -258,14 +290,14 @@ function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps
               <div aria-hidden className={styles.flickStack}>
                 <div className={styles.flickCard} />
                 <div className={styles.flickCard} />
-                <div key={done} className={cn(styles.flickCard, styles.flickTop)} />
+                <div key={busyLoop ? "loop" : state.done} className={cn(styles.flickCard, busyLoop ? styles.flickLoop : styles.flickTop)} />
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">
-                <div className={styles.progressTrack}>
-                  <div className={styles.progressFill} style={{ transform: `scaleX(${total ? done / total : 0.04})` }} />
-                </div>
-                <p className="text-[11px] text-white/55">
-                  {total ? `Looking at every page — ${done} of ${total} sheets` : "Opening the file…"}
+                <LiveBar determinate={determinate} fraction={fraction} />
+                <p className="text-[11px] leading-snug text-white/60">
+                  {STAGE_WORDS[state.stage]}
+                  {determinate && ` — ${state.done} of ${total}`}
+                  {(state.stage === "pictures" || state.stage === "merging") && state.since && ` · ${clock(elapsed)}`}
                 </p>
               </div>
             </div>
@@ -284,6 +316,20 @@ function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** A filling bar when we know how far along it is; a flowing shimmer when we don't. */
+function LiveBar({ determinate, fraction }: { determinate: boolean; fraction: number }) {
+  return (
+    <div className={styles.progressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={determinate ? Math.round(fraction * 100) : undefined}>
+      {determinate ? (
+        <div className={styles.progressFill} style={{ transform: `scaleX(${Math.max(fraction, 0.03)})` }} />
+      ) : (
+        <div className={styles.progressFlow} />
+      )}
     </div>
   )
 }

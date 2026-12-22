@@ -82,3 +82,43 @@ export function kitDotTone(state: string | undefined): "missing" | "working" | "
   if (isWorking(state)) return "working"
   return "missing"
 }
+
+export type IslandStage = "starting" | "reading" | "pictures" | "merging"
+
+export interface IslandState {
+  stage: IslandStage
+  done: number
+  total: number
+  /** When the current stage began (ISO), for the live timer. */
+  since: string | null
+}
+
+/** Which step the read is on, from its events — so every step can show its own movement. */
+export function islandState(
+  events: { kind: string; content: string; data: Record<string, unknown>; created_at?: string }[],
+): IslandState {
+  let state: IslandState = { stage: "starting", done: 0, total: 0, since: null }
+  for (const e of events) {
+    const done = Number(e.data?.done)
+    const total = Number(e.data?.total)
+    const numbers = total > 0 && Number.isFinite(done) ? { done, total } : { done: state.done, total: state.total }
+    if (e.kind === "status" && e.content.startsWith("Putting it all together")) {
+      state = { stage: "merging", ...numbers, since: e.created_at ?? null }
+    } else if (e.kind === "status" && e.content.startsWith("Cutting out")) {
+      state = { stage: "pictures", done: 0, total: numbers.total, since: e.created_at ?? null }
+    } else if (e.kind === "progress" && e.data?.stage === "pictures") {
+      state = { stage: "pictures", ...numbers, since: state.since }
+    } else if (e.kind === "progress" || e.kind === "status") {
+      if (state.stage === "starting" || state.stage === "reading") {
+        state = { stage: total > 0 ? "reading" : state.stage, ...numbers, since: state.since ?? e.created_at ?? null }
+      }
+    }
+  }
+  return state
+}
+
+/** "1:05" for a number of seconds. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
+}

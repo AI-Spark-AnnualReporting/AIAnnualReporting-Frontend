@@ -131,6 +131,24 @@
   to { transform: rotateY(0deg); opacity: 1; }
 }
 
+/* While a step has no numbers (the final merge), the top card keeps turning. */
+.flickLoop {
+  animation: cd-flick 1400ms var(--cd-settle) infinite;
+}
+
+/* The bar for a step with no numbers: a soft light that keeps flowing across. */
+.progressFlow {
+  height: 100%;
+  width: 40%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #b4f0ff, #7b7bf0, transparent);
+  animation: cd-flow 1600ms ease-in-out infinite;
+}
+@keyframes cd-flow {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(260%); }
+}
+
 /* A discovery arriving in the island: grows up and in, like a real thing. */
 .find {
   animation: cd-find 460ms var(--cd-settle) backwards;
@@ -206,7 +224,8 @@
     transition: opacity 160ms ease;
   }
   .kitHidden { transform: none; }
-  .pulse, .flickTop { animation: none; }
+  .pulse, .flickTop, .flickLoop { animation: none; }
+  .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
   .find, .centreIn, .rise, .swatch {
     animation: cd-fade 160ms ease backwards;
   }

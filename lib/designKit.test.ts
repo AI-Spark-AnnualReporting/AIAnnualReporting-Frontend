@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  brandFileProblem, brandStateLine, inkOn, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
+  brandFileProblem, brandStateLine, clock, inkOn, islandState, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
 } from "./designKit.ts"
 
 test("file checks speak plainly", () => {
@@ -51,4 +51,21 @@ test("kit island tones", () => {
   assert.equal(kitDotTone("failed"), "failed")
   assert.equal(kitDotTone("missing"), "missing")
   assert.equal(kitDotTone(undefined), "missing")
+})
+
+test("island stages from events", () => {
+  const ev = (kind: string, content: string, data: Record<string, unknown> = {}, created_at = "t") =>
+    ({ kind, content, data, created_at })
+  assert.equal(islandState([]).stage, "starting")
+  assert.deepEqual(islandState([ev("status", "Opening", { total: 10, done: 0 }), ev("progress", "Read p. 1", { total: 10, done: 1 })]),
+    { stage: "reading", done: 1, total: 10, since: "t" })
+  const pictures = islandState([ev("progress", "Read p. 10", { total: 10, done: 10 }),
+    ev("status", "Cutting out the logos", { total: 10, done: 10 }, "t2"),
+    ev("progress", "Cut out the pictures from 4 of 10 sheets", { total: 10, done: 4, stage: "pictures" })])
+  assert.deepEqual(pictures, { stage: "pictures", done: 4, total: 10, since: "t2" })
+  const merging = islandState([ev("status", "Putting it all together — this last step takes 2–3 minutes", { total: 10, done: 10 }, "t3")])
+  assert.equal(merging.stage, "merging")
+  assert.equal(merging.since, "t3")
+  assert.equal(clock(65), "1:05")
+  assert.equal(clock(-3), "0:00")
 })
