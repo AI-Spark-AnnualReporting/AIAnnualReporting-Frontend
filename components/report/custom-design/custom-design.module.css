@@ -1,0 +1,183 @@
+/*
+  Motion and materials for the Design kit, the brand reading "island" and the
+  Brand board (slice B1). Apple design skill: response on press, one critically
+  damped curve for arriving and its mirror for leaving, interruptible CSS
+  transitions (they start from the current value), materialise instead of fade,
+  and calm fallbacks for reduced motion / transparency / more contrast.
+  Only transform, opacity, filter and size-of-a-box animate.
+
+  Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
+*/
+
+.root {
+  --cd-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --cd-leave: cubic-bezier(0.64, 0, 0.78, 0);
+  --cd-kit: 304px;
+}
+
+/* ── The kit panel: in from the right, out to the right ──────────────── */
+
+.kit {
+  width: var(--cd-kit);
+  transition: transform 380ms var(--cd-settle), opacity 380ms var(--cd-settle), margin 380ms var(--cd-settle);
+}
+.kitHidden {
+  margin-inline-end: calc(var(--cd-kit) * -1);
+  transform: translateX(24px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 300ms var(--cd-leave), opacity 300ms var(--cd-leave), margin 300ms var(--cd-leave);
+}
+
+/* A kit row that isn't working yet: present, quiet. */
+.rowQuiet {
+  opacity: 0.55;
+}
+
+/* ── The island: a pill that grows into a live view ──────────────────── */
+
+.island {
+  border-radius: 22px;
+  background: #111318;
+  color: #fff;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 40px -18px rgb(15 23 42 / 0.6);
+  transition: border-radius 420ms var(--cd-settle), box-shadow 420ms var(--cd-settle);
+}
+.islandOpen {
+  border-radius: 26px;
+}
+/* The body grows with a grid-rows trick so the height animates from wherever it is. */
+.islandBody {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 420ms var(--cd-settle);
+}
+.islandOpen .islandBody {
+  grid-template-rows: 1fr;
+}
+.islandBody > div {
+  overflow: hidden;
+}
+
+/* The breathing dot while reading. */
+.pulse {
+  animation: cd-pulse 1.6s ease-in-out infinite;
+}
+@keyframes cd-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.55; }
+  50% { transform: scale(1); opacity: 1; }
+}
+
+/* Pages flicking past: three cards, the top one tips over each time a sheet is read. */
+.flickStack {
+  position: relative;
+  width: 64px;
+  height: 46px;
+  perspective: 400px;
+}
+.flickCard {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: linear-gradient(160deg, #fff, #dfe3ea);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transform-origin: left center;
+}
+.flickCard:nth-child(1) { transform: translate(6px, 6px) scale(0.92); opacity: 0.45; }
+.flickCard:nth-child(2) { transform: translate(3px, 3px) scale(0.96); opacity: 0.7; }
+.flickTop {
+  animation: cd-flick 700ms var(--cd-settle);
+}
+@keyframes cd-flick {
+  from { transform: rotateY(0deg); }
+  45% { transform: rotateY(-75deg); opacity: 0.4; }
+  to { transform: rotateY(0deg); opacity: 1; }
+}
+
+/* A discovery arriving in the island: grows up and in, like a real thing. */
+.find {
+  animation: cd-find 460ms var(--cd-settle) backwards;
+}
+@keyframes cd-find {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); filter: blur(4px); }
+}
+
+.progressTrack {
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  overflow: hidden;
+}
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7b7bf0, #b4f0ff);
+  transform-origin: left center;
+  transition: transform 600ms var(--cd-settle);
+}
+
+/* ── The centre: pages slide away, the board arrives ─────────────────── */
+
+.centreIn {
+  animation: cd-centre-in 460ms var(--cd-settle) backwards;
+}
+@keyframes cd-centre-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+}
+
+/* Board sections rise in a short stagger (--i = position). */
+.rise {
+  animation: cd-rise 480ms var(--cd-settle) backwards;
+  animation-delay: calc(80ms + var(--i, 0) * 60ms);
+}
+@keyframes cd-rise {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+.swatch {
+  animation: cd-swatch 520ms var(--cd-settle) backwards;
+  animation-delay: calc(140ms + var(--i, 0) * 45ms);
+  transition: transform 160ms ease-out, box-shadow 220ms var(--cd-settle);
+}
+.swatch:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px -18px rgb(15 23 42 / 0.55);
+}
+@keyframes cd-swatch {
+  from { opacity: 0; transform: scale(0.9); }
+}
+
+.press {
+  transition: transform 100ms ease-out, background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.dropZone {
+  transition: border-color 150ms ease, background-color 150ms ease, transform 160ms var(--cd-settle);
+}
+.dropActive {
+  transform: scale(1.01);
+}
+
+/* ── Accessibility ─────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .kit, .kitHidden, .island, .islandBody, .progressFill, .swatch, .dropZone {
+    transition: opacity 160ms ease;
+  }
+  .kitHidden { transform: none; }
+  .pulse, .flickTop { animation: none; }
+  .find, .centreIn, .rise, .swatch {
+    animation: cd-fade 160ms ease backwards;
+  }
+  .press:active:not(:disabled), .swatch:hover, .dropActive { transform: none; }
+}
+@keyframes cd-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-contrast: more) {
+  .island { box-shadow: 0 0 0 1.5px #fff inset; }
+}

@@ -1,0 +1,103 @@
+"use client"
+
+/**
+ * Design kit data (slice B1). The kit is re-read every couple of seconds only
+ * while the server says the brand guideline is still being read, and nothing
+ * here ever turns waiting into an error: the screen mirrors the server
+ * (master plan §0.4).
+ * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
+ */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRef } from "react"
+
+import { customDesignApi, type BrandEvent, type DesignKit } from "@/lib/api/customDesign"
+import { isWorking } from "@/lib/designKit"
+
+const POLL_MS = 2000
+
+export const kitKey = (cycleId: string) => ["custom-design", "kit", cycleId] as const
+export const boardKey = (cycleId: string) => ["custom-design", "brand-board", cycleId] as const
+
+export function brandRowOf(kit: DesignKit | undefined) {
+  return kit?.rows.find((r) => r.key === "brand_guideline")
+}
+
+/** The kit rows; polls while the brand guideline is being read. */
+export function useDesignKit(cycleId: string) {
+  return useQuery({
+    queryKey: kitKey(cycleId),
+    queryFn: () => customDesignApi.getKit(cycleId),
+    refetchInterval: (query) => (isWorking(brandRowOf(query.state.data)?.state) ? POLL_MS : false),
+  })
+}
+
+/**
+ * The read's behind-the-scenes moments, gathered as they arrive: each poll asks
+ * only for events after the last one seen and adds them to the list. A new
+ * book (document) starts a fresh list.
+ */
+export function useBrandEvents(cycleId: string, documentId: string | undefined, working: boolean): BrandEvent[] {
+  const gathered = useRef<{ documentId?: string; events: BrandEvent[] }>({ events: [] })
+
+  const query = useQuery({
+    queryKey: ["custom-design", "brand-events", cycleId, documentId],
+    queryFn: async () => {
+      if (gathered.current.documentId !== documentId) gathered.current = { documentId, events: [] }
+      const known = gathered.current.events
+      const after = known.length ? known[known.length - 1].id : 0
+      const { events } = await customDesignApi.getEvents(cycleId, after)
+      const seen = new Set(known.map((e) => e.id))
+      gathered.current.events = [...known, ...events.filter((e) => !seen.has(e.id))]
+      return gathered.current.events
+    },
+    enabled: Boolean(documentId),
+    refetchInterval: working ? 1500 : false,
+  })
+
+  return query.data ?? []
+}
+
+export function useBrandBoard(cycleId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: boardKey(cycleId),
+    queryFn: () => customDesignApi.getBoard(cycleId),
+    enabled,
+    // Signed picture links last an hour; read the board again well before that.
+    staleTime: 30 * 60 * 1000,
+  })
+}
+
+export function useUploadBrandGuideline(cycleId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { file: File; isLatest: boolean; onProgress?: (f: number) => void }) =>
+      customDesignApi.uploadBrandGuideline(cycleId, args.file, args.isLatest, args.onProgress),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: kitKey(cycleId) })
+      void qc.removeQueries({ queryKey: boardKey(cycleId) })
+    },
+  })
+}
+
+export function useBrandActions(cycleId: string) {
+  const qc = useQueryClient()
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: kitKey(cycleId) })
+    void qc.invalidateQueries({ queryKey: boardKey(cycleId) })
+  }
+  return {
+    confirm: useMutation({
+      mutationFn: (colourCodes: Record<string, string>) => customDesignApi.confirm(cycleId, colourCodes),
+      onSuccess: refresh,
+    }),
+    measure: useMutation({
+      mutationFn: (colourKey: string) => customDesignApi.measureColour(cycleId, colourKey),
+      onSuccess: refresh,
+    }),
+    retry: useMutation({
+      mutationFn: () => customDesignApi.retry(cycleId),
+      onSuccess: refresh,
+    }),
+  }
+}

@@ -13,14 +13,17 @@
  * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
  */
 
-import { ArrowLeft, Sparkles } from "lucide-react"
+import { ArrowLeft, BookOpen, Sparkles } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
 import { cn } from "@/lib/utils"
 
+import { BrandBoard } from "./BrandBoard"
+import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
+import { DesignKitPanel } from "./DesignKitPanel"
 
 /** The six two-page spreads of the design concept, in report order. */
 const SPREADS: { pages: string; name: string; left: string; right: string }[] = [
@@ -40,6 +43,10 @@ const SPREADS: { pages: string; name: string; left: string; right: string }[] = 
 export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const router = useRouter()
   const [chatOpen, setChatOpen] = useState(true)
+  const [kitOpen, setKitOpen] = useState(true)
+  // The centre shows the concept's pages, or the Brand board once the brand
+  // guideline has been read and the user opens it from the kit.
+  const [centre, setCentre] = useState<"pages" | "board">("pages")
   const pagesRef = useRef<HTMLDivElement | null>(null)
 
   const goBack = () => router.push(`/pm/cycles/${cycleId}/create-design`)
@@ -52,11 +59,14 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   }
 
   return (
-    <div className={cn(styles.preview, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
+    <div className={cn(styles.preview, kitStyles.root, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
         <DesignChatPanel open={chatOpen} onHide={() => showChat(false)} />
 
         <main className="relative min-w-0 flex-1" aria-label="Design concept">
+          {centre === "board" ? (
+            <BrandBoard cycleId={cycleId} onBack={() => setCentre("pages")} />
+          ) : (
           <div
             ref={pagesRef}
             tabIndex={-1}
@@ -83,10 +93,11 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
               </ol>
             </div>
           </div>
+          )}
 
           <div aria-hidden className={styles.edgeTop} />
 
-          {/* Top row: back, where am I, and the way back to the chat when it is hidden. */}
+          {/* Top row: back, where am I, and the way back to the chat or the kit when hidden. */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
             <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
               <button
@@ -129,8 +140,33 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
                 Design team
               </button>
             )}
+
+            <div className="flex-1" />
+
+            {!kitOpen && (
+              <button
+                type="button"
+                onClick={() => setKitOpen(true)}
+                aria-label="Show the design kit"
+                className={cn(
+                  styles.material, styles.materialize, styles.press,
+                  "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                  "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+                )}
+              >
+                <BookOpen className="h-4 w-4" />
+                Design kit
+              </button>
+            )}
           </div>
         </main>
+
+        <DesignKitPanel
+          cycleId={cycleId}
+          open={kitOpen}
+          onHide={() => setKitOpen(false)}
+          onOpenBoard={() => setCentre("board")}
+        />
       </div>
     </div>
   )
