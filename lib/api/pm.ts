@@ -359,7 +359,7 @@ export interface DepartmentClaimsGroup {
   department: string
   claims: DepartmentClaim[]
   // null means this department's claims were never read - extraction failed, or
-  // the cycle predates the feature. The page offers Extract claims.
+  // the cycle predates the feature. The page offers Read facts.
   extracted_at: string | null
   /** Distinct figures in the answers that no fact carries; above 0 = the
    *  fact list may be short. */

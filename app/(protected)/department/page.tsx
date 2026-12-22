@@ -92,7 +92,7 @@ export default function DepartmentDashboard() {
   const { data, isLoading } = useDepartmentDashboard()
   const uploadDocument = useUploadSessionDocument()
   const extractAnswers = useExtractAnswers()
-  // Reading the documents and extracting answers are AI steps; "Skip" isn't.
+  // Reading the documents and extracting answers are AI steps; "Start without documents" isn't.
   const readCredits = useAiStep("annual.documents")
   const extractCredits = useAiStep("annual.extract_answers")
   const extractBlocked = readCredits.reason ?? extractCredits.reason
@@ -534,7 +534,7 @@ export default function DepartmentDashboard() {
               onClick={handleStartSession}
               disabled={docCheck.blocked || (docCheck.docs.length > 0 && !!extractBlocked)}
             >
-              {docCheck.docs.length === 0 ? "Skip" : "Extract Answers & Start"}
+              {docCheck.docs.length === 0 ? "Start without documents" : "Extract Answers & Start"}
               <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </DialogFooter>

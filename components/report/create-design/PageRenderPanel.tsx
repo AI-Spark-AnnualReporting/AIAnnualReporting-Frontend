@@ -421,7 +421,7 @@ export function PageRenderPanel({
           )}
           {custom?.needs_recheck && (
             <p className="mt-1 flex items-center gap-2 text-[11px] text-amber-800">
-              This section was re-extracted after the layout was made, so it may no longer fit.
+              This section&apos;s pages were rebuilt after the layout was made, so it may no longer fit.
               {onRecheck && (
                 <button
                   type="button"
@@ -458,7 +458,7 @@ export function PageRenderPanel({
             disabled={loading}
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            Re-render
+            Refresh preview
           </Button>
           <Button
             size="sm"

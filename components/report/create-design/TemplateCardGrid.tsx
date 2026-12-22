@@ -60,7 +60,7 @@ const CARD_NOTES: Record<string, string> = {
 const PEOPLE_KEYS = ["people_grid", "landscape_people"]
 
 /** Shown on a People card when the section lists nobody. */
-const PEOPLE_HINT = "Re-extract this section to list its people"
+const PEOPLE_HINT = "Rebuild this section's pages to list its people"
 
 /**
  * The card's caption: what it loses, else the recommendation's reason, else

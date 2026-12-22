@@ -3084,7 +3084,7 @@ export function CommunicationHub() {
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
               <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
             </svg>
-            New report
+            New conversation
           </button>
         </div>
       </div>
@@ -3143,7 +3143,7 @@ export function CommunicationHub() {
           ) : threads.length === 0 ? (
             <div style={{ ...CARD, padding: 48, textAlign: "center" }}>
               <div style={{ fontSize: 13, color: "#9BA3C4" }}>
-                No conversations yet. Start one with <strong>New report</strong>.
+                No conversations yet. Start one with <strong>New conversation</strong>.
               </div>
             </div>
           ) : (

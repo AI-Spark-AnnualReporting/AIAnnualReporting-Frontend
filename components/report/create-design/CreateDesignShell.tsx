@@ -736,7 +736,7 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
           title={extractCredits.reason ?? undefined}
         >
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-          Re-extract all
+          Rebuild all pages
         </Button>
         <div className="h-5 w-px shrink-0 bg-slate-200" aria-hidden />
         <DesignDownloadButton
@@ -949,7 +949,7 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
                     title={extractCredits.reason ?? undefined}
                   >
                     <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                    Re-extract
+                    Rebuild pages
                   </Button>
                 </div>
               </div>
@@ -1100,9 +1100,9 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
       <ConfirmDialog
         open={confirmAll}
         onOpenChange={setConfirmAll}
-        title="Re-extract every section?"
-        description="Every section's pages will be rebuilt with GPT-4.1 — roughly one model call per page. Template choices for pages that change will be cleared."
-        confirmLabel="Re-extract all"
+        title="Rebuild every section's pages?"
+        description="Every section's pages will be rebuilt with AI. Template choices for pages that change will be cleared."
+        confirmLabel="Rebuild all pages"
         onConfirm={() => {
           setConfirmAll(false)
           setManualRun({ force: true })

@@ -1310,7 +1310,7 @@ export default function ClientSharePage({
           <DialogDescription>
             {closeBlocked
               ? "You can close this tab now."
-              : "Nothing more is needed from you right now. We'll be in touch if anything else comes up."}
+              : "Nothing more is needed from you right now. We'll be in touch if anything else comes up. You can close this tab."}
           </DialogDescription>
           <Button
             type="button"
@@ -1323,7 +1323,7 @@ export default function ClientSharePage({
             }}
             className="mt-1 bg-indigo-600 text-white hover:bg-indigo-700"
           >
-            {closeBlocked ? "Done" : "Close this tab"}
+            Done
           </Button>
         </div>
       </DialogContent>

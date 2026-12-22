@@ -9,7 +9,7 @@ import {
 import { cn, formatDate } from "@/lib/utils"
 import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 
-/* ── Approve & use — questions-deadline modal ────────────────────────────────
+/* ── Approve & kickoff — questions-deadline modal ────────────────────────────────
    Blocks the cycle from moving forward until the PM commits a date by which
    departments must answer their assigned questions. Past dates are rejected
    (the input's min + a guarded confirm button), so there is no way to advance

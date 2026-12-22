@@ -975,7 +975,7 @@ export default function SessionWorkspacePage({
                 className="h-8 shrink-0 rounded-lg border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50"
                 onClick={() => { docCheck.reset(); setUploadOpen(true) }}
               >
-                Open
+                View files
               </Button>
             )}
           </div>
@@ -1261,7 +1261,7 @@ export default function SessionWorkspacePage({
                             : undefined
                         }
                       >
-                        <Ban className="mr-1.5 h-3.5 w-3.5" /> Reject
+                        <Ban className="mr-1.5 h-3.5 w-3.5" /> Not applicable
                       </Button>
                       <Button
                         size="sm"

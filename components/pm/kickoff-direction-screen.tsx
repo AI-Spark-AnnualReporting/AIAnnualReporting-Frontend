@@ -2114,7 +2114,7 @@ export function KickoffDirectionScreen({
                   className="bg-indigo-600 text-white hover:bg-indigo-700"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {areasNeedsApproval ? "Approve & kickoff" : "Approve & use"}
+                  Approve &amp; kickoff
                 </Button>
                 )}
               </>

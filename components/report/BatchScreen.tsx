@@ -404,7 +404,7 @@ function BatchSteps({
     qc.invalidateQueries({ queryKey: ["pm", "batches", cycleId] })
     if (failedNew.length > 0) {
       const names = failedNew.map((s) => s.title).join(", ")
-      toast.warning(`Couldn't write: ${names}. Use Regenerate on each in the Report Builder.`, {
+      toast.warning(`Couldn't write: ${names}. Open each one in the Report Builder and generate it there.`, {
         duration: Infinity,
       })
     }

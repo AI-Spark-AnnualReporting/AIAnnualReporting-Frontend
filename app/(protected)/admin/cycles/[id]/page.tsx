@@ -812,7 +812,7 @@ function ReportSectionsCard({
           disabled={resolveMutation.isPending}
         >
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-          {resolveMutation.isPending ? "Resolving…" : "Re-resolve from current profile"}
+          {resolveMutation.isPending ? "Resolving…" : "Add missing sections"}
         </Button>
       </div>
 

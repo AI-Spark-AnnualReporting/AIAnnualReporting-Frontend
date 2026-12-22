@@ -119,7 +119,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
   const isSpark = user?.role === "spark_internal"
 
   // The client review (Spark sends the report to the client). Once the
-  // report has been sent, the server refuses Re-assemble, Validate and every
+  // report has been sent, the server refuses Assemble again, Validate and every
   // Builder edit (changes go through Edit report), so those buttons are off
   // here too. Edit report only opens once the client asked for changes.
   const reviewQuery = useReportReview(cycleId, reportQuery.isSuccess)
@@ -143,7 +143,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
     qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_FINAL_REPORT(cycleId) })
     qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLED_REPORT(cycleId) })
   }, [shareStatus, qc, cycleId])
-  // Re-assemble only when a section changed in the Builder since this report
+  // Assemble again only when a section changed in the Builder since this report
   // was built (the Builder's "Assemble again" flag). With nothing new it only
   // rewrites the Executive Summary and throws away a clean validation.
   const builderChanged = !!useAssemblyReadiness(cycleId).data?.stale
@@ -264,7 +264,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
                     )}
-                    Re-assemble
+                    Assemble again
                   </Button>
                 )}
                 {/* Hidden 2026-09-24 — superseded by Create Design, which took
@@ -592,9 +592,9 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
       <ConfirmDialog
         open={reassembleOpen}
         onOpenChange={setReassembleOpen}
-        title="Re-assemble the report?"
+        title="Assemble the report again?"
         description="Regenerate the executive summary and reassemble the document from the latest locked sections."
-        confirmLabel="Re-assemble"
+        confirmLabel="Assemble again"
         variant="destructive"
         isLoading={assemble.isPending}
         onConfirm={async () => {

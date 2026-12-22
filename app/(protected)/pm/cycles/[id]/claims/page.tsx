@@ -79,7 +79,7 @@ export default function CycleClaimsPage({ params }: { params: Promise<{ id: stri
                 {extract.isPending
                   ? "Reading…"
                   : nothingRead
-                    ? "Extract claims"
+                    ? "Read facts"
                     : `Read ${unreadCount} missing`}
               </Button>
             )
@@ -97,7 +97,7 @@ export default function CycleClaimsPage({ params }: { params: Promise<{ id: stri
         <EmptyState
           icon={ListTree}
           title="Nothing read yet"
-          description="Claims are normally read automatically when a Department Lead approves. Use Extract claims to read them now."
+          description="Claims are normally read automatically when a Department Lead approves. Use Read facts to read them now."
         />
       ) : (
         <div className="space-y-3">
@@ -180,7 +180,7 @@ function DepartmentClaims({
           </p>
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={readAgain} disabled={reread.isPending || factsCredits.blocked} title={factsCredits.reason ?? undefined}>
             {reread.isPending && <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />}
-            {reread.isPending ? "Reading…" : "Read the facts again"}
+            {reread.isPending ? "Reading…" : "Read facts again"}
           </Button>
         </div>
       )}

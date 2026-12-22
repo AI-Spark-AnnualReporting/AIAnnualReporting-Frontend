@@ -241,7 +241,7 @@ export function CreateDesignRail({
                   onClick={() => onReExtract?.(section.section_code)}
                   className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100"
                 >
-                  Changed · re-extract
+                  Changed · rebuild pages
                 </button>
               ) : state === "failed" ? (
                 <button

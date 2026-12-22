@@ -345,7 +345,9 @@ function ReviewScreen({
             <DialogDescription>
               {decision === "approve"
                 ? `Approving makes version ${view.version_no} final. It can't be changed after this.`
-                : "Your comments go to the team, and they'll send you a new version."}
+                : view.batch_no
+                  ? "Your comments go to the team, and they'll make the changes in the next batch."
+                  : "Your comments go to the team, and they'll send you a new version."}
             </DialogDescription>
           </DialogHeader>
           {/* Approving accepts the report as it is: the server discards the
@@ -388,7 +390,7 @@ function ReviewScreen({
               disabled={submitting || (decision === "request_changes" && !hasComments)}
             >
               {submitting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {decision === "approve" ? "Approve" : "Send"}
+              {decision === "approve" ? "Approve" : "Send change request"}
             </Button>
           </div>
         </DialogContent>

@@ -570,7 +570,7 @@ export function ShareWithClientButton({
                     className="bg-indigo-600 text-white hover:bg-indigo-700"
                   >
                     <Check className="h-4 w-4" />
-                    {changed ? "Approve anyway" : "Approve & continue"}
+                    {changed ? "Approve anyway" : "Approve response"}
                   </Button>
                 )}
                 {share.status === "approved" && (
