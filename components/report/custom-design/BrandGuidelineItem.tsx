@@ -232,7 +232,7 @@ interface ReadingIslandProps {
 const STAGE_WORDS: Record<IslandStage, string> = {
   starting: "Opening the file…",
   reading: "Looking at every page",
-  pictures: "Cutting out logos, icons and brand elements",
+  pictures: "All pages read ✓ — now cutting out logos, icons and brand elements",
   merging: "Putting it all together — usually 2–3 minutes",
 }
 
@@ -272,7 +272,9 @@ function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps
           <span aria-live="polite" className="block truncate text-[11.5px] text-white/60">{latest}</span>
         </span>
         <span className="shrink-0 text-[11.5px] font-semibold tabular-nums text-white/70">
-          {state.stage === "merging" ? clock(elapsed) : total > 0 ? `${state.done}/${total}` : ""}
+          {state.stage === "merging" || state.stage === "pictures"
+            ? clock(elapsed)
+            : total > 0 ? `${state.done}/${total}` : ""}
         </span>
       </button>
 
@@ -296,7 +298,8 @@ function ReadingIsland({ open, onToggle, events, pageCount }: ReadingIslandProps
                 <LiveBar determinate={determinate} fraction={fraction} />
                 <p className="text-[11px] leading-snug text-white/60">
                   {STAGE_WORDS[state.stage]}
-                  {determinate && ` — ${state.done} of ${total}`}
+                  {determinate && state.stage === "reading" && ` — ${state.done} of ${total}`}
+                  {determinate && state.stage === "pictures" && ` — ${state.done} of ${total} sheets`}
                   {(state.stage === "pictures" || state.stage === "merging") && state.since && ` · ${clock(elapsed)}`}
                 </p>
               </div>
