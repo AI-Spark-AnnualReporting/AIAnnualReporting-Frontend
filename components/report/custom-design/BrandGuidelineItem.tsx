@@ -173,7 +173,7 @@ function UploadArea({ cycleId, onDone, replacing }: { cycleId: string; onDone: (
         )}
       >
         <FileUp className="h-5 w-5 text-slate-400" />
-        <span className="text-[12.5px] font-semibold text-slate-700">
+        <span className="w-full break-all px-1 text-[12.5px] font-semibold text-slate-700 [overflow-wrap:anywhere]">
           {file ? file.name : replacing ? "Drop the newer brand guideline here" : "Drop your brand guideline here"}
         </span>
         <span className="text-[11.5px] text-slate-500">{file ? `${(file.size / 1e6).toFixed(1)} MB` : "PDF, up to 50 MB · or click to choose"}</span>
