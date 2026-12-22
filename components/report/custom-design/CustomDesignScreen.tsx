@@ -13,7 +13,7 @@
  * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
  */
 
-import { ArrowLeft, BookOpen, Sparkles } from "lucide-react"
+import { ArrowLeft, Sparkles } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 
@@ -97,7 +97,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
 
           <div aria-hidden className={styles.edgeTop} />
 
-          {/* Top row: back, where am I, and the way back to the chat or the kit when hidden. */}
+          {/* Top row: back, where am I, and the way back to the chat when hidden. The kit island sits top right. */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
             <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
               <button
@@ -141,32 +141,16 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
               </button>
             )}
 
-            <div className="flex-1" />
-
-            {!kitOpen && (
-              <button
-                type="button"
-                onClick={() => setKitOpen(true)}
-                aria-label="Show the design kit"
-                className={cn(
-                  styles.material, styles.materialize, styles.press,
-                  "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
-                  "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                )}
-              >
-                <BookOpen className="h-4 w-4" />
-                Design kit
-              </button>
-            )}
           </div>
-        </main>
 
-        <DesignKitPanel
-          cycleId={cycleId}
-          open={kitOpen}
-          onHide={() => setKitOpen(false)}
-          onOpenBoard={() => setCentre("board")}
-        />
+          <DesignKitPanel
+            cycleId={cycleId}
+            open={kitOpen}
+            onOpen={() => setKitOpen(true)}
+            onHide={() => setKitOpen(false)}
+            onOpenBoard={() => setCentre("board")}
+          />
+        </main>
       </div>
     </div>
   )

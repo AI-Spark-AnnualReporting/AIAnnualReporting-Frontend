@@ -29,6 +29,43 @@
   transition: transform 300ms var(--cd-leave), opacity 300ms var(--cd-leave), margin 300ms var(--cd-leave);
 }
 
+/* The kit as a Dynamic Island: one spring for width, height and corners, so the
+   pill grows into the panel and shrinks back along the same path. Both faces
+   stay mounted and cross-fade. Size of a box is the one non-transform property
+   animated here, on purpose (it IS the island). */
+.kitIsland {
+  width: 236px;
+  height: 46px;
+  border-radius: 23px;
+  transition: width 460ms var(--cd-settle), height 460ms var(--cd-settle),
+    border-radius 460ms var(--cd-settle), box-shadow 460ms var(--cd-settle);
+}
+.kitIslandOpen {
+  width: 320px;
+  height: calc(100% - 24px);
+  border-radius: 26px;
+}
+.kitPill {
+  transition: opacity 200ms ease 160ms, transform 260ms var(--cd-settle) 120ms;
+}
+.kitIslandOpen .kitPill {
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 200ms var(--cd-leave);
+}
+.kitBody {
+  opacity: 0;
+  transform: scale(0.98);
+  transform-origin: top right;
+  transition: opacity 120ms ease, transform 200ms var(--cd-leave);
+}
+.kitIslandOpen .kitBody {
+  opacity: 1;
+  transform: none;
+  transition: opacity 240ms ease 140ms, transform 420ms var(--cd-settle) 80ms;
+}
+
 /* A kit row that isn't working yet: present, quiet. */
 .rowQuiet {
   opacity: 0.55;
@@ -164,7 +201,8 @@
 /* ── Accessibility ─────────────────────────────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
-  .kit, .kitHidden, .island, .islandBody, .progressFill, .swatch, .dropZone {
+  .kit, .kitHidden, .island, .islandBody, .progressFill, .swatch, .dropZone,
+  .kitIsland, .kitPill, .kitBody, .kitIslandOpen .kitPill, .kitIslandOpen .kitBody {
     transition: opacity 160ms ease;
   }
   .kitHidden { transform: none; }

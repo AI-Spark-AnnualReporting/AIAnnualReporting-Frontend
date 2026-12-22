@@ -74,3 +74,11 @@ export function inkOn(hex: string | undefined): "#000000" | "#FFFFFF" {
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return luminance > 0.55 ? "#000000" : "#FFFFFF"
 }
+
+/** The colour family of a kit item in the collapsed island. */
+export function kitDotTone(state: string | undefined): "missing" | "working" | "ready" | "failed" {
+  if (state === "ready") return "ready"
+  if (state === "failed") return "failed"
+  if (isWorking(state)) return "working"
+  return "missing"
+}

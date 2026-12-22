@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  brandFileProblem, brandStateLine, inkOn, isWorking, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
+  brandFileProblem, brandStateLine, inkOn, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
 } from "./designKit.ts"
 
 test("file checks speak plainly", () => {
@@ -42,4 +42,13 @@ test("hex codes and ink", () => {
   assert.equal(inkOn("#FFFFFF"), "#000000")
   assert.equal(inkOn("#00205B"), "#FFFFFF")
   assert.equal(inkOn(undefined), "#000000")
+})
+
+test("kit island tones", () => {
+  assert.equal(kitDotTone("ready"), "ready")
+  assert.equal(kitDotTone("reading"), "working")
+  assert.equal(kitDotTone("uploaded"), "working")
+  assert.equal(kitDotTone("failed"), "failed")
+  assert.equal(kitDotTone("missing"), "missing")
+  assert.equal(kitDotTone(undefined), "missing")
 })
