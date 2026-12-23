@@ -313,12 +313,63 @@
     linear-gradient(168deg, #2b2587 0, #1d1959 60%, #151142 100%);
   box-shadow: 0 14px 30px -18px rgb(28 24 86 / 0.75);
 }
-.welcome {
-  transition: opacity 160ms ease;
+/* The stage: a dark desk the page lies on. */
+.stageBox {
+  border-radius: 22px;
+  background: radial-gradient(90% 60% at 50% 0, rgb(112 107 242 / 0.45), transparent 75%),
+    linear-gradient(170deg, #2b2587 0, #1b1753 55%, #131040 100%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 36px -24px rgb(28 24 86 / 0.8);
+  animation: cd-stage 240ms var(--cd-settle) backwards;
 }
-.welcomeQuiet {
-  opacity: 0.28;
+@keyframes cd-stage {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
 }
+.stagePage {
+  opacity: 0;
+  transform-origin: 0 0;
+}
+.stagePageIn {
+  opacity: 1;
+  box-shadow: 0 24px 50px -18px rgb(0 0 0 / 0.7);
+  transition: transform 520ms cubic-bezier(0.32, 0.72, 0.15, 1), opacity 180ms ease;
+}
+/* A spot in question. Its line and letter keep their size however close the page is. */
+.mark {
+  border-radius: calc(5px * var(--back, 1));
+  opacity: 0;
+  box-shadow: inset 0 0 0 calc(2px * var(--back, 1)) #fff, 0 0 0 calc(2.5px * var(--back, 1)) var(--color-brand);
+  transition: opacity 160ms ease, background-color 120ms ease, box-shadow 140ms ease;
+}
+.markIn {
+  opacity: 1;
+  transition-delay: 260ms, 0s, 0s;
+}
+.mark:hover,
+.mark:focus-visible,
+.markHot {
+  outline: none;
+  z-index: 1;
+  background: rgb(143 139 255 / 0.14);
+  box-shadow: inset 0 0 0 calc(3px * var(--back, 1)) #fff, 0 0 0 calc(5px * var(--back, 1)) var(--color-brand);
+}
+.mark:focus-visible {
+  opacity: 1;
+}
+.markLetter {
+  position: absolute;
+  top: calc(8px * var(--back, 1));
+  left: 50%;
+  transform: translateX(-50%) scale(var(--back, 1));
+  transform-origin: 50% 0;
+  background: var(--color-brand);
+  color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 6px 14px -4px rgb(0 0 0 / 0.5);
+}
+.stageBar {
+  background: rgb(19 16 64 / 0.82);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 24px -12px rgb(0 0 0 / 0.7);
+}
+
 .question {
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
   transition: box-shadow 160ms ease;
@@ -508,7 +559,8 @@
   .flickTop, .flickLoop, .stepNow, .countPop, .ringTurning { animation: none; }
   .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
   .caret { animation: none; }
-  .find, .centreIn, .rise, .swatch, .quick, .sent, .cheer, .answered {
+  .stagePageIn, .mark, .markIn { transition: opacity 160ms ease; }
+  .find, .centreIn, .rise, .swatch, .quick, .sent, .cheer, .answered, .stageBox {
     animation: cd-fade 160ms ease backwards;
   }
   .press:active:not(:disabled), .pill:active, .addFiles:active, .swatch:hover { transform: none; }

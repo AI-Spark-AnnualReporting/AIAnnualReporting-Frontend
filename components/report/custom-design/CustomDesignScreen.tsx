@@ -60,6 +60,8 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const talk = useDesignTalk(cycleId, brandReady, () => setChatOpen(true))
   const boardWaiting = useWhenIdle(brandReady)
 
+  useQuietNextBadge()
+
   const goBack = () => (board.open ? board.hide() : router.push(`/pm/cycles/${cycleId}/create-design`))
 
   const showChat = (next: boolean) => {
@@ -169,6 +171,27 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
       </div>
     </div>
   )
+}
+
+/**
+ * Next.js puts its round "N" badge over the text box while developing (never in
+ * production). Hidden on this screen only; it still shows when there is an error.
+ */
+function useQuietNextBadge(): void {
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return
+    const style = document.createElement("style")
+    style.textContent = '#devtools-indicator:not(:has([data-error="true"])) { display: none !important; }'
+    const hide = () => document.querySelector("nextjs-portal")?.shadowRoot?.append(style)
+    hide()
+    // The badge can arrive after the screen does.
+    const watcher = new MutationObserver(() => { if (!style.isConnected) hide() })
+    watcher.observe(document.body, { childList: true })
+    return () => {
+      watcher.disconnect()
+      style.remove()
+    }
+  }, [])
 }
 
 /** True a moment after `ready`, when the browser has nothing better to do. */

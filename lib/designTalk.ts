@@ -85,3 +85,56 @@ export function createLiveText(): LiveText {
     },
   }
 }
+
+/** A region of a page as fractions of it: left, top, right, bottom. */
+export type Box = [number, number, number, number]
+
+/** A box from the guideline, or null when it isn't a usable region. */
+export function usableBox(box: unknown): Box | null {
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((n) => typeof n === "number" && Number.isFinite(n))) return null
+  const [left, top, right, bottom] = box.map((n: number) => Math.min(1, Math.max(0, n)))
+  return right - left > 0.005 && bottom - top > 0.005 ? [left, top, right, bottom] : null
+}
+
+interface Size { width: number; height: number }
+
+/** Where the page sits in the stage: its top-left corner and its width, in pixels. */
+export interface PagePlace { x: number; y: number; width: number }
+
+const EDGE = 14
+
+/** The whole page, centred, clear of the bar along the bottom. */
+export function wholePage(stage: Size, page: Size, bar: number): PagePlace {
+  const roomHigh = Math.max(40, stage.height - bar - EDGE)
+  const width = Math.max(40, Math.min(stage.width - 2 * EDGE, (roomHigh - EDGE) * (page.width / page.height)))
+  const height = width * (page.height / page.width)
+  return { x: (stage.width - width) / 2, y: Math.max(EDGE, (roomHigh + EDGE - height) / 2), width }
+}
+
+/**
+ * The page brought close to the regions that matter. A tall region may run out of
+ * the bottom (it starts at its top, where labels are), so it is still seen close.
+ * Never past the picture's own size, and never leaving empty space beside the page.
+ */
+export function closeUp(stage: Size, page: Size, boxes: Box[], bar: number): PagePlace {
+  const ratio = page.height / page.width
+  const left = Math.min(...boxes.map((box) => box[0]))
+  const top = Math.min(...boxes.map((box) => box[1]))
+  const right = Math.max(...boxes.map((box) => box[2]))
+  const bottom = Math.max(...boxes.map((box) => box[3]))
+  const roomHigh = Math.max(40, stage.height - bar)
+  const byWidth = stage.width / (right - left + 0.06)
+  const byHeight = (roomHigh * 1.9) / ((bottom - top + 0.06) * ratio)
+  const width = Math.max(wholePage(stage, page, bar).width, Math.min(byWidth, byHeight, page.width))
+  const height = width * ratio
+  const tall = (bottom - top + 0.06) * height > roomHigh
+  const wantedX = stage.width / 2 - ((left + right) / 2) * width
+  const wantedY = tall ? EDGE * 2 - top * height : roomHigh / 2 - ((top + bottom) / 2) * height
+  return { x: within(wantedX, stage.width, width), y: within(wantedY, stage.height, height), width }
+}
+
+/** Keep the page covering the stage; centre it when it is smaller. */
+function within(wanted: number, room: number, size: number): number {
+  if (size <= room) return (room - size) / 2
+  return Math.min(0, Math.max(room - size, wanted))
+}

@@ -25,11 +25,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 
 import styles from "@/components/report/create-design/preview.module.css"
 import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
-import { MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
+import type { BrandColour } from "@/lib/api/customDesign"
+import { coloursAskedAbout, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import kitStyles from "./custom-design.module.css"
-import { TalkMessages, TalkQuote } from "./TalkReply"
+import { TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
+import { letterOf, TalkStage } from "./TalkStage"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
@@ -61,6 +63,12 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
   const topic = talk.topic
   const text = topic ? answer : message
   const thread = useRef<HTMLDivElement | null>(null)
+  const [picking, setPicking] = useState<BrandColour | null>(null)
+  const [hot, setHot] = useState<string | null>(null)
+  const colours: ColourChoice = {
+    asked: topic ? coloursAskedAbout(topic.item, talk.board?.content.colours).map((colour, index) => ({ colour, letter: letterOf(index) })) : [],
+    hot, onHot: setHot, picking, onPick: setPicking,
+  }
   const openQuestions = unanswered(talk.questions)
   const answered = talk.questions.length - openQuestions.length
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -84,7 +92,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
   // A new answer scrolls into view.
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight })
-  }, [answered, talk.questions])
+  }, [answered, talk.questions, topic])
 
   const fillBoxWithSuggestion = (text: string) => {
     setMessage(text)
@@ -146,9 +154,16 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
       </header>
       <div aria-hidden className="h-px shrink-0 bg-slate-200/80" />
 
-      <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-5">
+      {/* Answering: the page in question takes all the room there is. */}
+      {topic && talk.board && (
+        <div className="min-h-[150px] flex-1 px-3 pb-1 pt-3">
+          <TalkStage key={topic.key} board={talk.board} topic={topic} asked={colours.asked} hot={hot} onHot={setHot} onPick={setPicking} />
+        </div>
+      )}
+
+      <div ref={thread} hidden={topic !== null} className="min-h-0 flex-1 overflow-y-auto px-5">
         {answered > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} /></div> : (
-        <div inert={topic !== null} className={cn(kitStyles.welcome, topic && kitStyles.welcomeQuiet, "flex min-h-full flex-col justify-center py-8")}>
+        <div className="flex min-h-full flex-col justify-center py-8">
           <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
             <Sparkles className="h-6 w-6" />
           </span>
@@ -204,7 +219,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
       </div>
 
       <footer className="shrink-0 px-4 pb-4 pt-2">
-        {topic && <TalkQuote key={topic.key} cycleId={cycleId} talk={talk} topic={topic} />}
+        {topic && <TalkQuote key={topic.key} cycleId={cycleId} talk={talk} topic={topic} colours={colours} />}
         <form
           onSubmit={handleSubmit}
           className={cn(

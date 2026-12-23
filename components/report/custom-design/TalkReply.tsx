@@ -9,19 +9,20 @@
  */
 
 import { Check, CornerUpLeft, Pipette, RotateCcw, Sparkles, X } from "lucide-react"
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 
 import type { DesignTalk, PickedUp } from "@/hooks/useDesignTalk"
 import { useBrandActions } from "@/hooks/useDesignKit"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import type { BrandColour } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
-import { answeredInOrder, coloursAskedAbout, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion } from "@/lib/designTalk"
+import { answeredInOrder, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
-import { colourPages, SheetViewer } from "./BrandBoard"
+import { colourPages } from "./BrandBoard"
 import { ColourPicker } from "./ColourPicker"
 import styles from "./custom-design.module.css"
+import { pageSwatch, type AskedColour } from "./TalkStage"
 
 const FLIGHT_MS = 360
 
@@ -52,27 +53,17 @@ function fly(from: HTMLElement, to: HTMLElement, panel: HTMLElement | null): voi
   flight.oncancel = () => ghost.remove()
 }
 
-/** Where a question came from: its page in the book, as a small picture that opens. */
-function PagePeek({ talk, question }: { talk: DesignTalk; question: OpenQuestion }) {
-  const [open, setOpen] = useState(false)
-  const sheet = question.sheets?.[0]
-  const info = sheet === undefined ? undefined : talk.board?.content.sheets?.[String(sheet)]
-  const picture = info?.image ? talk.board?.urls[info.image] : undefined
-  if (!talk.board || sheet === undefined || !picture) return null
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} aria-label={`Open ${info?.label ?? "the page"}`} title={info?.label}
-        className={cn(styles.press, "h-[52px] w-[76px] shrink-0 overflow-hidden rounded-[9px] bg-slate-100 shadow-[0_0_0_1px_rgb(15_23_42/0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60")}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage link */}
-        <img src={picture} alt="" className="h-full w-full object-cover" />
-      </button>
-      {open && <SheetViewer board={talk.board} sheet={sheet} onClose={() => setOpen(false)} />}
-    </>
-  )
+/** Setting a colour as the answer: which colours, which is pointed at, and which is open in the picker. */
+export interface ColourChoice {
+  asked: AskedColour[]
+  hot: string | null
+  onHot: (letter: string | null) => void
+  picking: BrandColour | null
+  onPick: (colour: BrandColour | null) => void
 }
 
 /** The question being answered, docked above the text box, with its quick answers. */
-export function TalkQuote({ cycleId, talk, topic }: { cycleId: string; talk: DesignTalk; topic: OpenQuestion }) {
+export function TalkQuote({ cycleId, talk, topic, colours }: { cycleId: string; talk: DesignTalk; topic: OpenQuestion; colours: ColourChoice }) {
   const quote = useRef<HTMLDivElement | null>(null)
   const flown = useRef<PickedUp | null>(null)
   const { pickedUp } = talk
@@ -98,30 +89,29 @@ export function TalkQuote({ cycleId, talk, topic }: { cycleId: string; talk: Des
           </p>
           <p dir="auto" title={topic.question} className="mt-0.5 line-clamp-3 text-[12.5px] leading-[1.45] text-slate-700">{topic.question}</p>
         </div>
-        <PagePeek talk={talk} question={topic} />
         <button type="button" onClick={talk.cancel} aria-label="Stop answering this" title="Stop answering (Esc)"
           className={cn(styles.press, "-me-1 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-900/[0.06] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40")}>
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      <QuickAnswers cycleId={cycleId} talk={talk} topic={topic} />
+      <QuickAnswers cycleId={cycleId} talk={talk} topic={topic} colours={colours} />
     </div>
   )
 }
 
 /** One-tap answers: the book's own values, setting the colour, or leaving it to the directors. */
-function QuickAnswers({ cycleId, talk, topic }: { cycleId: string; talk: DesignTalk; topic: OpenQuestion }) {
+function QuickAnswers({ cycleId, talk, topic, colours }: { cycleId: string; talk: DesignTalk; topic: OpenQuestion; colours: ColourChoice }) {
   const { setColour } = useBrandActions(cycleId)
-  const [picking, setPicking] = useState<BrandColour | null>(null)
-  const colours = coloursAskedAbout(topic.item, talk.board?.content.colours)
+  const { asked, hot, onHot, picking, onPick } = colours
   return (
     <div className="flex flex-wrap gap-1.5">
       {quickOptions(topic.options).map((option) => <Quick key={option} onClick={() => talk.send(option, "option")}>{option}</Quick>)}
-      {colours.map((colour) => (
-        <Quick key={colour.key} onClick={() => { setColour.reset(); setPicking(colour) }}>
-          <span aria-hidden className="h-3.5 w-3.5 rounded-full shadow-[inset_0_0_0_1px_rgb(15_23_42/0.15)]" style={{ background: shownColour(colour)?.hex ?? "#fff" }} />
-          {colours.length > 1 ? `Set ${colour.name}` : "Set the colour"}
-          <Pipette aria-hidden className="h-3 w-3 text-slate-400" />
+      {asked.map(({ colour, letter }) => (
+        <Quick key={colour.key} hot={hot === letter} title={colour.role} onHover={(over) => onHot(over ? letter : null)} onClick={() => onPick(colour)}>
+          {asked.length > 1 && <span className="font-bold text-brand">{letter}</span>}
+          <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(15_23_42/0.15)]" style={swatchLook(talk, colour)} />
+          <span className="truncate">{asked.length > 1 ? colour.name : "Set the colour"}</span>
+          <Pipette aria-hidden className="h-3 w-3 shrink-0 text-slate-400" />
         </Quick>
       ))}
       <Quick onClick={() => talk.send(YOU_DECIDE, "decide")}><Sparkles aria-hidden className="h-3.5 w-3.5 text-brand" />{YOU_DECIDE}</Quick>
@@ -133,19 +123,29 @@ function QuickAnswers({ cycleId, talk, topic }: { cycleId: string; talk: DesignT
           pages={colourPages(talk.board, picking)}
           saving={setColour.isPending}
           error={setColour.isError ? readError(setColour.error as MutationError, "Couldn't save the colour. Try again.") : null}
-          onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => { setPicking(null); talk.send(`${picking.name || "The colour"} is ${hex}`, "colour") } })}
-          onClose={() => setPicking(null)}
+          onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => { onPick(null); talk.send(`${picking.name || "The colour"} is ${hex}`, "colour") } })}
+          onClose={() => { setColour.reset(); onPick(null) }}
         />
       )}
     </div>
   )
 }
 
-function Quick({ children, onClick, quiet }: { children: ReactNode; onClick: () => void; quiet?: boolean }) {
+/** The colour itself, or a piece of the page when the book gives no code. */
+function swatchLook(talk: DesignTalk, colour: BrandColour) {
+  const shown = shownColour(colour)
+  if (shown) return { background: shown.hex }
+  return (talk.board && pageSwatch(talk.board, colour)) ?? { background: "#fff" }
+}
+
+function Quick({ children, onClick, quiet, hot, title, onHover }: {
+  children: ReactNode; onClick: () => void; quiet?: boolean; hot?: boolean; title?: string; onHover?: (over: boolean) => void
+}) {
   return (
-    <button type="button" onClick={onClick}
+    <button type="button" onClick={onClick} title={title} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}
       className={cn(styles.press, styles.quick, "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50",
-        quiet ? "text-slate-500 hover:bg-slate-900/[0.05]" : "bg-white text-slate-800 shadow-[0_0_0_1px_rgb(15_23_42/0.12),0_1px_2px_rgb(15_23_42/0.05)] hover:shadow-[0_0_0_1.5px_var(--color-brand)]")}>
+        quiet ? "text-slate-500 hover:bg-slate-900/[0.05]" : "bg-white text-slate-800 shadow-[0_0_0_1px_rgb(15_23_42/0.12),0_1px_2px_rgb(15_23_42/0.05)] hover:shadow-[0_0_0_1.5px_var(--color-brand)]",
+        hot && "shadow-[0_0_0_2px_var(--color-brand)]")}>
       {children}
     </button>
   )
