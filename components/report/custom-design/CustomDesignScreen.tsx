@@ -29,6 +29,7 @@ import { BrandBoard, type BoardTarget, type OpenBoard } from "./BrandBoard"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
 import { DesignKitPanel } from "./DesignKitPanel"
+import { OverlayRoot } from "./Overlay"
 
 /** The six two-page spreads of the design concept, in report order. */
 const SPREADS: { pages: string; name: string; left: string; right: string }[] = [
@@ -169,6 +170,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
           />
         </main>
       </div>
+      <OverlayRoot />
     </div>
   )
 }

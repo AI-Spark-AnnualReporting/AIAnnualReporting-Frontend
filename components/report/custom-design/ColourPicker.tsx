@@ -22,6 +22,7 @@ import { inkOn } from "@/lib/designKit"
 import { cn } from "@/lib/utils"
 
 import styles from "./custom-design.module.css"
+import { Overlay } from "./Overlay"
 
 export interface PickerPage {
   sheet: number
@@ -33,6 +34,8 @@ interface ColourPickerProps {
   name: string
   /** The colour the card shows now, if any. */
   startHex: string | null
+  /** Where to start when there is no colour yet: how it looks on the page. */
+  suggestedHex?: string
   /** The book pages this colour appears on (its swatch page first). */
   pages: PickerPage[]
   saving: boolean
@@ -49,11 +52,11 @@ const NEUTRAL: Hsv = { h: 0, s: 0, v: 0.5 }
  *
  * @param props see ColourPickerProps
  */
-export function ColourPicker({ name, startHex, pages, saving, error, onSave, onClose }: ColourPickerProps) {
-  const start = startHex ? hexToRgb(startHex) : null
+export function ColourPicker({ name, startHex, suggestedHex, pages, saving, error, onSave, onClose }: ColourPickerProps) {
+  const start = hexToRgb(startHex ?? suggestedHex ?? "")
   const [hsv, setHsv] = useState<Hsv>(start ? rgbToHsv(start) : NEUTRAL)
   const [mode, setMode] = useState<"wheel" | "page">("wheel")
-  const [pickedFrom, setPickedFrom] = useState<string | null>(null)
+  const [pickedFrom, setPickedFrom] = useState<string | null>(!startHex && suggestedHex ? "the page" : null)
   const rgb = hsvToRgb(hsv)
   const hex = rgbToHex(rgb)
 
@@ -74,6 +77,7 @@ export function ColourPicker({ name, startHex, pages, saving, error, onSave, onC
   }, [mode, onClose, saving])
 
   return (
+    <Overlay>
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4 backdrop-blur-[2px]"
       onClick={() => !saving && onClose()}>
       <div
@@ -150,6 +154,7 @@ export function ColourPicker({ name, startHex, pages, saving, error, onSave, onC
         )}
       </div>
     </div>
+    </Overlay>
   )
 }
 

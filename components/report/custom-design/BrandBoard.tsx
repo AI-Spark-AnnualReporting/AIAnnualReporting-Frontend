@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils"
 
 import { ColourPicker, type PickerPage } from "./ColourPicker"
 import styles from "./custom-design.module.css"
+import { Overlay } from "./Overlay"
 
 /** The board's parts, in order, with the names in its row of links. */
 const BOARD_SECTIONS = [
@@ -636,6 +637,7 @@ export function SheetViewer({ board, sheet, onClose }: { board: Board; sheet: nu
   const info = board.content.sheets?.[String(sheet)]
   const src = info?.image ? board.urls[info.image] : undefined
   return (
+    <Overlay>
     <div role="dialog" aria-modal="true" aria-label={info?.label ?? `Sheet ${sheet}`}
       className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-8" onClick={onClose}
       onKeyDown={(e) => e.key === "Escape" && onClose()}>
@@ -653,5 +655,6 @@ export function SheetViewer({ board, sheet, onClose }: { board: Board; sheet: nu
         <p className="mt-2 text-center text-[12px] font-medium text-white">{info?.label}</p>
       </div>
     </div>
+    </Overlay>
   )
 }

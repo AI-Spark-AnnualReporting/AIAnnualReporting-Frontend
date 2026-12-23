@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils"
 import { colourPages } from "./BrandBoard"
 import { ColourPicker } from "./ColourPicker"
 import styles from "./custom-design.module.css"
-import { pageSwatch, type AskedColour } from "./TalkStage"
+import type { AskedColour } from "./TalkStage"
 
 const FLIGHT_MS = 360
 
@@ -53,11 +53,10 @@ function fly(from: HTMLElement, to: HTMLElement, panel: HTMLElement | null): voi
   flight.oncancel = () => ghost.remove()
 }
 
-/** Setting a colour as the answer: which colours, which is pointed at, and which is open in the picker. */
+/** Setting a colour as the answer: which colours, how they look on the page, and which is open in the picker. */
 export interface ColourChoice {
   asked: AskedColour[]
-  hot: string | null
-  onHot: (letter: string | null) => void
+  seen: Record<string, string>
   picking: BrandColour | null
   onPick: (colour: BrandColour | null) => void
 }
@@ -102,15 +101,16 @@ export function TalkQuote({ cycleId, talk, topic, colours }: { cycleId: string; 
 /** One-tap answers: the book's own values, setting the colour, or leaving it to the directors. */
 function QuickAnswers({ cycleId, talk, topic, colours }: { cycleId: string; talk: DesignTalk; topic: OpenQuestion; colours: ColourChoice }) {
   const { setColour } = useBrandActions(cycleId)
-  const { asked, hot, onHot, picking, onPick } = colours
+  const { asked, seen, picking, onPick } = colours
+  // The ones with a close-up above are set by clicking it.
+  const withoutCard = asked.filter((item) => !item.spot || !topic.sheets?.includes(item.spot.sheet))
   return (
     <div className="flex flex-wrap gap-1.5">
       {quickOptions(topic.options).map((option) => <Quick key={option} onClick={() => talk.send(option, "option")}>{option}</Quick>)}
-      {asked.map(({ colour, letter }) => (
-        <Quick key={colour.key} hot={hot === letter} title={colour.role} onHover={(over) => onHot(over ? letter : null)} onClick={() => onPick(colour)}>
-          {asked.length > 1 && <span className="font-bold text-brand">{letter}</span>}
-          <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(15_23_42/0.15)]" style={swatchLook(talk, colour)} />
-          <span className="truncate">{asked.length > 1 ? colour.name : "Set the colour"}</span>
+      {withoutCard.map(({ colour }) => (
+        <Quick key={colour.key} onClick={() => onPick(colour)}>
+          <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(15_23_42/0.15)]" style={{ background: shownColour(colour)?.hex ?? "#fff" }} />
+          <span className="truncate">{withoutCard.length > 1 ? `Set ${colour.name}` : "Set the colour"}</span>
           <Pipette aria-hidden className="h-3 w-3 shrink-0 text-slate-400" />
         </Quick>
       ))}
@@ -120,10 +120,11 @@ function QuickAnswers({ cycleId, talk, topic, colours }: { cycleId: string; talk
         <ColourPicker
           name={picking.name}
           startHex={shownColour(picking)?.hex ?? null}
+          suggestedHex={seen[picking.key] || undefined}
           pages={colourPages(talk.board, picking)}
           saving={setColour.isPending}
           error={setColour.isError ? readError(setColour.error as MutationError, "Couldn't save the colour. Try again.") : null}
-          onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => { onPick(null); talk.send(`${picking.name || "The colour"} is ${hex}`, "colour") } })}
+          onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => { onPick(null); talk.send(answerFor(asked, picking, hex), "colour") } })}
           onClose={() => { setColour.reset(); onPick(null) }}
         />
       )}
@@ -131,21 +132,19 @@ function QuickAnswers({ cycleId, talk, topic, colours }: { cycleId: string; talk
   )
 }
 
-/** The colour itself, or a piece of the page when the book gives no code. */
-function swatchLook(talk: DesignTalk, colour: BrandColour) {
-  const shown = shownColour(colour)
-  if (shown) return { background: shown.hex }
-  return (talk.board && pageSwatch(talk.board, colour)) ?? { background: "#fff" }
+/** "20% Black (Darker of the two swatches…) is #CCCCCC": which one is only said when two share a name. */
+function answerFor(asked: AskedColour[], picked: BrandColour, hex: string): string {
+  const twins = asked.filter((item) => item.colour.name === picked.name)
+  // Its role, not its letter: the letters are gone once the question is answered.
+  const which = twins.length > 1 && picked.role ? ` (${picked.role.split(/[;.]/)[0].trim()})` : ""
+  return `${picked.name || "The colour"}${which} is ${hex}`
 }
 
-function Quick({ children, onClick, quiet, hot, title, onHover }: {
-  children: ReactNode; onClick: () => void; quiet?: boolean; hot?: boolean; title?: string; onHover?: (over: boolean) => void
-}) {
+function Quick({ children, onClick, quiet }: { children: ReactNode; onClick: () => void; quiet?: boolean }) {
   return (
-    <button type="button" onClick={onClick} title={title} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}
+    <button type="button" onClick={onClick}
       className={cn(styles.press, styles.quick, "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50",
-        quiet ? "text-slate-500 hover:bg-slate-900/[0.05]" : "bg-white text-slate-800 shadow-[0_0_0_1px_rgb(15_23_42/0.12),0_1px_2px_rgb(15_23_42/0.05)] hover:shadow-[0_0_0_1.5px_var(--color-brand)]",
-        hot && "shadow-[0_0_0_2px_var(--color-brand)]")}>
+        quiet ? "text-slate-500 hover:bg-slate-900/[0.05]" : "bg-white text-slate-800 shadow-[0_0_0_1px_rgb(15_23_42/0.12),0_1px_2px_rgb(15_23_42/0.05)] hover:shadow-[0_0_0_1.5px_var(--color-brand)]")}>
       {children}
     </button>
   )

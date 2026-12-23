@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils"
 
 import kitStyles from "./custom-design.module.css"
 import { TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
-import { letterOf, TalkStage } from "./TalkStage"
+import { askedColours, TalkStage, useSeenColours } from "./TalkStage"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
@@ -64,10 +64,10 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
   const text = topic ? answer : message
   const thread = useRef<HTMLDivElement | null>(null)
   const [picking, setPicking] = useState<BrandColour | null>(null)
-  const [hot, setHot] = useState<string | null>(null)
+  const asked = topic ? askedColours(talk.board, coloursAskedAbout(topic.item, talk.board?.content.colours)) : []
+  const seen = useSeenColours(asked)
   const colours: ColourChoice = {
-    asked: topic ? coloursAskedAbout(topic.item, talk.board?.content.colours).map((colour, index) => ({ colour, letter: letterOf(index) })) : [],
-    hot, onHot: setHot, picking, onPick: setPicking,
+    asked, seen, picking, onPick: setPicking,
   }
   const openQuestions = unanswered(talk.questions)
   const answered = talk.questions.length - openQuestions.length
@@ -124,7 +124,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
       aria-hidden={!open}
       inert={!open}
       className={cn(
-        styles.panel, styles.panelLeft, !open && styles.panelHidden,
+        styles.panel, styles.panelLeft, !open && styles.panelHidden, kitStyles.chat, topic && kitStyles.chatWide,
         "relative z-20 flex h-full shrink-0 flex-col border-e border-slate-200/80 bg-white",
       )}
     >
@@ -156,8 +156,8 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
 
       {/* Answering: the page in question takes all the room there is. */}
       {topic && talk.board && (
-        <div className="min-h-[150px] flex-1 px-3 pb-1 pt-3">
-          <TalkStage key={topic.key} board={talk.board} topic={topic} asked={colours.asked} hot={hot} onHot={setHot} onPick={setPicking} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-4">
+          <TalkStage key={topic.key} board={talk.board} topic={topic} asked={asked} seen={seen} onPick={setPicking} />
         </div>
       )}
 

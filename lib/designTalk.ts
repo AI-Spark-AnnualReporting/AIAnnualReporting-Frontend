@@ -96,45 +96,20 @@ export function usableBox(box: unknown): Box | null {
   return right - left > 0.005 && bottom - top > 0.005 ? [left, top, right, bottom] : null
 }
 
-interface Size { width: number; height: number }
-
-/** Where the page sits in the stage: its top-left corner and its width, in pixels. */
-export interface PagePlace { x: number; y: number; width: number }
-
-const EDGE = 14
-
-/** The whole page, centred, clear of the bar along the bottom. */
-export function wholePage(stage: Size, page: Size, bar: number): PagePlace {
-  const roomHigh = Math.max(40, stage.height - bar - EDGE)
-  const width = Math.max(40, Math.min(stage.width - 2 * EDGE, (roomHigh - EDGE) * (page.width / page.height)))
-  const height = width * (page.height / page.width)
-  return { x: (stage.width - width) / 2, y: Math.max(EDGE, (roomHigh + EDGE - height) / 2), width }
-}
-
 /**
- * The page brought close to the regions that matter. A tall region may run out of
- * the bottom (it starts at its top, where labels are), so it is still seen close.
- * Never past the picture's own size, and never leaving empty space beside the page.
+ * The colour most of a region is, from its pixels (r, g, b, a, r, g, …). The most
+ * common one, not the average, so a logo printed on a swatch doesn't tint it.
  */
-export function closeUp(stage: Size, page: Size, boxes: Box[], bar: number): PagePlace {
-  const ratio = page.height / page.width
-  const left = Math.min(...boxes.map((box) => box[0]))
-  const top = Math.min(...boxes.map((box) => box[1]))
-  const right = Math.max(...boxes.map((box) => box[2]))
-  const bottom = Math.max(...boxes.map((box) => box[3]))
-  const roomHigh = Math.max(40, stage.height - bar)
-  const byWidth = stage.width / (right - left + 0.06)
-  const byHeight = (roomHigh * 1.9) / ((bottom - top + 0.06) * ratio)
-  const width = Math.max(wholePage(stage, page, bar).width, Math.min(byWidth, byHeight, page.width))
-  const height = width * ratio
-  const tall = (bottom - top + 0.06) * height > roomHigh
-  const wantedX = stage.width / 2 - ((left + right) / 2) * width
-  const wantedY = tall ? EDGE * 2 - top * height : roomHigh / 2 - ((top + bottom) / 2) * height
-  return { x: within(wantedX, stage.width, width), y: within(wantedY, stage.height, height), width }
-}
-
-/** Keep the page covering the stage; centre it when it is smaller. */
-function within(wanted: number, room: number, size: number): number {
-  if (size <= room) return (room - size) / 2
-  return Math.min(0, Math.max(room - size, wanted))
+export function mainColour(pixels: ArrayLike<number>): string | null {
+  const counts = new Map<number, number>()
+  let best = -1
+  let most = 0
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    if (pixels[i + 3] < 250) continue
+    const colour = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]
+    const count = (counts.get(colour) ?? 0) + 1
+    counts.set(colour, count)
+    if (count > most) { most = count; best = colour }
+  }
+  return best < 0 ? null : `#${best.toString(16).padStart(6, "0").toUpperCase()}`
 }
