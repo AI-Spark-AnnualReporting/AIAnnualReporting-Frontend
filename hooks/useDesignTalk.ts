@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { boardKey, useBrandBoard } from "@/hooks/useDesignKit"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { customDesignApi, type BrandBoard } from "@/lib/api/customDesign"
-import { createLiveText, unanswered, type AnswerKind, type LiveText, type OpenQuestion, type QuestionAnswer } from "@/lib/designTalk"
+import { createLiveText, unanswered, type AnswerKind, type LetterMeaning, type LiveText, type OpenQuestion, type QuestionAnswer } from "@/lib/designTalk"
 
 export interface DesignTalk {
   board: BrandBoard | undefined
@@ -31,7 +31,8 @@ export interface DesignTalk {
   answer: (question: OpenQuestion, from?: HTMLElement | null) => void
   answerAll: (from?: HTMLElement | null) => void
   write: (text: string) => void
-  send: (text: string, kind: AnswerKind) => void
+  /** `letters`: what A, B… stand for on screen now, so "use B" still makes sense later. */
+  send: (text: string, kind: AnswerKind, letters?: LetterMeaning[]) => void
   resend: (question: OpenQuestion) => void
   skip: () => void
   cancel: () => void
@@ -108,7 +109,7 @@ export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () 
     })
     place(key, answer)
     try {
-      const saved = await customDesignApi.answerQuestion(cycleId, key, answer.text, answer.kind)
+      const saved = await customDesignApi.answerQuestion(cycleId, key, answer.text, answer.kind, answer.letters)
       if (saved.answer) place(key, saved.answer)
       writeLocal(draftKey(key), null)
     } catch (error) {
@@ -146,10 +147,10 @@ export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () 
       draft.set(text)
       if (topic) writeLocal(draftKey(topic.key), text || null)
     },
-    send: (text, kind) => {
+    send: (text, kind, letters) => {
       const words = text.trim()
       if (!topic || !words) return
-      void save(topic.key, { text: words, kind, answered_at: new Date().toISOString() })
+      void save(topic.key, { text: words, kind, answered_at: new Date().toISOString(), ...(letters?.length ? { letters } : {}) })
       next()
     },
     resend: (question) => { if (question.answer) void save(question.key, question.answer) },

@@ -11,6 +11,39 @@ export interface QuestionAnswer {
   text: string
   kind: AnswerKind
   answered_at: string
+  /** What A, B… stood for on screen when this was written. */
+  letters?: LetterMeaning[]
+}
+
+export interface LetterMeaning {
+  letter: string
+  /** The colour's key in the guideline. */
+  key: string
+  name: string
+  role: string
+  /** Its shade on the page, when the book gives no code. */
+  looks_like: string
+}
+
+// "A" is also a word. These follow it when it means the swatch: "A is fine", "A and C".
+const AFTER_LETTER_A = /^(is|and|or|not|for|looks|should|with|because|but|please|if|then|as|on|in|at)$/
+
+/** The letters an answer really mentions ("use B", "b or C"), with what they meant. */
+export function lettersMentioned(answer: Pick<QuestionAnswer, "text" | "letters">): LetterMeaning[] {
+  return (answer.letters ?? []).filter(({ letter }) => {
+    const found = new RegExp(`(?<![\\p{L}\\p{N}'’])(?:${letter}|${letter === "A" ? letter : letter.toLowerCase()})(?![\\p{L}\\p{N}'’])`, "gu")
+    return [...answer.text.matchAll(found)].some((match) => {
+      if (letter !== "A") return true
+      const next = /^\s+(\p{Ll}+)/u.exec(answer.text.slice(match.index + 1))?.[1]
+      return next === undefined || AFTER_LETTER_A.test(next)
+    })
+  })
+}
+
+/** "Darker of the two swatches with this label": what a letter meant, in a few words. */
+export function meaningWords(meaning: LetterMeaning): string {
+  const role = meaning.role.split(/[;.]/)[0].trim()
+  return role || [meaning.name, meaning.looks_like].filter(Boolean).join(", ")
 }
 
 export interface OpenQuestion {

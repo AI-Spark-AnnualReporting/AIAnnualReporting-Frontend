@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils"
 
 import kitStyles from "./custom-design.module.css"
 import { TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
-import { askedColours, TalkStage, usePagesReady, useSeenColours } from "./TalkStage"
+import { askedColours, letterMeanings, TalkStage, usePagesReady, useSeenColours } from "./TalkStage"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
@@ -106,7 +106,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
   }
 
   const send = () => {
-    if (topic) talk.send(answer, "text")
+    if (topic) talk.send(answer, "text", letterMeanings(asked, seen))
     else sendMessage()
   }
 

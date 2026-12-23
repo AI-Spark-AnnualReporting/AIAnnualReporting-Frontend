@@ -14,7 +14,7 @@ import { useEffect, useState, type CSSProperties } from "react"
 
 import type { BrandBoard, BrandColour } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
-import { mainColour, usableBox, type Box, type OpenQuestion } from "@/lib/designTalk"
+import { mainColour, usableBox, type Box, type LetterMeaning, type OpenQuestion } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import { SheetViewer } from "./BrandBoard"
@@ -38,6 +38,13 @@ export function askedColours(board: BrandBoard | undefined, colours: BrandColour
     const src = image ? board?.urls[image] : undefined
     return { colour, letter: letterOf(index), spot: region && src && colour.swatch ? { sheet: colour.swatch.sheet, src, region } : null }
   })
+}
+
+/** What each letter on screen stands for; only colours marked on the page have one. */
+export function letterMeanings(asked: AskedColour[], seen: Record<string, string>): LetterMeaning[] {
+  return asked.filter((item) => item.spot).map(({ colour, letter }) => ({
+    letter, key: colour.key, name: colour.name, role: colour.role ?? "", looks_like: shownColour(colour)?.hex ?? seen[colour.key] ?? "",
+  }))
 }
 
 interface TalkStageProps {

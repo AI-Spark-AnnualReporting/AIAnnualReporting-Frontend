@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 import { ColourPicker, type PickerPage } from "./ColourPicker"
 import styles from "./custom-design.module.css"
 import { Overlay } from "./Overlay"
+import { LetterNotes } from "./TalkReply"
 
 /** The board's parts, in order, with the names in its row of links. */
 const BOARD_SECTIONS = [
@@ -440,9 +441,12 @@ function QuestionCard({ question, talk, chips }: { question: OpenQuestion; talk:
       {!answering && answer && (
         <div className={cn(styles.answered, "mt-3 flex items-start gap-2.5 rounded-[13px] bg-emerald-50 px-3 py-2.5")}>
           <span aria-hidden className="mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check className="h-3 w-3" strokeWidth={3.5} /></span>
-          <p dir="auto" className="min-w-0 flex-1 whitespace-pre-wrap text-[13.5px] leading-[1.45] text-emerald-950 [overflow-wrap:anywhere]">
-            {answer.kind === "decide" ? "Left to your design team" : answer.text}
-          </p>
+          <div className="min-w-0 flex-1">
+            <p dir="auto" className="whitespace-pre-wrap text-[13.5px] leading-[1.45] text-emerald-950 [overflow-wrap:anywhere]">
+              {answer.kind === "decide" ? "Left to your design team" : answer.text}
+            </p>
+            <LetterNotes answer={answer} className="mt-0.5 text-emerald-900/75" />
+          </div>
           <button type="button" onClick={() => talk.answer(question, card.current)}
             className={cn(styles.press, "-my-0.5 shrink-0 rounded-full px-2 py-0.5 text-[12.5px] font-semibold text-emerald-800 hover:bg-emerald-600/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50")}>
             Change

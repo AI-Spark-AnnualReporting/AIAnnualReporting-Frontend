@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from "@/lib/api/client"
-import type { AnswerKind, OpenQuestion } from "@/lib/designTalk"
+import type { AnswerKind, LetterMeaning, OpenQuestion } from "@/lib/designTalk"
 import type { FileKind, FontFacts, ReportFacts } from "@/lib/kitMaterials"
 
 export type KitRowKey =
@@ -188,10 +188,10 @@ export const customDesignApi = {
   },
 
   /** Save the user's answer to one of the guideline's questions. */
-  answerQuestion: async (cycleId: string, key: string, text: string, kind: AnswerKind) => {
+  answerQuestion: async (cycleId: string, key: string, text: string, kind: AnswerKind, letters?: LetterMeaning[]) => {
     const { data } = await apiClient.put(
       `${kitPath(cycleId)}/brand-guideline/questions/${encodeURIComponent(key)}`,
-      { text, kind },
+      { text, kind, letters: letters?.map(({ letter, key: colour, looks_like }) => ({ letter, key: colour, looks_like })) },
     )
     return data as OpenQuestion
   },

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { answeredInOrder, coloursAskedAbout, createLiveText, mainColour, quickOptions, unanswered, usableBox } from "./designTalk.ts"
+import { answeredInOrder, coloursAskedAbout, createLiveText, lettersMentioned, mainColour, meaningWords, quickOptions, unanswered, usableBox } from "./designTalk.ts"
 
 const answer = (answered_at: string) => ({ text: "x", kind: "text" as const, answered_at })
 
@@ -48,4 +48,18 @@ test("a swatch's colour is what most of it is, whatever is printed on it", () =>
 test("only real regions count", () => {
   for (const bad of [null, [], [0, 0, 0, 0], [0.5, 0.5, 0.2, 0.9], ["a", 0, 1, 1], [0, 0, NaN, 1]]) assert.equal(usableBox(bad), null)
   assert.deepEqual(usableBox([-0.2, 0, 1.4, 0.5]), [0, 0, 1, 0.5])
+})
+
+test("only letters the answer really mentions are explained", () => {
+  const letters = ["A", "B", "C"].map((letter) => ({ letter, key: letter, name: "20% Black", role: "", looks_like: "" }))
+  const said = (text: string) => lettersMentioned({ text, letters }).map((m) => m.letter).join("")
+  assert.deepEqual(["use B", "b", "B.", "A", "A is fine", "A and C", "استخدم B", "(b) or C"].map(said), ["B", "B", "B", "A", "A", "AC", "B", "BC"])
+  assert.deepEqual(["A darker one", "use a light grey", "Black", "ABC", "B2B", "C'est bon", ""].map(said), ["", "", "", "", "", "", ""])
+  assert.deepEqual(lettersMentioned({ text: "use B" }), [])
+})
+
+test("a letter's meaning is its role, else its name and shade", () => {
+  const meaning = { letter: "B", key: "k", name: "20% Black", role: "Darker of the two swatches; shown behind logos.", looks_like: "#C6C6C5" }
+  assert.equal(meaningWords(meaning), "Darker of the two swatches")
+  assert.equal(meaningWords({ ...meaning, role: "" }), "20% Black, #C6C6C5")
 })

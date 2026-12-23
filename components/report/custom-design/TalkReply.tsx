@@ -16,7 +16,9 @@ import { useBrandActions } from "@/hooks/useDesignKit"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import type { BrandColour } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
-import { answeredInOrder, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion } from "@/lib/designTalk"
+import {
+  answeredInOrder, lettersMentioned, meaningWords, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion, type QuestionAnswer,
+} from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import { colourPages } from "./BrandBoard"
@@ -150,6 +152,22 @@ function Quick({ children, onClick, quiet }: { children: ReactNode; onClick: () 
   )
 }
 
+/** What the letters in an answer meant: "B: Darker of the two swatches". Nothing when it mentions none. */
+export function LetterNotes({ answer, className }: { answer: QuestionAnswer; className?: string }) {
+  const mentioned = lettersMentioned(answer)
+  if (mentioned.length === 0) return null
+  return (
+    <ul className={cn("space-y-0.5 text-[12px] leading-[1.45]", className)}>
+      {mentioned.map((meaning) => (
+        <li key={meaning.letter} className="flex items-start gap-1.5">
+          <span aria-hidden className="mt-[3px] h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(15_23_42/0.2)]" style={{ background: meaning.looks_like || "transparent" }} />
+          <span dir="auto" className="min-w-0"><span className="font-semibold">{meaning.letter}:</span> {meaningWords(meaning)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** The sent answers, oldest first, each with the question it answers. */
 export function TalkMessages({ talk }: { talk: DesignTalk }) {
   const messages = answeredInOrder(talk.questions)
@@ -170,6 +188,7 @@ export function TalkMessages({ talk }: { talk: DesignTalk }) {
                 {hex && <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[0_0_0_2px_rgb(255_255_255/0.85)]" style={{ background: hex }} />}
                 {question.answer.text}
               </p>
+              <LetterNotes answer={question.answer} className="px-3 pb-2 text-white/75" />
             </div>
             <div className="mt-1 flex min-h-[22px] items-center gap-2 px-1 text-[11.5px]">
               {problem ? (
