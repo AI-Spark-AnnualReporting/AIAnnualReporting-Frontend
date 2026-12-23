@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from "@/lib/api/client"
+import type { FileKind, FontFacts, ReportFacts } from "@/lib/kitMaterials"
 
 export type KitRowKey =
   | "brand_guideline" | "fonts" | "last_year_report" | "references" | "brief" | "report_content"
@@ -108,6 +109,28 @@ export interface BrandBoard {
   urls: Record<string, string>
 }
 
+/** One file in the kit (a font, last year's report, a reference or a brief). */
+export interface KitFile {
+  id: string
+  kind: FileKind
+  file_name: string
+  size: number | null
+  page_count: number | null
+  created_at: string
+  url?: string | null
+  /** A small picture of a PDF's first page. */
+  preview?: string | null
+  font?: FontFacts | null
+}
+
+/** Everything the kit's other rows show. */
+export interface KitMaterials {
+  files: KitFile[]
+  brief: { text: string; updated_at: string | null }
+  kickoff_brief: string
+  report: ReportFacts
+}
+
 const kitPath = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/kit`
 
 export const customDesignApi = {
@@ -164,5 +187,38 @@ export const customDesignApi = {
   retry: async (cycleId: string) => {
     const { data } = await apiClient.post(`${kitPath(cycleId)}/brand-guideline/retry`)
     return data as { state: BrandState }
+  },
+
+  getMaterials: async (cycleId: string): Promise<KitMaterials> => {
+    const { data } = await apiClient.get<KitMaterials>(`${kitPath(cycleId)}/materials`)
+    return data
+  },
+
+  /** No time limit, like the brand guideline: a large file on a slow line must not be cut off. */
+  addFile: async (cycleId: string, kind: FileKind, file: File, onProgress: (fraction: number) => void) => {
+    const form = new FormData()
+    form.append("kind", kind)
+    form.append("file", file)
+    const { data } = await apiClient.post(`${kitPath(cycleId)}/files`, form, {
+      headers: { "Content-Type": undefined },
+      timeout: 0,
+      onUploadProgress: (event) => {
+        if (event.total) onProgress(event.loaded / event.total)
+      },
+    })
+    return data as KitFile & { already_added: boolean }
+  },
+
+  removeFile: async (cycleId: string, id: string) => {
+    await apiClient.delete(`${kitPath(cycleId)}/files/${encodeURIComponent(id)}`)
+  },
+
+  restoreFile: async (cycleId: string, id: string) => {
+    await apiClient.post(`${kitPath(cycleId)}/files/${encodeURIComponent(id)}/restore`)
+  },
+
+  saveBrief: async (cycleId: string, text: string) => {
+    const { data } = await apiClient.put(`${kitPath(cycleId)}/brief`, { text })
+    return data as KitMaterials["brief"]
   },
 }

@@ -1,140 +1,212 @@
 "use client"
 
 /**
- * The Design kit, as a Dynamic Island at the top right of the pages.
+ * The Design kit, as a Dynamic Island at the top right.
  *
- * Collapsed: a pill of one icon per kit item, each coloured by its state
- * (grey = not added, pulsing blue = being read, green = ready, red = failed).
- * Click → the pill grows (one spring for width, height and corners) into the
- * full kit; collapse → it shrinks back along the same path.
- * Slice B1: only the brand guideline works; the other rows are shown quietly.
+ * Collapsed: a pill of one icon per item, coloured by how ready it is. While
+ * anything works, the pill turns into a small live island with its progress, and
+ * says so for a moment when it is done. Click → it grows into the full kit, only
+ * as tall as what's in it; collapse → it shrinks back along the same path.
  *
- * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md (Q79 + the user's 2026-12-22 note)
+ * Plan: Centriton/.claude/plans/design/design-kit-islands.md
  */
 
-import { BookOpen, FileText, ImageIcon, Layers, Minimize2, Type, type LucideIcon } from "lucide-react"
+import { BookOpen, Check, FileClock, Images, ListChecks, Minimize2, PenLine, Type, type LucideIcon } from "lucide-react"
+import { useEffect, useState } from "react"
 
-import { brandRowOf, useDesignKit } from "@/hooks/useDesignKit"
-import type { KitRow, KitRowKey } from "@/lib/api/customDesign"
-import { kitDotTone } from "@/lib/designKit"
+import previewStyles from "@/components/report/create-design/preview.module.css"
+import { brandRowOf, useBrandBoard, useBrandEvents, useDesignKit } from "@/hooks/useDesignKit"
+import { useKitFiles, useKitMaterials, type Upload } from "@/hooks/useKitMaterials"
+import type { BrandEvent, KitMaterials, KitRow, KitRowKey } from "@/lib/api/customDesign"
+import { isWorking, kitDotTone } from "@/lib/designKit"
+import { fontsTone, type RowTone } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
-import { BrandGuidelineItem } from "./BrandGuidelineItem"
-import previewStyles from "@/components/report/create-design/preview.module.css"
-
+import type { BoardSection } from "./BrandBoard"
+import { BrandGuidelineItem, readProgress } from "./BrandGuidelineItem"
 import styles from "./custom-design.module.css"
+import { ProgressRing } from "./KitIsland"
+import { BriefRow, FontsRow, LastYearRow, ReferencesRow, ReportRow } from "./KitRows"
 
-const ROW_ICONS: Record<KitRowKey, LucideIcon> = {
-  brand_guideline: BookOpen,
-  fonts: Type,
-  last_year_report: Layers,
-  references: ImageIcon,
-  brief: FileText,
-  report_content: FileText,
-}
+const ITEMS: { key: KitRowKey; name: string; icon: LucideIcon }[] = [
+  { key: "brand_guideline", name: "Brand guideline", icon: BookOpen },
+  { key: "fonts", name: "Fonts", icon: Type },
+  { key: "last_year_report", name: "Last year's report", icon: FileClock },
+  { key: "references", name: "References", icon: Images },
+  { key: "brief", name: "Brief", icon: PenLine },
+  { key: "report_content", name: "Report content", icon: ListChecks },
+]
 
-const TONE_CLASS: Record<ReturnType<typeof kitDotTone>, string> = {
+const DOT: Record<RowTone, string> = {
   missing: "text-slate-400",
-  working: "text-sky-500",
-  ready: "text-emerald-500",
-  failed: "text-red-500",
+  part: "text-brand",
+  ready: "text-emerald-600",
+  working: "text-brand",
+  failed: "text-red-600",
 }
+
+const TONE_WORDS: Record<RowTone, string> = {
+  missing: "not added", part: "partly there", ready: "ready", working: "working", failed: "needs another try",
+}
+
+/** How long "ready" stays on the pill before it settles. A display pause, never a limit on work. */
+const DONE_FOR_MS = 4000
 
 interface DesignKitPanelProps {
   cycleId: string
   open: boolean
   onOpen: () => void
   onHide: () => void
-  onOpenBoard: () => void
+  onOpenBoard: (section?: BoardSection) => void
 }
 
-/**
- * The kit island.
- *
- * @param props see DesignKitPanelProps
- */
+/** The kit island. */
 export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard }: DesignKitPanelProps) {
   const kit = useDesignKit(cycleId)
-  const rows = kit.data?.rows ?? []
   const brand = brandRowOf(kit.data)
-  const others = rows.filter((r) => r.key !== "brand_guideline")
+  const events = useBrandEvents(cycleId, brand?.document_id, isWorking(brand?.state))
+  const board = useBrandBoard(cycleId, brand?.state === "ready").data
+  const materials = useKitMaterials(cycleId)
+  const files = useKitFiles(cycleId)
+  const [sending, setSending] = useState<number | null>(null)
+  const [openRow, setOpenRow] = useState<KitRowKey | null>(null)
+
+  const job = currentJob(brand, events, sending, files.uploads)
+  const done = useDoneWords(job, brand?.state === "failed" || files.uploads.some((upload) => upload.state === "failed"))
+  const tones = rowTones(brand, materials.data, board !== undefined, board?.content.typefaces.length ?? 0, files.uploads, sending !== null)
+
+  const rowProps = (key: KitRowKey) => ({
+    open: openRow === key,
+    onToggle: () => setOpenRow(openRow === key ? null : key),
+    // A row's data belongs to the board being current; both are read once and kept.
+    materials: materials.data,
+    board: brand?.state === "ready" ? board : undefined,
+    files,
+    onOpenBoard,
+  })
 
   return (
-    <div
-      className={cn(
-        styles.kitIsland, open && styles.kitIslandOpen,
-        previewStyles.material, "pointer-events-auto absolute end-3 top-3 z-30 overflow-hidden",
-      )}
-    >
-      {/* Collapsed: the icon pill. Stays mounted so the morph has both ends. */}
+    <div className={cn(previewStyles.material, styles.kit, open ? styles.kitOpen : (job || done) && styles.kitLive, "pointer-events-auto absolute end-3 top-3 z-30")}>
+      {/* Collapsed: icons, or the live island. Stays mounted so the morph has both ends. */}
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Open the design kit: ${rows.map((r) => `${r.label} ${r.state}`).join(", ")}`}
-        aria-hidden={open}
-        tabIndex={open ? -1 : 0}
-        className={cn(styles.kitPill, "absolute inset-0 flex items-center justify-center gap-1.5 px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40")}
+        inert={open}
+        aria-label={`Open the design kit. ${job ? `${job.title}, ${job.detail}. ` : ""}${ITEMS.map((item) => `${item.name}: ${TONE_WORDS[tones[item.key]]}`).join(", ")}`}
+        className={cn(styles.pill, "absolute inset-x-0 top-0 h-[46px] rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50")}
       >
-        {rows.map((row) => <KitDot key={row.key} row={row} />)}
+        <span className={cn(styles.face, (job || done) && styles.faceAway, "absolute inset-0 flex items-center justify-center gap-1.5")}>
+          {ITEMS.map((item) => (
+            <span key={item.key} title={`${item.name}: ${TONE_WORDS[tones[item.key]]}`} className="grid h-7 w-7 place-items-center">
+              <item.icon aria-hidden className={cn("h-[17px] w-[17px]", DOT[tones[item.key]])} strokeWidth={tones[item.key] === "missing" ? 1.75 : 2.2} />
+            </span>
+          ))}
+        </span>
+        <span className={cn(styles.face, !(job || done) && styles.faceAway, "absolute inset-0 flex items-center gap-2.5 ps-2.5 pe-4 text-start text-white")}>
+          {job ? <ProgressRing fraction={job.fraction} />
+            : <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-emerald-500"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>}
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[-0.006em]">{job?.title ?? done}</span>
+          {job && <span className="shrink-0 text-[12px] tabular-nums text-white/70">{job.detail}</span>}
+        </span>
       </button>
+      <p className="sr-only" role="status">{done}</p>
 
-      {/* Open: the full kit. */}
-      <div aria-hidden={!open} inert={!open} className={cn(styles.kitBody, "flex h-full w-[320px] flex-col")}>
-        <header className="flex shrink-0 items-center gap-2 px-4 pb-3 pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold leading-tight tracking-[-0.012em] text-slate-900">Design kit</h2>
-            <p className="text-[12px] font-medium leading-tight text-slate-500">What your design team works from</p>
+      {/* Open: the full kit, as tall as its content. */}
+      <div inert={!open} className={styles.kitGrow}>
+        <div className={cn(styles.kitBody, "flex flex-col")}>
+          <header className="flex shrink-0 items-center gap-2 px-4 pb-2.5 pt-3.5">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[16px] font-semibold leading-tight tracking-[-0.016em] text-slate-900">Design kit</h2>
+              <p className="mt-0.5 text-[12px] font-medium leading-tight text-slate-500">What your design team works from</p>
+            </div>
+            <button type="button" onClick={onHide} aria-label="Collapse the design kit" title="Collapse"
+              className={cn(styles.press, "grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-900/[0.06] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40")}>
+              <Minimize2 className="h-4 w-4" />
+            </button>
+          </header>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-2.5 pb-2.5 pt-0.5">
+            {/* Only when there is nothing to show: a missed check-in never shows red. */}
+            {kit.isError && !kit.data && (
+              <p role="alert" className="px-2 py-1 text-[12px] text-red-600">The design kit couldn&apos;t be loaded. Check your connection; it will try again.</p>
+            )}
+            {!kit.data && !kit.isError && <p className="px-2 py-1 text-[12px] text-slate-500">Loading your kit…</p>}
+            {brand && (
+              <>
+                <BrandGuidelineItem cycleId={cycleId} row={brand} open={openRow === "brand_guideline"}
+                  onToggle={() => setOpenRow(openRow === "brand_guideline" ? null : "brand_guideline")}
+                  events={events} board={brand.state === "ready" ? board : undefined} sending={sending} onSending={setSending} onOpenBoard={onOpenBoard} />
+                <FontsRow {...rowProps("fonts")} />
+                <LastYearRow {...rowProps("last_year_report")} />
+                <ReferencesRow {...rowProps("references")} />
+                <BriefRow {...rowProps("brief")} cycleId={cycleId} />
+                <ReportRow {...rowProps("report_content")} />
+              </>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onHide}
-            aria-label="Collapse the design kit"
-            title="Collapse"
-            className={cn(styles.press, "grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-900/[0.06] hover:text-slate-900")}
-          >
-            <Minimize2 className="h-4 w-4" />
-          </button>
-        </header>
-        <div aria-hidden className="h-px shrink-0 bg-slate-900/[0.07]" />
-
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
-          {kit.isLoading && <p className="px-1 text-[12px] text-slate-400">Loading your kit…</p>}
-          {/* Only when there is nothing to show: a missed check-in mid-read never shows red. */}
-          {kit.isError && !kit.data && (
-            <p role="alert" className="px-1 text-[12px] text-red-600">
-              The design kit couldn&apos;t be loaded. Check your connection; it will try again.
-            </p>
-          )}
-          {brand && <BrandGuidelineItem cycleId={cycleId} row={brand} onOpenBoard={onOpenBoard} />}
-
-          {others.length > 0 && (
-            <ul className="space-y-1.5 pt-1" aria-label="Other materials">
-              {others.map((row) => {
-                const Icon = ROW_ICONS[row.key] ?? FileText
-                return (
-                  <li key={row.key} className={cn(styles.rowQuiet, "flex items-center gap-3 rounded-2xl px-3 py-2.5")}>
-                    <Icon aria-hidden className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span className="min-w-0 flex-1 text-[13px] font-medium text-slate-600">{row.label}</span>
-                    <span className="text-[11.5px] text-slate-400">Not added</span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
         </div>
       </div>
     </div>
   )
 }
 
-/** One kit item in the collapsed pill: its icon, coloured by state. */
-function KitDot({ row }: { row: KitRow }) {
-  const Icon = ROW_ICONS[row.key] ?? FileText
-  const tone = kitDotTone(row.state)
-  return (
-    <span title={`${row.label}: ${row.state}`} className="relative grid h-7 w-7 place-items-center">
-      {tone === "working" && <span aria-hidden className={cn(styles.pulse, "absolute inset-0 rounded-full bg-sky-400/25")} />}
-      <Icon aria-hidden className={cn("relative h-[17px] w-[17px]", TONE_CLASS[tone])} strokeWidth={tone === "missing" ? 1.75 : 2.25} />
-    </span>
-  )
+interface Job {
+  title: string
+  detail: string
+  /** 0 to 1, or null when it can't be counted. */
+  fraction: number | null
+  /** What to say when it ends well. */
+  after: string
+}
+
+/** What the pill shows while something works: the guideline first, then other files. */
+function currentJob(brand: KitRow | undefined, events: BrandEvent[], sending: number | null, uploads: Upload[]): Job | null {
+  const after = "Brand guideline ready"
+  if (sending !== null) return { title: "Uploading guideline", detail: `${Math.round(sending * 100)}%`, fraction: sending, after: "Guideline uploaded" }
+  if (isWorking(brand?.state)) {
+    const { state, total, determinate, fraction } = readProgress(events, brand?.page_count ?? null)
+    if (!determinate) return { title: state.stage === "merging" ? "Putting it together" : "Opening guideline", detail: "", fraction: null, after }
+    return { title: state.stage === "pictures" ? "Cutting out pictures" : "Reading guideline", detail: `${state.done} of ${total}`, fraction, after }
+  }
+  const going = uploads.filter((upload) => upload.state !== "failed")
+  if (going.length === 0) return null
+  const fraction = going.reduce((sum, upload) => sum + upload.progress, 0) / going.length
+  return {
+    title: going.length === 1 ? "Adding 1 file" : `Adding ${going.length} files`,
+    detail: fraction < 1 ? `${Math.round(fraction * 100)}%` : "Checking",
+    fraction: fraction < 1 ? fraction : null, after: "Added to your kit",
+  }
+}
+
+/** The good news for a few seconds after a job ends; nothing when it failed. */
+function useDoneWords(job: Job | null, failed: boolean): string | null {
+  const [last, setLast] = useState<string | null>(null)
+  const [words, setWords] = useState<string | null>(null)
+  const now = job?.after ?? null
+  if (now !== last) {
+    setLast(now)
+    setWords(now === null && !failed ? last : null)
+  }
+  useEffect(() => {
+    if (!words) return
+    const timer = window.setTimeout(() => setWords(null), DONE_FOR_MS)
+    return () => window.clearTimeout(timer)
+  }, [words])
+  return words
+}
+
+/** The colour of each icon in the pill. */
+function rowTones(
+  brand: KitRow | undefined, materials: KitMaterials | undefined, hasBoard: boolean, typefaces: number, uploads: Upload[], sending: boolean,
+): Record<KitRowKey, RowTone> {
+  const count = (kind: string) => materials?.files.filter((file) => file.kind === kind).length ?? 0
+  const busy = (kind: string) => uploads.some((upload) => upload.kind === kind && upload.state !== "failed")
+  const has = (there: boolean): RowTone => (there ? "ready" : "missing")
+  return {
+    brand_guideline: sending ? "working" : kitDotTone(brand?.state),
+    fonts: busy("font") ? "working" : fontsTone(typefaces, count("font")),
+    last_year_report: busy("last_year_report") ? "working" : has(count("last_year_report") > 0),
+    references: busy("reference") ? "working" : has(count("reference") > 0 || (brand?.state === "ready" && hasBoard)),
+    brief: busy("brief") ? "working" : has(count("brief") > 0 || Boolean(materials?.brief.text.trim())),
+    report_content: has(Boolean(materials)),
+  }
 }

@@ -2,25 +2,28 @@
 
 /**
  * The Custom Design screen: the chat with the design team on the left, and the
- * design concept's pages on the right. UI only for now: the chat sends
- * nothing and the six spreads are empty placeholders until the directors are
- * built.
+ * design concept's pages on the right. The chat sends nothing yet and the six
+ * spreads are empty placeholders until the directors are built.
+ *
+ * The Brand board opens over the pages at `?view=board`, so the button top left,
+ * Esc and the browser's own back button all return to the pages, which stay
+ * mounted and keep their place.
  *
  * It looks and moves like the full-screen Preview (same materials, motion and
  * accessibility rules, preview.module.css) but is its own page and shares no
  * data with the Templates side.
  *
- * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
+ * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md and design/design-kit-islands.md
  */
 
-import { ArrowLeft, Sparkles } from "lucide-react"
-import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
+import { ChevronLeft, Sparkles } from "lucide-react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
 import { cn } from "@/lib/utils"
 
-import { BrandBoard } from "./BrandBoard"
+import { BrandBoard, type BoardSection } from "./BrandBoard"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
 import { DesignKitPanel } from "./DesignKitPanel"
@@ -44,12 +47,14 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const router = useRouter()
   const [chatOpen, setChatOpen] = useState(true)
   const [kitOpen, setKitOpen] = useState(true)
-  // The centre shows the concept's pages, or the Brand board once the brand
-  // guideline has been read and the user opens it from the kit.
-  const [centre, setCentre] = useState<"pages" | "board">("pages")
   const pagesRef = useRef<HTMLDivElement | null>(null)
+  const board = useBoardView(
+    // The board needs the width, so the kit folds into its pill; it opens again with the pages.
+    () => setKitOpen(false),
+    () => { setKitOpen(true); pagesRef.current?.focus({ preventScroll: true }) },
+  )
 
-  const goBack = () => router.push(`/pm/cycles/${cycleId}/create-design`)
+  const goBack = () => (board.open ? board.hide() : router.push(`/pm/cycles/${cycleId}/create-design`))
 
   const showChat = (next: boolean) => {
     setChatOpen(next)
@@ -64,16 +69,14 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
         <DesignChatPanel open={chatOpen} onHide={() => showChat(false)} />
 
         <main className="relative min-w-0 flex-1" aria-label="Design concept">
-          {centre === "board" ? (
-            <BrandBoard cycleId={cycleId} onBack={() => setCentre("pages")} />
-          ) : (
           <div
             ref={pagesRef}
             tabIndex={-1}
+            inert={board.open}
             aria-label="Design concept pages"
             // Room at the top so the first spread clears the floating toolbar;
             // after that the pages scroll under it.
-            className="absolute inset-0 overflow-auto overscroll-contain px-8 pb-16 pt-[84px] outline-none"
+            className={cn(kitStyles.pages, board.open && kitStyles.pagesBehind, "absolute inset-0 overflow-auto overscroll-contain px-8 pb-16 pt-[84px] outline-none")}
           >
             <div className="mx-auto w-full max-w-[920px]">
               <EmptyConceptNote />
@@ -93,11 +96,16 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
               </ol>
             </div>
           </div>
+
+          {board.mounted && (
+            <div inert={!board.open} className={cn(kitStyles.board, !board.open && kitStyles.boardLeaving, "absolute inset-0")}>
+              <BrandBoard cycleId={cycleId} startAt={board.startAt} />
+            </div>
           )}
 
           <div aria-hidden className={styles.edgeTop} />
 
-          {/* Top row: back, where am I, and the way back to the chat when hidden. The kit island sits top right. */}
+          {/* Top row: the way back (it names where it goes), where am I, and the chat when hidden. The kit island sits top right. */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
             <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
               <button
@@ -105,20 +113,20 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
                 onClick={goBack}
                 className={cn(
                   styles.press,
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
+                  "inline-flex h-9 shrink-0 items-center gap-1 rounded-full pe-3 ps-2 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
                   "hover:bg-slate-900/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
                 )}
               >
-                <ArrowLeft className="h-4 w-4" />
-                Back
+                <ChevronLeft aria-hidden className="h-4 w-4" />
+                {board.open ? "Pages" : "Create Design"}
               </button>
               <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-slate-900/10" />
               <div className="min-w-0 ps-1">
                 <h1 className="truncate text-[13.5px] font-semibold leading-tight tracking-[-0.01em] text-slate-900">
-                  Custom design
+                  {board.open ? "Brand board" : "Custom design"}
                 </h1>
                 <p className="truncate text-[12px] font-medium leading-tight tracking-[0.005em] text-slate-500">
-                  Design concept · draft
+                  {board.open ? "From your brand guideline" : "Design concept · draft"}
                 </p>
               </div>
             </div>
@@ -148,12 +156,75 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
             open={kitOpen}
             onOpen={() => setKitOpen(true)}
             onHide={() => setKitOpen(false)}
-            onOpenBoard={() => setCentre("board")}
+            onOpenBoard={board.show}
           />
         </main>
       </div>
     </div>
   )
+}
+
+/** How long the board takes to leave; it is unmounted after. Matches `.boardLeaving`. */
+const BOARD_LEAVES_MS = 300
+
+/**
+ * The Brand board as a place of its own in the browser's history.
+ *
+ * @param onShow runs when the board opens
+ * @param onHide runs when the pages are back
+ */
+function useBoardView(onShow: () => void, onHide: () => void) {
+  const pathname = usePathname()
+  const open = useSearchParams().get("view") === "board"
+  const [startAt, setStartAt] = useState<BoardSection | undefined>()
+  const [mounted, setMounted] = useState(open)
+  const cameFromPages = useRef(false)
+  const actions = useRef({ onShow, onHide })
+  useEffect(() => { actions.current = { onShow, onHide } })
+
+  if (open && !mounted) setMounted(true)
+
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open === wasOpen.current) return
+    wasOpen.current = open
+    if (open) {
+      actions.current.onShow()
+      return
+    }
+    actions.current.onHide()
+    cameFromPages.current = false
+    const timer = window.setTimeout(() => setMounted(false), BOARD_LEAVES_MS)
+    return () => window.clearTimeout(timer)
+  }, [open])
+
+  const hide = useCallback(() => {
+    // Opened from the pages: go back, so the browser's history has no double steps.
+    // Opened by a link or a refresh: there may be nothing to go back to.
+    if (cameFromPages.current) window.history.back()
+    else window.history.replaceState(null, "", pathname)
+  }, [pathname])
+
+  // Esc, unless something on top of the board (a page, the colour picker) should close first.
+  // Checked on the way down, before that dialog has had the chance to close itself.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || document.querySelector('[role="dialog"]')) return
+      hide()
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [open, hide])
+
+  const show = (section?: BoardSection) => {
+    setStartAt(section)
+    if (open) return
+    cameFromPages.current = true
+    window.history.pushState(null, "", `${pathname}?view=board`)
+  }
+
+  return { open, mounted, startAt, show, hide }
 }
 
 /** The note above the empty spreads, saying what will appear and how to start. */

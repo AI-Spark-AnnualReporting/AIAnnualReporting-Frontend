@@ -13,8 +13,8 @@
  * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
  */
 
-import { ArrowLeft, Check, ChevronDown, Pipette, X } from "lucide-react"
-import { useId, useState, type CSSProperties, type ReactNode } from "react"
+import { Check, ChevronDown, Pipette, X } from "lucide-react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandBoard } from "@/hooks/useDesignKit"
@@ -26,9 +26,27 @@ import { cn } from "@/lib/utils"
 import { ColourPicker, type PickerPage } from "./ColourPicker"
 import styles from "./custom-design.module.css"
 
+/** The board's parts, in order, with the names in its row of links. */
+const BOARD_SECTIONS = [
+  { key: "colours", name: "Colours" },
+  { key: "logo", name: "Logo" },
+  { key: "typography", name: "Typography" },
+  { key: "elements", name: "Shapes" },
+  { key: "icons", name: "Icons" },
+  { key: "photography", name: "Photography" },
+  { key: "layout", name: "Layout" },
+  { key: "charts", name: "Charts" },
+  { key: "tone", name: "Tone" },
+  { key: "rules", name: "Rules" },
+  { key: "questions", name: "Questions" },
+] as const
+
+export type BoardSection = (typeof BOARD_SECTIONS)[number]["key"]
+
 interface BrandBoardProps {
   cycleId: string
-  onBack: () => void
+  /** The part to open at; the top when missing. */
+  startAt?: BoardSection
 }
 
 /**
@@ -36,20 +54,23 @@ interface BrandBoardProps {
  *
  * @param props see BrandBoardProps
  */
-export function BrandBoard({ cycleId, onBack }: BrandBoardProps) {
+export function BrandBoard({ cycleId, startAt }: BrandBoardProps) {
   const board = useBrandBoard(cycleId, true)
   const [sheet, setSheet] = useState<number | null>(null)
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const ready = Boolean(board.data)
+
+  // Focus comes along, so the keyboard scrolls the board; then go to the part asked for.
+  useLayoutEffect(() => {
+    scroller.current?.focus({ preventScroll: true })
+    if (ready && startAt) scroller.current?.querySelector(`[data-board="${startAt}"]`)?.scrollIntoView({ block: "start" })
+  }, [ready, startAt])
 
   return (
-    <div className={cn(styles.centreIn, "absolute inset-0 overflow-auto overscroll-contain px-8 pb-20 pt-[84px]")}>
+    <div ref={scroller} tabIndex={-1} aria-label="Brand board"
+      className="absolute inset-0 overflow-auto overscroll-contain bg-[#e8eaef] px-5 pb-24 pt-[84px] outline-none sm:px-8">
       <div className="mx-auto w-full max-w-[980px]">
-        <button
-          type="button"
-          onClick={onBack}
-          className={cn(styles.press, "mb-6 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold text-slate-600 hover:bg-white hover:text-slate-900")}
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to the pages
-        </button>
+        {ready && <SectionLinks scroller={scroller} />}
         {board.isLoading && <p className="text-[13px] text-slate-500">Laying out your brand…</p>}
         {board.isError && (
           <p role="alert" className="text-[13px] text-red-600">
@@ -62,6 +83,59 @@ export function BrandBoard({ cycleId, onBack }: BrandBoardProps) {
         <SheetViewer board={board.data} sheet={sheet} onClose={() => setSheet(null)} />
       )}
     </div>
+  )
+}
+
+/** The floating row of links to the board's parts; the one in view is marked. */
+function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
+  const [present, setPresent] = useState<BoardSection[]>([])
+  const [current, setCurrent] = useState<BoardSection | null>(null)
+  const row = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const parts = Array.from(box.querySelectorAll<HTMLElement>("[data-board]"))
+    /** The last part whose top has passed under the links; the final one once the end is reached. */
+    const look = () => {
+      const line = box.getBoundingClientRect().top + 170
+      const passed = parts.filter((part) => part.getBoundingClientRect().top <= line)
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4
+      const part = atEnd ? parts[parts.length - 1] : passed[passed.length - 1]
+      setCurrent((part?.dataset.board as BoardSection | undefined) ?? null)
+      setPresent((known) => (known.length === parts.length ? known : parts.map((item) => item.dataset.board as BoardSection)))
+    }
+    const frame = requestAnimationFrame(look)
+    box.addEventListener("scroll", look, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      box.removeEventListener("scroll", look)
+    }
+  }, [scroller])
+
+  // Keep the marked link in sight when the row itself is scrolled sideways.
+  useEffect(() => {
+    const link = row.current?.querySelector<HTMLElement>("[aria-current]")
+    if (link && row.current) row.current.scrollTo({ left: link.offsetLeft - row.current.clientWidth / 2 + link.clientWidth / 2, behavior: "smooth" })
+  }, [current])
+
+  const go = (key: BoardSection) => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    scroller.current?.querySelector(`[data-board="${key}"]`)?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" })
+  }
+
+  return (
+    <nav aria-label="Parts of the Brand board" className={cn(styles.links, "sticky top-0 z-20 -mt-1 mb-9 w-fit max-w-full rounded-full")}>
+      <div ref={row} className={cn(styles.strip, "relative flex gap-0.5 overflow-x-auto rounded-full p-1")}>
+        {BOARD_SECTIONS.filter((section) => present.includes(section.key)).map((section) => (
+          <button key={section.key} type="button" onClick={() => go(section.key)} aria-current={current === section.key ? "true" : undefined}
+            className={cn(styles.press, "shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50",
+              current === section.key ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-900")}>
+            {section.name}
+          </button>
+        ))}
+      </div>
+    </nav>
   )
 }
 
@@ -118,10 +192,9 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
   return (
     <div className="space-y-12">
       <header className={styles.rise} style={next()}>
-        <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-400">Brand board</p>
-        <h1 className="mt-2 text-[40px] font-semibold leading-[1.05] tracking-[-0.028em] text-slate-900">
+        <h2 className="text-[40px] font-semibold leading-[1.05] tracking-[-0.028em] text-slate-900">
           {c.brand_name || "Your brand"}
-        </h1>
+        </h2>
         {c.summary && <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.6] text-slate-600">{c.summary}</p>}
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
@@ -144,7 +217,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       </header>
 
       {colours.length > 0 && (
-        <Section title="Colours" style={next()}>
+        <Section at="colours" title="Colours" style={next()}>
           <p className="-mt-2 mb-4 text-[13px] text-slate-500">Click any colour to change it or to set one the book has no code for.</p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4">
             {colours.map((colour, k) => (
@@ -167,7 +240,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       )}
 
       {c.logos?.length > 0 && (
-        <Section title="Logo" style={next()}>
+        <Section at="logo" title="Logo" style={next()}>
           {logoGroups.length === 0 ? (
             // A book read before logos were flagged: one plain list.
             <div className={LOGO_GRID}>{c.logos.map(logoCard)}</div>
@@ -184,7 +257,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       )}
 
       {c.typefaces?.length > 0 && (
-        <Section title="Typography" style={next()}>
+        <Section at="typography" title="Typography" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.typefaces.map((face, k) => (
               <ItemCard key={k} picture={url(face.asset)} title={face.family || "Typeface"}
@@ -196,7 +269,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       )}
 
       {c.devices?.length > 0 && (
-        <Section title="The brand's own elements" style={next()}>
+        <Section at="elements" title="The brand's own elements" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.devices.map((d, k) => (
               <ItemCard key={k} picture={url(d.asset)} title={d.name || "Brand element"}
@@ -208,7 +281,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       )}
 
       {c.icons?.present && (
-        <Section title="Icons" style={next()}>
+        <Section at="icons" title="Icons" style={next()}>
           <p className="mb-3 text-[13px] text-slate-600">
             {c.icons.count ? `${c.icons.count} icons` : "An icon set"}{c.icons.style ? ` — ${c.icons.style}` : ""}
           </p>
@@ -221,11 +294,11 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         </Section>
       )}
 
-      <Notes title="Photography" items={c.photography} style={next()} />
-      <Notes title="Layout and grid" items={c.layout} style={next()} />
-      <Notes title="Charts and tables" items={c.charts_tables} style={next()} />
+      <Notes at="photography" title="Photography" items={c.photography} style={next()} />
+      <Notes at="layout" title="Layout and grid" items={c.layout} style={next()} />
+      <Notes at="charts" title="Charts and tables" items={c.charts_tables} style={next()} />
       {c.tone?.length > 0 && (
-        <Section title="Tone" style={next()}>
+        <Section at="tone" title="Tone" style={next()}>
           <div className="flex flex-wrap gap-2">
             {c.tone.map((word) => (
               <span key={word} className="rounded-full bg-white px-3.5 py-1.5 text-[13px] font-medium text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">{word}</span>
@@ -233,16 +306,16 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
           </div>
         </Section>
       )}
-      <Notes title="Other rules" items={c.rules} style={next()} />
+      <Notes at="rules" title="Other rules" items={c.rules} style={next()} />
       {!(c.unsure?.length > 0) && (
-        <Section title="Questions for you" style={next()}>
+        <Section at="questions" title="Questions for you" style={next()}>
           <p className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-3 text-[13.5px] text-slate-600 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
             <Check className="h-4 w-4 text-emerald-600" /> None — the book answers everything your design team needs.
           </p>
         </Section>
       )}
       {c.unsure?.length > 0 && (
-        <Section title="Questions for you" style={next()}>
+        <Section at="questions" title="Questions for you" style={next()}>
           <p className="-mt-2 mb-4 text-[13px] text-slate-500">The book doesn&apos;t settle these. Your design team will need your answer.</p>
           <ul className="space-y-2.5">
             {c.unsure.map((u, k) => (
@@ -295,21 +368,21 @@ function LogoGroup({ title, hint, count, startOpen, children }: {
   )
 }
 
-function Section({ title, style, children }: { title: string; style: CSSProperties; children: ReactNode }) {
+function Section({ at, title, style, children }: { at: BoardSection; title: string; style: CSSProperties; children: ReactNode }) {
   return (
-    <section className={styles.rise} style={style}>
-      <h2 className="mb-4 text-[20px] font-semibold tracking-[-0.016em] text-slate-900">{title}</h2>
+    <section data-board={at} className={cn(styles.rise, "scroll-mt-[136px]")} style={style}>
+      <h3 className="mb-4 text-[20px] font-semibold tracking-[-0.016em] text-slate-900">{title}</h3>
       {children}
     </section>
   )
 }
 
-function Notes({ title, items, style }: { title: string; items?: string[]; style: CSSProperties }) {
+function Notes({ at, title, items, style }: { at: BoardSection; title: string; items?: string[]; style: CSSProperties }) {
   if (!items?.length) return null
   return (
-    <Section title={title} style={style}>
+    <Section at={at} title={title} style={style}>
       <ul className="max-w-[70ch] space-y-1.5 text-[13.5px] leading-[1.55] text-slate-600">
-        {items.map((item, k) => <li key={k}>— {item}</li>)}
+        {items.map((item, k) => <li key={k} className="relative ps-4 before:absolute before:start-0 before:top-[0.72em] before:h-1 before:w-1 before:rounded-full before:bg-slate-400">{item}</li>)}
       </ul>
     </Section>
   )

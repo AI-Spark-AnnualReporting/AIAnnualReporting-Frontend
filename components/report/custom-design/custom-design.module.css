@@ -12,58 +12,229 @@
 .root {
   --cd-settle: cubic-bezier(0.22, 1, 0.36, 1);
   --cd-leave: cubic-bezier(0.64, 0, 0.78, 0);
-  --cd-kit: 304px;
 }
 
-/* ── The kit panel: in from the right, out to the right ──────────────── */
+/* ── The kit: a pill that grows into a panel ─────────────────────────── */
 
+/* Width, corners and height share one settle. The height comes from the content
+   (grid rows), so the panel is never taller than what's in it. Size of a box is
+   the one non-transform property animated here, on purpose (it IS the island).
+   More solid than the toolbars: it holds reading, over a busy board. */
 .kit {
-  width: var(--cd-kit);
-  transition: transform 380ms var(--cd-settle), opacity 380ms var(--cd-settle), margin 380ms var(--cd-settle);
+  --cd-lit: radial-gradient(120% 90px at 12% 0, rgb(112 107 242 / 0.4), transparent 70%),
+    linear-gradient(168deg, #2b2587 0, #1d1959 60%, #151142 100%);
+  isolation: isolate;
+  width: 236px;
+  min-height: 46px;
+  border-radius: 23px;
+  overflow: hidden;
+  transition: width 460ms var(--cd-settle), border-radius 460ms var(--cd-settle), background-color 300ms ease,
+    box-shadow 460ms var(--cd-settle);
 }
-.kitHidden {
-  margin-inline-end: calc(var(--cd-kit) * -1);
-  transform: translateX(24px);
+.kit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--cd-lit);
   opacity: 0;
-  pointer-events: none;
-  transition: transform 300ms var(--cd-leave), opacity 300ms var(--cd-leave), margin 300ms var(--cd-leave);
+  transition: opacity 280ms ease;
+}
+.kitLive {
+  width: 284px;
+  border-color: transparent;
+}
+.kitLive::before {
+  opacity: 1;
+}
+.kitOpen {
+  width: min(368px, calc(100vw - 24px));
+  border-radius: 28px;
+  background: rgb(246 247 250 / 0.94);
 }
 
-/* The kit as a Dynamic Island: one spring for width, height and corners, so the
-   pill grows into the panel and shrinks back along the same path. Both faces
-   stay mounted and cross-fade. Size of a box is the one non-transform property
-   animated here, on purpose (it IS the island). */
-.kitIsland {
-  width: 236px;
-  height: 46px;
-  border-radius: 23px;
-  transition: width 460ms var(--cd-settle), height 460ms var(--cd-settle),
-    border-radius 460ms var(--cd-settle), box-shadow 460ms var(--cd-settle);
+/* The two faces of the pill trade places in the same spot. */
+.pill {
+  transition: opacity 200ms ease 180ms, transform 100ms ease-out;
 }
-.kitIslandOpen {
-  width: 320px;
-  height: calc(100% - 24px);
-  border-radius: 26px;
-}
-.kitPill {
-  transition: opacity 200ms ease 160ms, transform 260ms var(--cd-settle) 120ms;
-}
-.kitIslandOpen .kitPill {
-  opacity: 0;
-  transform: scale(0.92);
-  pointer-events: none;
-  transition: opacity 120ms ease, transform 200ms var(--cd-leave);
-}
-.kitBody {
-  opacity: 0;
+.pill:active {
   transform: scale(0.98);
-  transform-origin: top right;
-  transition: opacity 120ms ease, transform 200ms var(--cd-leave);
 }
-.kitIslandOpen .kitBody {
+.kitOpen .pill {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.face {
+  transition: opacity 260ms ease, transform 420ms var(--cd-settle), filter 260ms ease;
+}
+.faceAway {
+  opacity: 0;
+  transform: scale(0.94);
+  filter: blur(4px);
+}
+.ringFill {
+  transition: stroke-dashoffset 600ms var(--cd-settle);
+}
+.ringTurning {
+  animation: cd-turn 1.4s linear infinite;
+}
+@keyframes cd-turn {
+  from { transform: rotate(-90deg); }
+  to { transform: rotate(270deg); }
+}
+
+.kitGrow {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 420ms var(--cd-settle);
+}
+.kitOpen .kitGrow {
+  grid-template-rows: 1fr;
+}
+/* A fixed width, so nothing inside re-wraps while the island grows. */
+.kitBody {
+  width: min(366px, calc(100vw - 26px));
+  min-height: 0;
+  max-height: calc(100dvh - 26px);
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: top right;
+  transition: opacity 120ms ease, transform 320ms var(--cd-settle);
+}
+.kitOpen .kitBody {
   opacity: 1;
   transform: none;
-  transition: opacity 240ms ease 140ms, transform 420ms var(--cd-settle) 80ms;
+  transition: opacity 260ms ease 110ms, transform 460ms var(--cd-settle) 40ms;
+}
+
+/* ── A kit row: white when closed, the purple island when open or working ── */
+
+.card {
+  --k-ink: #0f172a;
+  --k-soft: #5b677a;
+  --island-accent: #c9c6ff;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.05);
+  transition: box-shadow 380ms var(--cd-settle);
+}
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--cd-lit);
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+.card:not(.cardLit):hover {
+  box-shadow: 0 0 0 0.5px rgb(15 23 42 / 0.13), 0 6px 18px -10px rgb(15 23 42 / 0.3);
+}
+.cardLit {
+  --k-ink: #fff;
+  --k-soft: rgb(255 255 255 / 0.68);
+  box-shadow: 0 14px 30px -18px rgb(28 24 86 / 0.75);
+}
+.cardLit::before {
+  opacity: 1;
+}
+/* A file held over the row. */
+.cardOver {
+  box-shadow: 0 0 0 2px var(--color-brand), 0 14px 30px -18px rgb(28 24 86 / 0.75);
+}
+.ink {
+  color: var(--k-ink);
+  transition: color 260ms ease;
+}
+.soft {
+  color: var(--k-soft);
+  transition: color 260ms ease, transform 380ms var(--cd-settle);
+}
+.turn {
+  transition: color 260ms ease, transform 380ms var(--cd-settle);
+}
+.chip {
+  transition: background-color 260ms ease, color 260ms ease;
+}
+.chipLit {
+  background: rgb(255 255 255 / 0.13);
+  color: #fff;
+}
+.addFiles {
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13);
+}
+.addFiles:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.addFiles:active {
+  transform: scale(0.98);
+}
+.addFiles:focus-within {
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.75);
+}
+.brief {
+  background: rgb(255 255 255 / 0.09);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13);
+  transition: box-shadow 150ms ease;
+}
+.brief:focus {
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6);
+}
+.tile:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+/* The brand's colours lean out a little under the pointer. */
+.stripe {
+  transition: flex-grow 320ms var(--cd-settle);
+}
+.stripe:hover {
+  flex-grow: 1.9;
+}
+/* Sideways rows: no scroll bar, a soft end that says there is more. */
+.strip {
+  scrollbar-width: none;
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── The Brand board over the pages ──────────────────────────────────── */
+
+/* It arrives from the kit's side and leaves the same way; the pages step back a
+   little behind it. Transitions, so either can be turned round halfway. */
+.pages {
+  transition: opacity 260ms ease, transform 420ms var(--cd-settle);
+}
+.pagesBehind {
+  opacity: 0;
+  transform: scale(0.985);
+}
+.board {
+  transition: opacity 300ms ease, transform 440ms var(--cd-settle);
+}
+@starting-style {
+  .board {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+}
+.boardLeaving {
+  opacity: 0;
+  transform: translateX(48px);
+  transition: opacity 240ms ease, transform 300ms var(--cd-leave);
+}
+.links {
+  background: rgb(255 255 255 / 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 0 0.5px rgb(15 23 42 / 0.12), 0 10px 26px -14px rgb(15 23 42 / 0.4);
 }
 
 /* A logo group on the Brand board: opens and closes along the same path. Closed,
@@ -90,45 +261,8 @@
   }
 }
 
-/* A kit row that isn't working yet: present, quiet. */
-.rowQuiet {
-  opacity: 0.55;
-}
+/* ── The live view of a read ─────────────────────────────────────────── */
 
-/* ── The island: a pill that grows into a live view ──────────────────── */
-
-/* Centriyon purple, a few shades deeper than the logo's #4040C8 so white text reads
-   easily: a lit top edge fading to a near-ink violet. */
-.island {
-  --island-accent: #c9c6ff;
-  border-radius: 22px;
-  background:
-    radial-gradient(120% 70% at 15% 0%, rgb(96 92 230 / 0.35), transparent 60%),
-    linear-gradient(165deg, #2a2484 0%, #1c1856 55%, #130f3d 100%);
-  color: #fff;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.1) inset, 0 18px 40px -16px rgb(28 24 86 / 0.65);
-  transition: border-radius 420ms var(--cd-settle), box-shadow 420ms var(--cd-settle);
-}
-.islandOpen {
-  border-radius: 26px;
-}
-/* The body grows with a grid-rows trick so the height animates from wherever it is. */
-.islandBody {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 420ms var(--cd-settle);
-}
-.islandOpen .islandBody {
-  grid-template-rows: 1fr;
-}
-.islandBody > div {
-  overflow: hidden;
-}
-
-.islandDot {
-  background: var(--island-accent);
-  box-shadow: 0 0 10px 1px rgb(201 198 255 / 0.6);
-}
 .islandAccent {
   color: var(--island-accent);
 }
@@ -156,15 +290,6 @@
 }
 @keyframes cd-count {
   from { transform: translateY(4px) scale(0.85); opacity: 0.3; }
-}
-
-/* The breathing dot while reading. */
-.pulse {
-  animation: cd-pulse 1.6s ease-in-out infinite;
-}
-@keyframes cd-pulse {
-  0%, 100% { transform: scale(0.85); opacity: 0.55; }
-  50% { transform: scale(1); opacity: 1; }
 }
 
 /* Pages flicking past: three cards, the top one tips over each time a sheet is read. */
@@ -302,32 +427,35 @@
   transform: scale(0.97);
 }
 
-.dropZone {
-  transition: border-color 150ms ease, background-color 150ms ease, transform 160ms var(--cd-settle);
-}
-.dropActive {
-  transform: scale(1.01);
-}
-
 /* ── Accessibility ─────────────────────────────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
-  .kit, .kitHidden, .island, .islandBody, .progressFill, .swatch, .dropZone,
-  .kitIsland, .kitPill, .kitBody, .kitIslandOpen .kitPill, .kitIslandOpen .kitBody {
-    transition: opacity 160ms ease;
+  .kit, .kitGrow, .kitBody, .kitOpen .kitBody, .face, .board, .boardLeaving, .pages, .progressFill, .ringFill, .swatch,
+  .stripe, .turn, .soft {
+    transition: opacity 160ms ease, color 160ms ease;
   }
-  .kitHidden { transform: none; }
-  .pulse, .flickTop, .flickLoop, .stepNow, .countPop { animation: none; }
+  .kitBody, .faceAway, .boardLeaving, .pagesBehind { transform: none; filter: none; }
+  .flickTop, .flickLoop, .stepNow, .countPop, .ringTurning { animation: none; }
   .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
   .find, .centreIn, .rise, .swatch {
     animation: cd-fade 160ms ease backwards;
   }
-  .press:active:not(:disabled), .swatch:hover, .dropActive { transform: none; }
+  .press:active:not(:disabled), .pill:active, .addFiles:active, .swatch:hover { transform: none; }
+  @starting-style {
+    .board { transform: none; }
+  }
 }
 @keyframes cd-fade {
   from { opacity: 0; }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .kitOpen { background: #f6f7fa; }
+  .links { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
 @media (prefers-contrast: more) {
-  .island { background: #1c1856; box-shadow: 0 0 0 1.5px #fff inset; }
+  .card { box-shadow: 0 0 0 1px #0f172a; }
+  .card::before, .kit::before { background: #151142; }
+  .links { background: #fff; box-shadow: 0 0 0 1px #0f172a; }
 }
