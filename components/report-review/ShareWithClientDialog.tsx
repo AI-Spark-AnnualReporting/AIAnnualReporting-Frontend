@@ -94,7 +94,7 @@ export function ShareWithClientDialog({
                 ? `${versionLabel} goes to one person by private link, no login needed. While they have it, the Batch ${batch} sections can't be edited.`
                 : arabic
                 ? `${versionLabel} goes to one person by private link, no login needed. While they have it, the Arabic report can't be created again.`
-                : `${versionLabel} goes to one person by private link, no login needed. While they have it, nobody can edit or re-assemble the report.`}
+                : `${versionLabel} goes to one person by private link, no login needed. While they have it, nobody can edit the report or assemble it again.`}
           </DialogDescription>
         </DialogHeader>
 

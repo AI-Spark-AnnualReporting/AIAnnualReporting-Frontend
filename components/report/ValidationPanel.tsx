@@ -1841,7 +1841,7 @@ function Group({
                 // since the check - the hover says so, and the next validation
                 // is what confirms it.
                 <span
-                  title="This section was edited after the check. Re-assemble & validate to confirm."
+                  title="This section was edited after the check. Assemble again & validate to confirm."
                   className="inline-flex cursor-help items-center gap-1 rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800"
                 >
                   <Check className="h-3 w-3" strokeWidth={3} />
@@ -2248,7 +2248,7 @@ function NotCarrying({
                 ) : isFixed ? (
                   <>
                     <span
-                      title="This section was edited after the check. Re-assemble & validate to confirm."
+                      title="This section was edited after the check. Assemble again & validate to confirm."
                       className="inline-flex cursor-help items-center gap-1 rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800"
                     >
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -2352,7 +2352,7 @@ function FixButtons({
     <div className="flex flex-wrap items-center gap-2">
       {summary && (
         <span className="text-xs text-slate-500">
-          Executive Summary: rewritten when you re-assemble
+          Executive Summary: rewritten when you assemble again
         </span>
       )}
       {fixes.map((fix) => {

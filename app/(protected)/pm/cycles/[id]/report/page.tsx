@@ -502,7 +502,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-900 print:hidden">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            This report was re-assembled after it was validated. The earlier
+            This report was assembled again after it was validated. The earlier
             result describes the previous version, so it is no longer shown or
             printed &mdash; validate it again.
           </span>

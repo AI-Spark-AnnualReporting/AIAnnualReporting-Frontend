@@ -127,7 +127,7 @@ export function SectionFindingsBanner({
         )}
         {isSummary && (
           <p className="mt-2 text-[11px] text-slate-500">
-            The Executive Summary is rewritten when you re-assemble. Fix the
+            The Executive Summary is rewritten when you assemble again. Fix the
             sections it is written from instead.
           </p>
         )}

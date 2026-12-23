@@ -136,7 +136,7 @@ function ValidationView({ cycleId }: { cycleId: string }) {
       qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLY_READINESS(cycleId) })
       qc.invalidateQueries({ queryKey: QUERY_KEYS.PM_ASSEMBLED_REPORT(cycleId) })
     } catch (err) {
-      toast.error(readError(err as MutationError, "Couldn't re-assemble the report."))
+      toast.error(readError(err as MutationError, "Couldn't assemble the report again."))
       setReassembling(false)
       return
     }
@@ -173,7 +173,7 @@ function ValidationView({ cycleId }: { cycleId: string }) {
     (!fromReport || Date.parse(fromReport.validated_at) < Date.parse(fromRun.validated_at))
   const validation = reportIsBehind ? fromRun : fromReport
 
-  if (reassembling) return <ReportValidateLoader stage="Re-assembling the report with your edits" />
+  if (reassembling) return <ReportValidateLoader stage="Assembling the report again with your edits" />
   if (running) return <ReportValidateLoader stage={validate.stage} />
   if (reportQuery.isLoading) return <PageLoader />
 
@@ -286,9 +286,9 @@ function ValidationView({ cycleId }: { cycleId: string }) {
               {openFindings > 0
                 ? `${openFindings} finding${openFindings === 1 ? "" : "s"} still need${
                     openFindings === 1 ? "s" : ""
-                  } Fix or Ignore. When they're all done, you can re-assemble and check the report again.`
+                  } Fix or Ignore. When they're all done, you can assemble the report again and check it.`
                 : editedCount > 0
-                  ? "Re-assemble and validate to see the new score."
+                  ? "Assemble again and validate to see the new score."
                   : "Validate again to update the scores."}
             </p>
           </div>
@@ -301,7 +301,7 @@ function ValidationView({ cycleId }: { cycleId: string }) {
             {savingIgnores
               ? "Saving your changes…"
               : editedCount > 0
-                ? "Re-assemble & validate"
+                ? "Assemble again & validate"
                 : "Validate again"}
           </Button>
         </div>
