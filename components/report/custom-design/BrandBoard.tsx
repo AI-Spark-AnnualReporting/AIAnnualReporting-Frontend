@@ -212,6 +212,13 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         </Section>
       )}
       <Notes title="Other rules" items={c.rules} style={next()} />
+      {!(c.unsure?.length > 0) && (
+        <Section title="Questions for you" style={next()}>
+          <p className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-3 text-[13.5px] text-slate-600 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
+            <Check className="h-4 w-4 text-emerald-600" /> None — the book answers everything your design team needs.
+          </p>
+        </Section>
+      )}
       {c.unsure?.length > 0 && (
         <Section title="Questions for you" style={next()}>
           <p className="-mt-2 mb-4 text-[13px] text-slate-500">The book doesn&apos;t settle these. Your design team will need your answer.</p>
