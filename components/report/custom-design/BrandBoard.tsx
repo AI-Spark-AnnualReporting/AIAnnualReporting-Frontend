@@ -43,10 +43,20 @@ const BOARD_SECTIONS = [
 
 export type BoardSection = (typeof BOARD_SECTIONS)[number]["key"]
 
+/** Where on the board to go. A new object for every click, so asking for the same place twice still goes there. */
+export interface BoardTarget {
+  /** The part to go to; the top when missing. */
+  section?: BoardSection
+  /** One card in that part, by its place in the guideline's list. */
+  item?: number
+}
+
+/** Opens the board, at a part or at one card in it. */
+export type OpenBoard = (section?: BoardSection, item?: number) => void
+
 interface BrandBoardProps {
   cycleId: string
-  /** The part to open at; the top when missing. */
-  startAt?: BoardSection
+  target: BoardTarget
 }
 
 /**
@@ -54,17 +64,23 @@ interface BrandBoardProps {
  *
  * @param props see BrandBoardProps
  */
-export function BrandBoard({ cycleId, startAt }: BrandBoardProps) {
+export function BrandBoard({ cycleId, target }: BrandBoardProps) {
   const board = useBrandBoard(cycleId, true)
   const [sheet, setSheet] = useState<number | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const ready = Boolean(board.data)
 
-  // Focus comes along, so the keyboard scrolls the board; then go to the part asked for.
+  const arrived = useRef(false)
+
+  // Focus comes along, so the keyboard scrolls the board; then go to the place asked for.
   useLayoutEffect(() => {
-    scroller.current?.focus({ preventScroll: true })
-    if (ready && startAt) scroller.current?.querySelector(`[data-board="${startAt}"]`)?.scrollIntoView({ block: "start" })
-  }, [ready, startAt])
+    const box = scroller.current
+    box?.focus({ preventScroll: true })
+    if (!ready || !box) return
+    // Opening lands there at once; a board already on screen glides, so the user sees where it went.
+    goTo(box, target, arrived.current)
+    arrived.current = true
+  }, [ready, target])
 
   return (
     <div ref={scroller} tabIndex={-1} aria-label="Brand board"
@@ -84,6 +100,28 @@ export function BrandBoard({ cycleId, startAt }: BrandBoardProps) {
       )}
     </div>
   )
+}
+
+/** Whether the user asked the system for less motion. */
+function prefersCalm(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+/** Scroll the board to a part, or to one card in it (which glows for a moment, so it is easy to spot). */
+function goTo(box: HTMLElement, target: BoardTarget, glide: boolean): void {
+  const behavior = glide && !prefersCalm() ? "smooth" : "auto"
+  const card = target.item === undefined ? null
+    : box.querySelector<HTMLElement>(`[data-board="${target.section}"] [data-item="${target.item}"]`)
+  if (card) {
+    card.scrollIntoView({ block: "center", behavior })
+    const ring = "0 0 0 3px #4040c8, 0 0 0 10px rgb(64 64 200 / 0.22)"
+    card.animate({ boxShadow: [ring, ring, "0 0 0 3px rgb(64 64 200 / 0), 0 0 0 10px rgb(64 64 200 / 0)"], offset: [0, 0.65, 1] },
+      { duration: 2400, easing: "ease-out" })
+    return
+  }
+  const part = target.section && box.querySelector(`[data-board="${target.section}"]`)
+  if (part) part.scrollIntoView({ block: "start", behavior })
+  else box.scrollTo({ top: 0, behavior })
 }
 
 /** The floating row of links to the board's parts; the one in view is marked. */
@@ -120,8 +158,7 @@ function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null>
   }, [current])
 
   const go = (key: BoardSection) => {
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    scroller.current?.querySelector(`[data-board="${key}"]`)?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" })
+    if (scroller.current) goTo(scroller.current, { section: key }, true)
   }
 
   return (
@@ -260,7 +297,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <Section at="typography" title="Typography" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.typefaces.map((face, k) => (
-              <ItemCard key={k} picture={url(face.asset)} title={face.family || "Typeface"}
+              <ItemCard key={k} item={k} picture={url(face.asset)} title={face.family || "Typeface"}
                 summary={[face.role, (face.weights ?? []).join(" · ")].filter(Boolean).join(" — ")}
                 details={[face.notes]} chips={chips(face.sheets)} />
             ))}
@@ -272,7 +309,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <Section at="elements" title="The brand's own elements" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.devices.map((d, k) => (
-              <ItemCard key={k} picture={url(d.asset)} title={d.name || "Brand element"}
+              <ItemCard key={k} item={k} picture={url(d.asset)} title={d.name || "Brand element"}
                 summary={d.what}
                 details={[d.recipe ? `How it's made: ${d.recipe}` : undefined, d.use]} chips={chips(d.sheets)} />
             ))}
@@ -406,12 +443,13 @@ function Picture({ src, alt, className, tall }: { src?: string; alt?: string; cl
 }
 
 /** One board card: picture, name, a two-line summary, and the long notes behind "Details". */
-function ItemCard({ picture, title, summary, details = [], chips }: {
-  picture?: string; title: string; summary?: string; details?: (string | undefined)[]; chips: ReactNode
+function ItemCard({ item, picture, title, summary, details = [], chips }: {
+  /** Its place in the guideline's list, when the kit links straight to it. */
+  item?: number; picture?: string; title: string; summary?: string; details?: (string | undefined)[]; chips: ReactNode
 }) {
   const more = details.filter((line): line is string => Boolean(line && line.trim()))
   return (
-    <figure className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
+    <figure data-item={item} className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
       <Picture src={picture} alt={title} className="shrink-0 bg-slate-50" />
       <figcaption className="flex flex-1 flex-col gap-1.5 p-3.5">
         <p className="text-[14px] font-semibold tracking-[-0.006em] text-slate-900 [overflow-wrap:anywhere]">{title}</p>

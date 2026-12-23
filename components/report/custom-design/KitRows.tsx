@@ -17,7 +17,7 @@ import {
 } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
-import type { BoardSection } from "./BrandBoard"
+import type { BoardSection, OpenBoard } from "./BrandBoard"
 import styles from "./custom-design.module.css"
 import { AddKitFiles, FileActivity, Here, KitCard, KitLabel, SmallButton, StoredFile } from "./KitIsland"
 
@@ -27,7 +27,7 @@ export interface KitRowProps {
   materials: KitMaterials | undefined
   board: BrandBoard | undefined
   files: KitFiles
-  onOpenBoard: (section: BoardSection) => void
+  onOpenBoard: OpenBoard
 }
 
 const filesOf = (materials: KitMaterials | undefined, kind: FileKind) => materials?.files.filter((file) => file.kind === kind) ?? []
@@ -54,7 +54,7 @@ export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard 
           <ul className="space-y-1.5">
             {faces.map(({ face, files: found }, index) => (
               <Typeface key={index} face={face} found={found} picture={face.asset ? board?.urls[face.asset] : undefined}
-                onOpen={() => onOpenBoard("typography")} onRemove={files.remove} />
+                onOpen={() => onOpenBoard("typography", index)} onRemove={files.remove} />
             ))}
           </ul>
         </div>
@@ -167,7 +167,10 @@ function Thumb({ src }: { src: string }) {
 export function ReferencesRow({ open, onToggle, materials, board, files, onOpenBoard }: KitRowProps) {
   const added = filesOf(materials, "reference")
   const brand = board?.content
-  const elements = (brand?.devices ?? []).filter((device) => device.asset && board?.urls[device.asset])
+  const elements = (brand?.devices ?? [])
+    // Its place in the full list is what the board's card goes by.
+    .map((device, place) => ({ ...device, place }))
+    .filter((device) => device.asset && board?.urls[device.asset])
   const notes: { title: string; items: string[]; section: BoardSection }[] = [
     { title: "Photography", items: brand?.photography ?? [], section: "photography" as const },
     { title: "Layout and grid", items: brand?.layout ?? [], section: "layout" as const },
@@ -195,7 +198,7 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
           <ul className={cn(styles.strip, "-mx-3 flex gap-2 overflow-x-auto px-3 pb-1")}>
             {elements.slice(0, 12).map((element, index) => (
               <li key={index} className="w-[92px] shrink-0">
-                <button type="button" onClick={() => onOpenBoard("elements")} title={element.name}
+                <button type="button" onClick={() => onOpenBoard("elements", element.place)} title={element.name}
                   className={cn(styles.press, "block w-full rounded-[12px] text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70")}>
                   <span className="block h-[68px] overflow-hidden rounded-[12px] bg-white p-1.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage link */}

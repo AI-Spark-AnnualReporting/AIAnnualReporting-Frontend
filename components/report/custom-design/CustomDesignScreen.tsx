@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import styles from "@/components/report/create-design/preview.module.css"
 import { cn } from "@/lib/utils"
 
-import { BrandBoard, type BoardSection } from "./BrandBoard"
+import { BrandBoard, type BoardTarget, type OpenBoard } from "./BrandBoard"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
 import { DesignKitPanel } from "./DesignKitPanel"
@@ -99,7 +99,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
 
           {board.mounted && (
             <div inert={!board.open} className={cn(kitStyles.board, !board.open && kitStyles.boardLeaving, "absolute inset-0")}>
-              <BrandBoard cycleId={cycleId} startAt={board.startAt} />
+              <BrandBoard cycleId={cycleId} target={board.target} />
             </div>
           )}
 
@@ -176,7 +176,7 @@ const BOARD_LEAVES_MS = 300
 function useBoardView(onShow: () => void, onHide: () => void) {
   const pathname = usePathname()
   const open = useSearchParams().get("view") === "board"
-  const [startAt, setStartAt] = useState<BoardSection | undefined>()
+  const [target, setTarget] = useState<BoardTarget>({})
   const [mounted, setMounted] = useState(open)
   const cameFromPages = useRef(false)
   const actions = useRef({ onShow, onHide })
@@ -217,14 +217,18 @@ function useBoardView(onShow: () => void, onHide: () => void) {
     return () => window.removeEventListener("keydown", onKey, true)
   }, [open, hide])
 
-  const show = (section?: BoardSection) => {
-    setStartAt(section)
-    if (open) return
+  const show: OpenBoard = (section, item) => {
+    setTarget({ section, item })
+    if (open) {
+      // Already here: only clear the view, so where it went isn't hidden.
+      onShow()
+      return
+    }
     cameFromPages.current = true
     window.history.pushState(null, "", `${pathname}?view=board`)
   }
 
-  return { open, mounted, startAt, show, hide }
+  return { open, mounted, target, show, hide }
 }
 
 /** The note above the empty spreads, saying what will appear and how to start. */

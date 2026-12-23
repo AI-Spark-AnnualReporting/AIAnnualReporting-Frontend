@@ -26,7 +26,7 @@ import {
 import { countWords, sizeWords } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
-import type { BoardSection } from "./BrandBoard"
+import type { OpenBoard } from "./BrandBoard"
 import styles from "./custom-design.module.css"
 import { AddFiles, KitCard, LiveBar } from "./KitIsland"
 
@@ -40,7 +40,7 @@ interface BrandGuidelineItemProps {
   /** How far an upload is (0 to 1), or null when none is going. */
   sending: number | null
   onSending: (fraction: number | null) => void
-  onOpenBoard: (section?: BoardSection) => void
+  onOpenBoard: OpenBoard
 }
 
 /** The brand guideline row. */
@@ -129,7 +129,7 @@ function ColourDots({ colours }: { colours: SmallColour[] }) {
 
 /** Colours, logo, typefaces, shapes and icons; each part opens the board where it lives. */
 function BrandPreview({ board, colours, onOpenBoard }: {
-  board: BrandBoard | undefined; colours: SmallColour[]; onOpenBoard: (section?: BoardSection) => void
+  board: BrandBoard | undefined; colours: SmallColour[]; onOpenBoard: OpenBoard
 }) {
   const brand = board?.content
   const picture = (path?: string | null) => (path ? board?.urls[path] : undefined)

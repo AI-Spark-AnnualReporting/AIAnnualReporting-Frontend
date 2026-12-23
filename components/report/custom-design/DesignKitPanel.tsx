@@ -22,7 +22,7 @@ import { isWorking, kitDotTone } from "@/lib/designKit"
 import { fontsTone, type RowTone } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
-import type { BoardSection } from "./BrandBoard"
+import type { OpenBoard } from "./BrandBoard"
 import { BrandGuidelineItem, readProgress } from "./BrandGuidelineItem"
 import styles from "./custom-design.module.css"
 import { ProgressRing } from "./KitIsland"
@@ -57,7 +57,7 @@ interface DesignKitPanelProps {
   open: boolean
   onOpen: () => void
   onHide: () => void
-  onOpenBoard: (section?: BoardSection) => void
+  onOpenBoard: OpenBoard
 }
 
 /** The kit island. */
