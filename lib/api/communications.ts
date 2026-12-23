@@ -501,13 +501,19 @@ export interface EmailSendDetail {
   recipients: ComposeRecipient[]
 }
 
+// What happened to a real send. "skipped" = nothing went out (email is turned
+// off, or no address was usable). null = nothing was sent yet (draft, scheduled).
+export type EmailDeliveryStatus = "sent" | "failed" | "skipped" | null
+
 export interface CreateEmailSendResponse {
   send: EmailSendDetail
   recipient_count: number
+  delivery_status: EmailDeliveryStatus
 }
 
 export interface UpdateEmailSendResponse {
   send: EmailSendDetail
+  delivery_status: EmailDeliveryStatus
 }
 
 export interface DraftListItem {

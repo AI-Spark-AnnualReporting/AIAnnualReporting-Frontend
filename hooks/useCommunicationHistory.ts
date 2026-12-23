@@ -63,8 +63,8 @@ export function useSaveSend() {
   return useMutation({
     mutationFn: (p: { id?: string; payload: EmailSendSavePayload | Partial<EmailSendSavePayload> }) =>
       p.id
-        ? communicationsApi.updateEmailSend(p.id, p.payload).then((r) => r.send)
-        : communicationsApi.createEmailSend(p.payload as EmailSendSavePayload).then((r) => r.send),
+        ? communicationsApi.updateEmailSend(p.id, p.payload)
+        : communicationsApi.createEmailSend(p.payload as EmailSendSavePayload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [...HISTORY_KEY, "drafts"] })
       qc.invalidateQueries({ queryKey: [...HISTORY_KEY, "email-sends"] })
