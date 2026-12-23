@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { departmentApi, SubmitAnswersPayload, FinalizePayload, AdjustTonePayload, PatchOutlineTitlesPayload, AdditionalInsightsResponse } from "@/lib/api/department"
-import { pmApi, ReviewPayload, ReminderPayload, KickoffBriefPayload, EscalationPayload, GenerateBriefPayload } from "@/lib/api/pm"
+import { pmApi, ReminderPayload, KickoffBriefPayload, EscalationPayload, GenerateBriefPayload } from "@/lib/api/pm"
 import { KickoffBriefResponse, PMDashboard, Session } from "@/types"
 import { toast } from "sonner"
 import { isDocumentLanguageError } from "@/lib/lang"
@@ -585,23 +585,6 @@ export function useUploadKickoffDoc() {
       if (isDocumentLanguageError(err)) return
       const detail = err?.response?.data?.detail
       toast.error(detail || err?.message || "Failed to upload kickoff document")
-    },
-  })
-}
-
-export function useReviewSession() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ sessionId, data }: { sessionId: string; data: ReviewPayload }) =>
-      pmApi.reviewSession(sessionId, data),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ["session", vars.sessionId] })
-      qc.invalidateQueries({ queryKey: ["pm", "session", vars.sessionId] })
-      // Bust PM cycle cache so the pipeline + table update immediately
-      qc.invalidateQueries({ queryKey: ["pm"] })
-    },
-    onError: (err: { message?: string }) => {
-      toast.error(err?.message || "Failed to review session")
     },
   })
 }

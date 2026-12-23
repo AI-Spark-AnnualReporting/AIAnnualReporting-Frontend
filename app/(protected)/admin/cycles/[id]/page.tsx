@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { useQueryClient } from "@tanstack/react-query"
 import {
   useCycle, useCycleOverview, useUploadKickoffDocs, useAssignDepartments, useUpdateCycle,
   useCycleSections, useResolveSections,
@@ -74,7 +73,6 @@ export default function CycleDetailPage({
   const { id } = use(params)
   const router = useRouter()
   const searchParams = useSearchParams()
-  const qc = useQueryClient()
   const { data: cycleData, isLoading: cycleLoading } = useCycle(id)
   const { data: overview, isLoading: overviewLoading } = useCycleOverview(id)
   const { data: deptsData } = useDepartments()
@@ -207,23 +205,15 @@ export default function CycleDetailPage({
       return
     }
     try {
-      // Best-effort: backend response serialization may fail even if DB write succeeds
-      try {
-        await assignMutation.mutateAsync({
-          cycleId: id,
-          payload: {
-            assignments: assignments.map((a) => ({
-              department_id: (a.department.department_id ?? a.department.id ?? a.department.department_code)!,
-              user_id: a.user!.user_id,
-            })),
-          },
-        })
-      } catch {
-        // DB write likely succeeded; response model bug on backend — continue
-      }
-      // Always refresh cycle + overview so sessions appear even when onSuccess didn't fire
-      qc.invalidateQueries({ queryKey: ["cycle", id] })
-      qc.invalidateQueries({ queryKey: ["cycle", id, "overview"] })
+      await assignMutation.mutateAsync({
+        cycleId: id,
+        payload: {
+          assignments: assignments.map((a) => ({
+            department_id: (a.department.department_id ?? a.department.id ?? a.department.department_code)!,
+            user_id: a.user!.user_id,
+          })),
+        },
+      })
       setSavedAt(new Date())
       // Submit done — return to the cycles list.
       toast.success("Departments assigned")

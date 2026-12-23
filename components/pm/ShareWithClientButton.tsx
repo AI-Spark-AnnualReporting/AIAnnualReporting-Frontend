@@ -1,5 +1,6 @@
 "use client"
 
+import { hasClientAnswers } from "@/lib/stageButtons"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/AuthContext"
@@ -181,6 +182,9 @@ export function ShareWithClientButton({
       ? driftSinceResponse(share.response, current).length > 0
       : false
 
+  // A re-share starts a fresh, empty link, so answers already given are lost.
+  const clearsAnswers = hasClientAnswers(share?.response)
+
   // Two confirm steps, both one-way actions: sending hands the cycle to
   // someone outside the company, approving is the signature.
   const [confirm, setConfirm] = useState<"send" | "approve" | null>(null)
@@ -280,6 +284,14 @@ export function ShareWithClientButton({
               </DialogDescription>
             </DialogHeader>
 
+            {confirm === "send" && clearsAnswers && (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
+                The client has already answered. A new link clears their answers.
+                {share?.status === "responded" &&
+                  " To keep them, go back and use “Send back to them”."}
+              </p>
+            )}
+
             {confirm === "approve" && (
               <ClientDriftNotice
                 changed={changed}
@@ -301,7 +313,11 @@ export function ShareWithClientButton({
                 type="button"
                 disabled={busy}
                 onClick={confirm === "send" ? send : approve}
-                className="bg-indigo-600 text-white hover:bg-indigo-700"
+                className={
+                  confirm === "send" && clearsAnswers
+                    ? "bg-red-600 text-white hover:bg-red-700"
+                    : "bg-indigo-600 text-white hover:bg-indigo-700"
+                }
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -311,7 +327,7 @@ export function ShareWithClientButton({
                   <Check className="h-4 w-4" />
                 )}
                 {confirm === "send"
-                  ? "Send it"
+                  ? clearsAnswers ? "Clear answers and send" : "Send it"
                   : approveShare.isPending && stage === "brief"
                     ? "Writing the areas of focus…"
                     : changed

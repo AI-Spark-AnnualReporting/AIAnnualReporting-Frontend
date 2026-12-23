@@ -80,6 +80,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
   }
 
   const [regenOpen, setRegenOpen] = useState(false)
+  const [rebuildOpen, setRebuildOpen] = useState(false)
   // Only shown when generation failed and there is no outline yet.
   const [genError, setGenError] = useState(false)
 
@@ -127,7 +128,9 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionLoading, outlineLoading, session, outline, hasAnswers, genError, outlineCredits.blocked])
 
-  const handleContinue = async () => {
+  /** Open the draft, building it first when needed. Replacing an existing
+   *  draft waits for `confirmed`, because the user's edits in it are lost. */
+  const handleContinue = async (confirmed = false) => {
     // Commit any in-flight rename before deciding whether the draft is stale.
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     // Let the just-triggered blur PATCH register, then wait for all saves to settle.
@@ -148,6 +151,11 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
     const needsDraft = action !== "open"
     if (needsDraft && draftCredits.reason) {
       toast.error("Not enough AI credits", { description: draftCredits.reason })
+      return
+    }
+
+    if (action === "rebuild" && !confirmed) {
+      setRebuildOpen(true)
       return
     }
 
@@ -315,7 +323,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
               </Button>
               <Button
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
-                onClick={handleContinue}
+                onClick={() => handleContinue()}
                 // Commit an in-flight rename before the click steals focus.
                 onMouseDown={() => (document.activeElement as HTMLElement | null)?.blur?.()}
                 disabled={busyContinue}
@@ -331,6 +339,20 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={rebuildOpen}
+        onOpenChange={setRebuildOpen}
+        title="Rebuild the draft?"
+        description="This writes the draft again from your new headings. Your current draft, including any edits you made, will be replaced."
+        confirmLabel="Rebuild draft"
+        cancelLabel="Keep current"
+        variant="destructive"
+        onConfirm={() => {
+          setRebuildOpen(false)
+          void handleContinue(true)
+        }}
+      />
 
       <ConfirmDialog
         open={regenOpen}

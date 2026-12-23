@@ -57,7 +57,7 @@ import Link from "next/link"
 import { formatDate, deptLeadLabel } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { pickReportBuilderDestination } from "@/lib/reportBuilderDestination"
-import { allApprovedBanner, departmentsToRemind } from "@/lib/stageButtons"
+import { allApprovedBanner, departmentsToRemind, finalReportState } from "@/lib/stageButtons"
 import { toast } from "sonner"
 import { useCycleShares } from "@/hooks/useShare"
 import { useAiStep } from "@/hooks/useAiStep"
@@ -310,6 +310,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const approvedCount = departments.filter((d) => d.status === "approved").length
   const allApproved = departments.length > 0 && approvedCount === departments.length
   const approvedBanner = allApprovedBanner(readiness)
+  const finalReport = finalReportState(readiness, !!reportResult)
 
   // Deadline urgency — drives the nudge's default priority + the dialog/banner chip.
   const deadlineDate = submissionDeadline ? new Date(submissionDeadline) : null
@@ -1302,9 +1303,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             <PipelineStage
               icon={FileText}
               label="Final Report"
-              count={reportResult ? "Generated" : "Pending"}
-              done={!!reportResult}
-              active={approved.length > 0 && !reportResult}
+              count={finalReport}
+              done={finalReport !== "Pending"}
+              active={approved.length > 0 && finalReport === "Pending"}
               colorClass="teal"
             />
           </div>

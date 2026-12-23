@@ -1,22 +1,13 @@
 "use client"
 
 import { use, useState } from "react"
-import { usePMSession, useReviewSession } from "@/hooks/useSessions"
+import { usePMSession } from "@/hooks/useSessions"
 import { PageLoader } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog"
-import {
-  ArrowLeft, CheckCircle, RotateCcw, FileText,
+  ArrowLeft, RotateCcw, FileText,
   CheckCircle2, Clock, Sparkles, Info, ChevronDown, CircleSlash,
 } from "lucide-react"
 import Link from "next/link"
@@ -25,8 +16,6 @@ import { QuestionText } from "@/components/ui/question-text"
 import { dirOf } from "@/lib/lang"
 import { formatDate } from "@/lib/utils"
 import { cn } from "@/lib/utils"
-import { toast } from "sonner"
-import type { PMReviewAction } from "@/types"
 
 // A department user can mark a question "Not Applicable" — it's saved as an
 // answer string that starts with "N/A".
@@ -35,10 +24,7 @@ const isNA = (answer: string) => answer.startsWith("N/A")
 export default function SessionReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data, isLoading, refetch } = usePMSession(id)
-  const reviewMutation = useReviewSession()
 
-  const [reviewAction, setReviewAction] = useState<PMReviewAction | null>(null)
-  const [reviewNotes, setReviewNotes] = useState("")
   const [activeTab, setActiveTab] = useState<"answers" | "draft">("answers")
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -74,34 +60,9 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
     )
   }
 
-  const handleReview = async () => {
-    if (!reviewAction) return
-    // Backend requires non-empty review_notes for "rejected" — block before send.
-    if (reviewAction === "rejected" && !reviewNotes.trim()) return
-    try {
-      await reviewMutation.mutateAsync({
-        sessionId: id,
-        data: { action: reviewAction, review_notes: reviewNotes || undefined },
-      })
-      toast.success(
-        reviewAction === "approved"
-          ? "Submission approved — will be included in the final report"
-          : "Sent back to department for revision"
-      )
-    } catch {
-      // error toast handled by hook
-    }
-    setReviewAction(null)
-    setReviewNotes("")
-    refetch()
-  }
-
   const isSubmitted = session.status === "submitted"
   const isApproved  = session.status === "approved"
   const isReopened  = session.status === "reopened"
-
-  // PM can act only when status is submitted (reopened means waiting on dept user).
-  const canAct = isSubmitted
 
   /* ── Status workflow banner ─────────────────────────────────────────────── */
   const WorkflowStep = ({
@@ -156,22 +117,12 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
           </div>
         </div>
 
-        {/* Action buttons — only when PM can act (status === submitted) */}
-        {canAct && (
-          <div className="flex gap-2 flex-wrap shrink-0">
-            <Button
-              variant="outline"
-              onClick={() => setReviewAction("rejected")}
-              className="text-red-600 border-red-200 hover:bg-red-50"
-            >
-              <RotateCcw className="mr-2 h-4 w-4" /> Request Changes
-            </Button>
-            <Button
-              onClick={() => setReviewAction("approved")}
-              className="bg-green-600 hover:bg-green-700 text-white"
-            >
-              <CheckCircle className="mr-2 h-4 w-4" /> Approve
-            </Button>
+        {/* The Department Lead approves or sends back. The PM only reads. */}
+        {isSubmitted && (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700">
+              <Clock className="h-4 w-4" /> Waiting for the Department Lead&apos;s review
+            </span>
           </div>
         )}
 
@@ -206,7 +157,7 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
         </div>
         {isSubmitted && (
           <p className="text-xs text-muted-foreground mt-3">
-            Review the submission, then <span className="font-medium text-green-600">Approve</span> to include it in the final report or <span className="font-medium text-red-600">Request Changes</span> to send it back to the department.
+            The Department Lead approves this submission or sends it back. Once approved, it goes into the final report.
           </p>
         )}
         {isApproved && (
@@ -216,13 +167,13 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
         )}
         {isReopened && session.review_notes && (
           <div className="mt-3 rounded-lg bg-orange-50 border border-orange-200 p-3">
-            <p className="text-xs font-semibold text-orange-800">Your feedback:</p>
+            <p className="text-xs font-semibold text-orange-800">The Department Lead&apos;s feedback:</p>
             <p className="text-xs text-orange-700 mt-0.5">{session.review_notes}</p>
           </div>
         )}
       </div>
 
-      {/* ── Resubmission notice — the feedback this PM gave on the previous review.
+      {/* ── Resubmission notice — the feedback the Lead gave on the previous review.
            A submitted session that already carries review_notes was rejected once
            and has now been revised & resubmitted. ── */}
       {isSubmitted && session.review_notes && (
@@ -231,12 +182,11 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
             <RotateCcw className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
             <div className="min-w-0">
               <p className="text-sm font-semibold text-amber-800">
-                Resubmitted after your requested changes
+                Resubmitted after the Department Lead asked for changes
               </p>
               <p className="text-xs text-amber-700 mt-1">
-                Your previous feedback
-                {session.reviewed_at ? ` (${formatDate(session.reviewed_at)})` : ""} — check it
-                has been addressed:
+                Their previous feedback
+                {session.reviewed_at ? ` (${formatDate(session.reviewed_at)})` : ""}:
               </p>
               <p className="mt-1.5 text-sm italic text-amber-900">
                 &ldquo;{session.review_notes}&rdquo;
@@ -381,72 +331,6 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
           )}
         </div>
       )}
-
-      {/* ── Review action dialog ── */}
-      <Dialog open={!!reviewAction} onOpenChange={(o: boolean) => !o && setReviewAction(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {reviewAction === "approved" ? "Approve Submission" : "Request Changes"}
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className={cn(
-              "rounded-lg p-3 text-sm",
-              reviewAction === "approved"
-                ? "bg-green-50 text-green-800 border border-green-200"
-                : "bg-red-50 text-red-800 border border-red-200"
-            )}>
-              {reviewAction === "approved"
-                ? "This submission will be marked approved and included in the final cycle report when you generate it."
-                : "Tell the department what needs to be revised. This message will be shown to them."}
-            </div>
-
-            <div className="space-y-2">
-              <Label>
-                {reviewAction === "approved" ? "Notes" : "Revision Notes (required)"}
-                {reviewAction === "approved" && (
-                  <span className="text-xs text-muted-foreground font-normal ml-1">(optional)</span>
-                )}
-              </Label>
-              <Textarea
-                value={reviewNotes}
-                onChange={(e) => setReviewNotes(e.target.value)}
-                placeholder={
-                  reviewAction === "approved"
-                    ? "Any notes for the final report (optional)..."
-                    : "Describe what needs to change..."
-                }
-                rows={4}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setReviewAction(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleReview}
-              disabled={
-                reviewMutation.isPending ||
-                (reviewAction === "rejected" && !reviewNotes.trim())
-              }
-              className={cn(
-                reviewAction === "approved" && "bg-green-600 hover:bg-green-700 text-white",
-                reviewAction === "rejected" && "bg-red-600 hover:bg-red-700 text-white",
-              )}
-            >
-              {reviewMutation.isPending
-                ? "Saving…"
-                : reviewAction === "approved"
-                ? "Approve"
-                : "Send Back"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* ── Quick stats footer ── */}
       <div className="flex items-center gap-6 rounded-xl border bg-muted/30 px-6 py-3 text-sm text-muted-foreground">

@@ -2,8 +2,9 @@
 
 import Link from "next/link"
 import { useAuth } from "@/contexts/AuthContext"
-import { useHODSessions } from "@/hooks/useHod"
+import { useDeptClientShare, useHODSessions } from "@/hooks/useHod"
 import { canEditSession } from "@/lib/session"
+import { reviewedCardStep } from "@/lib/stageButtons"
 import type { SessionStatus } from "@/types"
 import type { HODSession, HODQuestion } from "@/lib/api/hod"
 import { PMStatCard } from "@/components/pm/PMStatCard"
@@ -102,6 +103,11 @@ function SessionCard({ s }: { s: HODSession }) {
   const status = s.status
   const isCuration = status === "hod_curation"
   const t = tally(s)
+  // Every question is reviewed. Only then does the client step matter, so only
+  // these cards ask the server for it (an empty id asks nothing).
+  const ready = isCuration && t.total > 0 && t.pending === 0
+  const { data: clientState } = useDeptClientShare(ready ? s.session_id : "")
+  const step = reviewedCardStep(clientState)
   const assignee = s.users?.full_name || "a team member"
   // The HOD kept these questions to answer personally — they get the department
   // user's workspace, not the read-only review page.
@@ -117,12 +123,11 @@ function SessionCard({ s }: { s: HODSession }) {
   let barClass = meta.bar
 
   if (isCuration) {
-    const ready = t.total > 0 && t.pending === 0
     pct = t.total ? Math.round((t.reviewed / t.total) * 100) : 0
     progressLabel = `${t.reviewed} of ${t.total} questions reviewed`
-    action = { href: `/hod/sessions/${s.session_id}`, label: ready ? "Assign" : "Review" }
+    action = { href: `/hod/sessions/${s.session_id}`, label: ready ? step.button : "Review" }
     if (ready) {
-      badgeLabel = "Ready to assign"
+      badgeLabel = step.badge
       badgeClass = "bg-emerald-50 text-emerald-700"
       barClass = "bg-emerald-500"
     } else if (t.pending > 0) {

@@ -11,9 +11,12 @@ import { AddQuestionCard, NewQuestionInput } from "@/components/pm/AddQuestionCa
 export function AddQuestionAfterAssign({
   sessionId,
   deptName,
+  submitted,
 }: {
   sessionId: string
   deptName: string
+  /** The department already submitted: a new question sends the report back. */
+  submitted: boolean
 }) {
   const add = useAddQuestionAfterAssign(sessionId)
 
@@ -29,17 +32,25 @@ export function AddQuestionAfterAssign({
     }
   }
 
+  const goesBack = submitted
+    ? `${deptName} already submitted this report. Adding a question sends it back to them as "Changes requested". `
+    : ""
+
   return (
     <div className="mt-6">
       <AddQuestionCard
         title="Add a question"
-        description="You can add questions until you approve this department."
+        description={
+          submitted
+            ? `This report is submitted. Adding a question sends it back to ${deptName}.`
+            : "You can add questions until you approve this department."
+        }
         withTopic
         withChoices={false}
         questionPlaceholder={QUESTION_PLACEHOLDER}
         onAdd={addQuestion}
         busy={add.isPending}
-        confirmMessage={`This clears ${deptName}'s outline and draft; their answers are kept. They'll answer the new question and rebuild the draft.`}
+        confirmMessage={`${goesBack}This clears ${deptName}'s outline and draft; their answers are kept. They'll answer the new question and rebuild the draft.`}
         saveHint="You'll be asked to confirm before it's added."
       />
     </div>

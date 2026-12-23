@@ -402,14 +402,12 @@ export function ReviewerView({
     }
   }
 
-  // `kind` is passed explicitly by the send-back button, which fires without a
-  // panel: reading `panel` there would read the state before React commits it.
-  const runPanelAction = async (kind: "approve" | "send_back" | null = panel) => {
-    if (busy || !kind) return
+  const runPanelAction = async () => {
+    if (busy || !panel) return
     setBusy(true)
     setActionError(null)
     try {
-      if (kind === "approve") {
+      if (panel === "approve") {
         const res = await communicationsApi.approveReview(threadId, note.trim() || undefined)
         toast.success("Report approved", { description: res.status_label })
       } else {
@@ -665,11 +663,15 @@ export function ReviewerView({
                     Read the report below. Click <strong>Add comment</strong> on any section to leave a note or
                     requested change. When you&apos;re done, approve it or send it back to the creator.
                   </>
-                ) : (
+                ) : removedAt ? (
                   <>
-                    You were removed from this conversation
-                    {removedAt ? ` on ${formatRemovedOn(removedAt)}` : ""}. You can read what was said up to then.
+                    You were removed from this conversation on {formatRemovedOn(removedAt)}. You can read what was
+                    said up to then.
                   </>
+                ) : reviewClosed ? (
+                  <>This review is finished. You can still read the report and its comments.</>
+                ) : (
+                  <>You can read this report, but you can&apos;t comment on it.</>
                 )}
               </div>
               )}
@@ -1104,20 +1106,25 @@ export function ReviewerView({
                   {panel && (
                     <div style={{ ...CARD, padding: "12px 14px" }}>
                       <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1A1D2E", marginBottom: 8 }}>
-                        {panel === "approve" ? "Approve report" : "Request changes"}
+                        {panel === "approve" ? "Approve report" : "Send this report back?"}
                       </div>
-                      <textarea
-                        className="chub-inp"
-                        value={note}
-                        onChange={(e) => {
-                          setNote(e.target.value)
-                          if (actionError) setActionError(null)
-                        }}
-                        placeholder={
-                          panel === "approve" ? "Sign-off note (optional)" : "What needs to change? (required)"
-                        }
-                        style={{ ...INPUT, minHeight: 76, resize: "vertical", lineHeight: 1.5 }}
-                      />
+                      {panel === "approve" ? (
+                        <textarea
+                          className="chub-inp"
+                          value={note}
+                          onChange={(e) => {
+                            setNote(e.target.value)
+                            if (actionError) setActionError(null)
+                          }}
+                          placeholder="Sign-off note (optional)"
+                          style={{ ...INPUT, minHeight: 76, resize: "vertical", lineHeight: 1.5 }}
+                        />
+                      ) : (
+                        <div style={{ fontSize: 12, color: "#4A5170", lineHeight: 1.5 }}>
+                          The report goes back to {data?.owner?.full_name || "its creator"} to change, and your review
+                          ends. They will see your section comments.
+                        </div>
+                      )}
                       {actionError && (
                         <div style={{ fontSize: 11.5, fontWeight: 600, color: "#DC2626", marginTop: 7 }}>
                           {actionError}
@@ -1191,13 +1198,12 @@ export function ReviewerView({
                       <button
                         type="button"
                         style={{ ...BTN_SECONDARY, width: "100%", gap: 8, padding: "12px 16px" }}
-                        // Straight to it: what needs changing is in the section
-                        // comments this reviewer has been leaving, and a second
-                        // required box only got "see comments" typed into it.
+                        // Asks first, but with no text box: what needs changing
+                        // is in the section comments this reviewer has left.
                         onClick={() => {
                           setNote("")
                           setActionError(null)
-                          void runPanelAction("send_back")
+                          setPanel("send_back")
                         }}
                       >
                         <svg width="14" height="14" viewBox="0 0 14 14" fill="none">

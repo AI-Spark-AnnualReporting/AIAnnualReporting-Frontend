@@ -609,6 +609,7 @@ function SentView({
         <AddQuestionAfterAssign
           sessionId={session.session_id}
           deptName={session.departments?.department_name || "the department"}
+          submitted={stage === "submitted"}
         />
       )}
     </div>

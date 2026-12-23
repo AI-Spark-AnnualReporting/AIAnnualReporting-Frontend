@@ -1,7 +1,7 @@
 import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import apiClient from "./client"
 import {
-  Session, KickoffBriefResponse, PMReviewAction, SessionStatus,
+  Session, KickoffBriefResponse, SessionStatus,
   BuildReadiness, CycleReportSection,
   PlanResponse, ReportTheme, AvailableOptionalSection,
   AssemblyReadiness, FinalReport, ReportApproval, SectionMode,
@@ -18,11 +18,6 @@ export interface BaseTextStatus {
   fiscal_year: number | null
   file_name: string | null
   word_count: number
-}
-
-export interface ReviewPayload {
-  action: PMReviewAction
-  review_notes?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -1320,14 +1315,6 @@ export const pmApi = {
    */
   getSession: async (sessionId: string): Promise<{ success: boolean; session: Session }> => {
     const { data } = await apiClient.get(`/pm/sessions/${sessionId}`)
-    return data
-  },
-
-  reviewSession: async (sessionId: string, payload: ReviewPayload) => {
-    const { data } = await apiClient.post(
-      `/pm/sessions/${sessionId}/review`,
-      payload
-    )
     return data
   },
 

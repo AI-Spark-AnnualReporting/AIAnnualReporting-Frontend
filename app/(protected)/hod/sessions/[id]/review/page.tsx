@@ -307,7 +307,7 @@ export default function HODReviewPage() {
               />
             </div>
           )}
-          <AddQuestionAfterAssign sessionId={session.session_id} deptName={dept} />
+          <AddQuestionAfterAssign sessionId={session.session_id} deptName={dept} submitted={isSubmitted} />
         </div>
       )}
 
