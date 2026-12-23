@@ -16,7 +16,7 @@ import { useState, type CSSProperties, type ReactNode } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandBoard } from "@/hooks/useDesignKit"
-import type { BrandBoard as Board, BrandColour, BrandItem } from "@/lib/api/customDesign"
+import type { BrandBoard as Board, BrandColour } from "@/lib/api/customDesign"
 import { inkOn, normaliseHex } from "@/lib/designKit"
 import { cn } from "@/lib/utils"
 
@@ -70,8 +70,8 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
   const next = () => ({ ["--i" as string]: i++ }) as CSSProperties
 
   const chips = (sheets?: number[]) => (
-    <span className="flex flex-wrap gap-1">
-      {(sheets ?? []).slice(0, 4).map((n) => (
+    <span className="flex flex-wrap items-center gap-1">
+      {(sheets ?? []).slice(0, 3).map((n) => (
         <button
           key={n}
           type="button"
@@ -81,6 +81,9 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
           {c.sheets?.[String(n)]?.label ?? `sheet ${n}`}
         </button>
       ))}
+      {(sheets?.length ?? 0) > 3 && (
+        <span className="px-1 text-[11px] text-slate-400">+{(sheets?.length ?? 0) - 3} more</span>
+      )}
     </span>
   )
 
@@ -122,17 +125,8 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <Section title="Logo" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
             {c.logos.map((logo, k) => (
-              <figure key={k} className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
-                <div className="grid grid-cols-2">
-                  <Picture src={url(logo.asset)} alt={logo.name} className="bg-white" />
-                  <Picture src={url(logo.asset)} alt={logo.name} className="bg-[#111318]" invert />
-                </div>
-                <figcaption className="space-y-1.5 p-3">
-                  <p className="text-[13px] font-semibold text-slate-900">{logo.name}</p>
-                  {logo.use && <p className="text-[12px] leading-snug text-slate-500">{logo.use}</p>}
-                  {chips(logo.sheets)}
-                </figcaption>
-              </figure>
+              <ItemCard key={k} picture={url(logo.asset)} title={logo.name || "Logo"}
+                summary={logo.use} chips={chips(logo.sheets)} />
             ))}
           </div>
         </Section>
@@ -142,8 +136,9 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <Section title="Typography" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.typefaces.map((face, k) => (
-              <ItemCard key={k} item={face} picture={url(face.asset)} title={face.family || "Typeface"}
-                lines={[face.role, (face.weights ?? []).join(" · "), face.notes]} chips={chips(face.sheets)} />
+              <ItemCard key={k} picture={url(face.asset)} title={face.family || "Typeface"}
+                summary={[face.role, (face.weights ?? []).join(" · ")].filter(Boolean).join(" — ")}
+                details={[face.notes]} chips={chips(face.sheets)} />
             ))}
           </div>
         </Section>
@@ -153,8 +148,9 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <Section title="The brand's own elements" style={next()}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {c.devices.map((d, k) => (
-              <ItemCard key={k} item={d} picture={url(d.asset)} title={d.name || "Brand element"}
-                lines={[d.what, d.recipe ? `How it's made: ${d.recipe}` : undefined, d.use]} chips={chips(d.sheets)} />
+              <ItemCard key={k} picture={url(d.asset)} title={d.name || "Brand element"}
+                summary={d.what}
+                details={[d.recipe ? `How it's made: ${d.recipe}` : undefined, d.use]} chips={chips(d.sheets)} />
             ))}
           </div>
         </Section>
@@ -222,27 +218,46 @@ function Notes({ title, items, style }: { title: string; items?: string[]; style
   )
 }
 
-function Picture({ src, alt, className, invert, tall }: { src?: string; alt?: string; className?: string; invert?: boolean; tall?: boolean }) {
+/**
+ * A cut-out picture held inside its box: the picture is pinned to the box and
+ * scaled to fit, so a large crop can never spill over the text below it.
+ */
+function Picture({ src, alt, className, tall }: { src?: string; alt?: string; className?: string; tall?: boolean }) {
   return (
-    <div className={cn("grid place-items-center p-4", tall ? "h-56" : "h-36", className)}>
+    <div className={cn("relative overflow-hidden", tall ? "h-56" : "h-40", className)}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element -- signed storage links, sized by the box
-        <img src={src} alt={alt ?? ""} className={cn("max-h-full max-w-full object-contain", invert && "invert")} />
+        <img src={src} alt={alt ?? ""} loading="lazy" className="absolute inset-0 h-full w-full object-contain p-4" />
       ) : (
-        <span className="text-[11px] text-slate-400">No picture found</span>
+        <span className="absolute inset-0 grid place-items-center text-[11px] text-slate-400">No picture found</span>
       )}
     </div>
   )
 }
 
-function ItemCard({ picture, title, lines, chips }: { item: BrandItem; picture?: string; title: string; lines: (string | undefined)[]; chips: ReactNode }) {
+/** One board card: picture, name, a two-line summary, and the long notes behind "Details". */
+function ItemCard({ picture, title, summary, details = [], chips }: {
+  picture?: string; title: string; summary?: string; details?: (string | undefined)[]; chips: ReactNode
+}) {
+  const more = details.filter((line): line is string => Boolean(line && line.trim()))
   return (
-    <figure className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
-      {picture && <Picture src={picture} alt={title} className="bg-slate-50" />}
-      <figcaption className="space-y-1.5 p-3">
-        <p className="text-[14px] font-semibold text-slate-900">{title}</p>
-        {lines.filter(Boolean).map((line, k) => <p key={k} className="text-[12px] leading-snug text-slate-500">{line}</p>)}
-        {chips}
+    <figure className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
+      <Picture src={picture} alt={title} className="shrink-0 bg-slate-50" />
+      <figcaption className="flex flex-1 flex-col gap-1.5 p-3.5">
+        <p className="text-[14px] font-semibold tracking-[-0.006em] text-slate-900">{title}</p>
+        {summary && <p title={summary} className="line-clamp-2 text-[12.5px] leading-snug text-slate-500">{summary}</p>}
+        {more.length > 0 && (
+          <details className="group text-[12px] leading-snug text-slate-500">
+            <summary className="cursor-pointer list-none text-[12px] font-semibold text-brand hover:underline [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">Details</span>
+              <span className="hidden group-open:inline">Hide details</span>
+            </summary>
+            <div className="mt-1.5 space-y-1.5">
+              {more.map((line, k) => <p key={k}>{line}</p>)}
+            </div>
+          </details>
+        )}
+        <div className="mt-auto pt-1">{chips}</div>
       </figcaption>
     </figure>
   )
@@ -262,10 +277,9 @@ function ColourCard({ cycleId, colour, index, typed, onType, chips }: {
       </div>
       <div className="space-y-1 p-3">
         <p className="text-[13px] font-semibold text-slate-900">{colour.name}</p>
-        {colour.role && <p className="text-[11.5px] text-slate-500">{colour.role}</p>}
+        {colour.role && <p title={colour.role} className="line-clamp-2 text-[11.5px] leading-snug text-slate-500">{colour.role}</p>}
         {[colour.cmyk && `CMYK ${colour.cmyk}`, colour.pantone && `Pantone ${colour.pantone}`, colour.rgb && `RGB ${colour.rgb}`]
           .filter(Boolean).map((line) => <p key={line as string} className="text-[11px] tabular-nums text-slate-500">{line}</p>)}
-        {colour.source && <p className="text-[11px] italic text-slate-400">{colour.source}</p>}
         {colour.needs_code && (
           <div className="space-y-1.5 pt-1">
             <label className="block text-[11px] font-medium text-slate-600" htmlFor={`hex-${colour.key}`}>
