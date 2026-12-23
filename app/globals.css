@@ -8,7 +8,7 @@
   --color-card-foreground: hsl(222.2 84% 4.9%);
   --color-popover: hsl(0 0% 100%);
   --color-popover-foreground: hsl(222.2 84% 4.9%);
-  --color-primary: hsl(221.2 83.2% 53.3%);
+  --color-primary: #4040C8;
   --color-primary-foreground: hsl(210 40% 98%);
   --color-secondary: hsl(210 40% 96.1%);
   --color-secondary-foreground: hsl(222.2 47.4% 11.2%);
@@ -20,16 +20,16 @@
   --color-destructive-foreground: hsl(210 40% 98%);
   --color-border: hsl(214.3 31.8% 91.4%);
   --color-input: hsl(214.3 31.8% 91.4%);
-  --color-ring: hsl(221.2 83.2% 53.3%);
+  --color-ring: #4040C8;
 
   /* Centrion's own product purple — the sibling app's --primary/--ring/--accent
    * (Centrion_Frontend/src/index.css). #4040C8.
    *
-   * A separate token rather than a change to --color-primary: flipping that
-   * would repaint ~83 usages across 21 screens (sidebar nav, every default
-   * button, spinners, checkboxes, the auth pages) while leaving ~500 hardcoded
-   * indigo and blue utility classes untouched — a two-tone app, not a rebrand.
-   * Things opt in by asking for `brand`.
+   * `primary` and `ring` above are this same purple, so every default button,
+   * link, spinner and checkbox uses it. `indigo-600` and `indigo-700` are
+   * remapped below because about 170 places ask for them by name; without that
+   * the app shows two near-identical purples side by side. Lighter indigo and
+   * blue shades (badges, tints) keep Tailwind's own colours.
    *
    * Not #3C0866: that is the first report brand PRESET — the document's purple,
    * already wired as the cover preview's fallback — and it reads near-black as
@@ -44,6 +44,10 @@
   --color-brand-muted: hsl(240 52% 96%);
   --color-brand-strong: hsl(240 55% 34%);
 
+  /* Brand purple and its hover shade (same as .bp and .bp:hover below). */
+  --color-indigo-600: #4040C8;
+  --color-indigo-700: #3333A8;
+
   --radius: 0.5rem;
 }
 
@@ -54,7 +58,7 @@
   --card-foreground: 222.2 84% 4.9%;
   --popover: 0 0% 100%;
   --popover-foreground: 222.2 84% 4.9%;
-  --primary: 221.2 83.2% 53.3%;
+  --primary: 240 55.3% 51.8%;
   --primary-foreground: 210 40% 98%;
   --secondary: 210 40% 96.1%;
   --secondary-foreground: 222.2 47.4% 11.2%;
@@ -66,7 +70,7 @@
   --destructive-foreground: 210 40% 98%;
   --border: 214.3 31.8% 91.4%;
   --input: 214.3 31.8% 91.4%;
-  --ring: 221.2 83.2% 53.3%;
+  --ring: 240 55.3% 51.8%;
   --radius: 0.5rem;
 }
 

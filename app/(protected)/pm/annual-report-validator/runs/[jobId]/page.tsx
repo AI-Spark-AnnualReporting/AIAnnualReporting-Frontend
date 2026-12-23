@@ -30,11 +30,6 @@ export default function ValidatorRunPage({ params }: { params: Promise<{ jobId: 
 // tab (Spark's hand-off, a bookmark), so there is no previous page to return to.
 const HOME_PATH = "/pm/annual-report-validator"
 
-// Centriyon's indigo, not our app's default blue, so Back matches admin's
-// page. Inline rather than a Tailwind colour class, so it never depends on a
-// stylesheet rebuild to show up.
-const BACK_STYLE: React.CSSProperties = { background: "#4040C8", color: "#fff" }
-
 // Same tips admin's loader rotates in Centriyon.
 const TIPS = [
   "Findings are weighed, not enforced - nothing here blocks you from using your report elsewhere.",
@@ -114,7 +109,7 @@ function ValidatorRun({ jobId }: { jobId: string }) {
 
   return (
     <div className="w-full space-y-6 p-6">
-      <Button onClick={goBack} className="gap-1.5" style={BACK_STYLE}>
+      <Button onClick={goBack} variant="outline" className="gap-1.5">
         <ArrowLeft className="h-4 w-4" /> Back
       </Button>
       <ValidatorHeader
@@ -122,13 +117,13 @@ function ValidatorRun({ jobId }: { jobId: string }) {
         description={`${validation.filename ?? "External report"} — checked ${checkedAt(validation.validated_at)}`}
         action={
           retryable ? (
-            <Button variant="outline" onClick={retryThis}>
+            <Button onClick={retryThis}>
               Validate again
             </Button>
           ) : (validation.skipped ?? []).length > 0 ? (
             // A check was skipped for an input with nothing usable in it -
             // re-running the same input would only skip it again.
-            <Button variant="outline" onClick={goBack}>
+            <Button onClick={goBack}>
               Start a new validation
             </Button>
           ) : undefined
@@ -153,7 +148,7 @@ function Failed({
 }) {
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 p-6">
-      <Button onClick={onBack} className="gap-1.5" style={BACK_STYLE}>
+      <Button onClick={onBack} variant="outline" className="gap-1.5">
         <ArrowLeft className="h-4 w-4" /> Back
       </Button>
       <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4">
