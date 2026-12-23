@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { isClosed, statusPill } from "@/lib/report-status"
 import { Skeleton } from "@/components/ui/skeletons"
 import { CARD, RAIL_LABEL } from "./shared"
@@ -31,15 +32,6 @@ const STATUS_TEXT: Record<string, { label: string; hint: string }> = {
   published: { label: "Published", hint: "final & locked" },
 }
 
-// "2026-07-30T09:16:44Z" → "Jul 30, 2026". Null for a missing/unparseable
-// timestamp so the caller falls back rather than printing "Invalid Date".
-export function formatApprovedDate(iso: string | null | undefined): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
-}
-
 export function ReportStatusCard({
   status,
   approvedAt,
@@ -52,8 +44,7 @@ export function ReportStatusCard({
 }) {
   const key = (status ?? "draft").trim().toLowerCase()
   const text = STATUS_TEXT[key] ?? STATUS_TEXT.draft
-  const date = formatApprovedDate(approvedAt)
-  const hint = isClosed(key) && date ? `approved ${date}` : text.hint
+  const hint = isClosed(key) && approvedAt ? <>approved <EventTime value={approvedAt} inSentence /></> : text.hint
 
   return (
     <div style={{ ...CARD, padding: "14px 16px" }}>

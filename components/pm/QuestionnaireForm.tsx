@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import { QuestionBody } from "@/components/ui/question-text"
 import { Button } from "@/components/ui/button"
@@ -75,14 +76,6 @@ const REJECTED_BY_LABEL: Record<string, string> = {
   spark: "Spark",
   pm: "the PM",
   client: "the client",
-}
-
-function formatRejectedAt(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })
 }
 
 export function QuestionnaireForm({
@@ -393,9 +386,13 @@ export function QuestionnaireForm({
                     {unsavedRejectionIds?.includes(q.id)
                       ? "Skipped — saved when you click Save changes."
                       : q.rejected_by
-                      ? `Rejected by ${REJECTED_BY_LABEL[q.rejected_by] ?? q.rejected_by}${
-                          q.rejected_at ? ` on ${formatRejectedAt(q.rejected_at)}` : ""
-                        } — this question won't be used in ${usedIn}.`
+                      ? (
+                        <>
+                          Rejected by {REJECTED_BY_LABEL[q.rejected_by] ?? q.rejected_by}
+                          {q.rejected_at && <> <EventTime value={q.rejected_at} inSentence /></>}
+                          {` — this question won't be used in ${usedIn}.`}
+                        </>
+                      )
                       : `Skipped — this question won't be used in ${usedIn}.`}
                   </p>
                 )}
@@ -415,9 +412,8 @@ export function QuestionnaireForm({
                 )}
                 {!isRejected && !isEditing && !undoable.has(q.id) && showEditedBy && q.edited_by && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {`Edited by ${REJECTED_BY_LABEL[q.edited_by] ?? q.edited_by}${
-                      q.edited_at ? ` on ${formatRejectedAt(q.edited_at)}` : ""
-                    }`}
+                    Edited by {REJECTED_BY_LABEL[q.edited_by] ?? q.edited_by}
+                    {q.edited_at && <> <EventTime value={q.edited_at} inSentence /></>}
                   </p>
                 )}
 

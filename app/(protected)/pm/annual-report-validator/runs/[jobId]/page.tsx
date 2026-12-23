@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { use, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AlertTriangle, ArrowLeft } from "lucide-react"
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { PageLoader } from "@/components/ui/spinner"
 import { AiLoadingScreen } from "@/components/report/AiLoadingScreen"
 import { ValidationPanel } from "@/components/report/ValidationPanel"
-import { checkedAt, ValidatorHeader } from "@/components/validator/validator-ui"
+import { ValidatorHeader } from "@/components/validator/validator-ui"
 import { useRetryExternalValidation, useValidationJob } from "@/hooks/useReportBuilder"
 
 /* One Annual Report Validator run: live progress while it runs, then the
@@ -114,7 +115,11 @@ function ValidatorRun({ jobId }: { jobId: string }) {
       </Button>
       <ValidatorHeader
         title="Annual Report Validator"
-        description={`${validation.filename ?? "External report"} — checked ${checkedAt(validation.validated_at)}`}
+        description={
+          <>
+            {validation.filename ?? "External report"} — checked <EventTime value={validation.validated_at} inSentence withTime />
+          </>
+        }
         action={
           retryable ? (
             <Button onClick={retryThis}>

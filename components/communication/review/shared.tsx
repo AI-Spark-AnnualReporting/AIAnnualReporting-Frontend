@@ -2,7 +2,6 @@
 
 import { CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { formatDistanceToNow } from "date-fns"
 import type { CommunicationMember } from "@/lib/api/communications"
 import { ProsePreview } from "@/components/ui/prose-preview"
 
@@ -131,13 +130,6 @@ export function abbreviateName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/)
   if (parts.length < 2) return parts[0] ?? ""
   return `${parts[0]} ${parts[parts.length - 1][0]}.`
-}
-
-// ISO timestamp → "2 hours ago", "just now", etc.
-export function relativeTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return formatDistanceToNow(d, { addSuffix: true })
 }
 
 // "department_user" → "Department User"

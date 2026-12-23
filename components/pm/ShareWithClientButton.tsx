@@ -1,5 +1,7 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
+import { exactDateTime } from "@/lib/time"
 import { hasClientAnswers } from "@/lib/stageButtons"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -66,15 +68,6 @@ const STAGE_COPY: Record<ShareStage, { noun: string; blurb: string; locks: strin
   },
 }
 
-const fmt = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString(undefined, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : ""
-
 /** A reminder is allowed once a day; the button explains itself rather than
  *  just going dead. */
 function remindedToday(share: ShareRequest) {
@@ -89,15 +82,7 @@ function remindedToday(share: ShareRequest) {
  *  version a PM can plan around. */
 function nextReminderAt(share: ShareRequest) {
   if (!share.last_reminded_at) return null
-  const when = new Date(
-    new Date(share.last_reminded_at).getTime() + 24 * 60 * 60 * 1000,
-  )
-  const today = new Date().toDateString() === when.toDateString()
-  const time = when.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  })
-  return today ? time : `${time} on ${fmt(when.toISOString())}`
+  return exactDateTime(new Date(share.last_reminded_at).getTime() + 24 * 60 * 60 * 1000)
 }
 
 /** Button label and colour follow the state — this is the only bit of the
@@ -359,10 +344,10 @@ export function ShareWithClientButton({
               <p className="text-sm font-medium text-foreground">
                 {!share && "Waiting for Spark to send this to your client."}
                 {share?.status === "pending" &&
-                  `With your client since ${fmt(share.created_at)} — Spark will let you know.`}
+                  <>With your client, sent <EventTime value={share.created_at} inSentence /> — Spark will let you know.</>}
                 {share?.status === "responded" &&
                   "Your client has responded. Waiting on Spark to approve."}
-                {share?.status === "approved" && `Approved ${fmt(share.approved_at)}.`}
+                {share?.status === "approved" && <>Approved <EventTime value={share.approved_at} inSentence />.</>}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 The {copy.noun} needs the client&apos;s sign-off before this cycle can move on.
@@ -413,18 +398,18 @@ export function ShareWithClientButton({
               >
                 <p className="text-sm font-medium text-foreground">
                   {share.status === "pending" &&
-                    `Sent to ${share.client_email} on ${fmt(share.created_at)} · no reply yet`}
+                    <>Sent to {share.client_email} <EventTime value={share.created_at} inSentence /> · no reply yet</>}
                   {share.status === "responded" &&
-                    `The client responded ${fmt(share.responded_at)}`}
+                    <>The client responded <EventTime value={share.responded_at} inSentence /></>}
                   {share.status === "approved" &&
                     (doneWithoutClient
-                      ? `You did this yourself on ${fmt(share.approved_at)}. It wasn't sent to the client.`
-                      : `Approved on ${fmt(share.approved_at)}`)}
+                      ? <>You did this yourself <EventTime value={share.approved_at} inSentence />. It wasn&apos;t sent to the client.</>
+                      : <>Approved <EventTime value={share.approved_at} inSentence /></>)}
                 </p>
                 {share.status === "pending" && share.reminder_count > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {share.reminder_count} reminder{share.reminder_count === 1 ? "" : "s"} sent ·
-                    last {fmt(share.last_reminded_at)}
+                    last <EventTime value={share.last_reminded_at} inSentence />
                   </p>
                 )}
                 {share.status === "responded" && (

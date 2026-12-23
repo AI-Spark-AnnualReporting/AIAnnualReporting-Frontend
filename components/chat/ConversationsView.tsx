@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { useEffect, useRef, useState } from "react"
@@ -36,7 +37,7 @@ import {
   MessageSquare, Plus, Send, Loader2, Bot, FileText,
   MoreVertical, Pencil, Trash2, Eraser,
 } from "lucide-react"
-import { cn, formatDate } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 
 /** Bouncing-dots typing indicator — shown while awaiting the assistant reply. */
 function TypingIndicator() {
@@ -222,7 +223,7 @@ export function ConversationsView() {
                           active ? "text-indigo-100/80" : "text-slate-400"
                         )}
                       >
-                        <span>{formatDate(c.updated_at ?? c.created_at)}</span>
+                        <EventTime value={c.updated_at ?? c.created_at} />
                         {c.message_count != null && (
                           <span>· {c.message_count} msg{c.message_count === 1 ? "" : "s"}</span>
                         )}

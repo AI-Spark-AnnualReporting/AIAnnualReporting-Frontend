@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiCreditStatus, useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { useContext, useState } from "react"
@@ -46,7 +47,7 @@ import {
   type MutationError,
 } from "@/hooks/useReportBuilder"
 import { useAuth } from "@/contexts/AuthContext"
-import { cn, formatDateTime, formatFileSize } from "@/lib/utils"
+import { cn, formatFileSize } from "@/lib/utils"
 import { documentsApi } from "@/lib/api/documents"
 import { languageMismatchWarning } from "@/lib/lang"
 import type { ContentLanguage, CycleReportSection } from "@/types"
@@ -1391,7 +1392,7 @@ function FileCard({
         <p className="text-sm font-medium truncate">{attachment.filename}</p>
         <p className="text-xs text-muted-foreground mt-0.5">
           {formatFileSize(attachment.file_size)} · uploaded{" "}
-          {formatDateTime(attachment.uploaded_at)}
+          <EventTime value={attachment.uploaded_at} inSentence withTime />
         </p>
       </div>
       {right}

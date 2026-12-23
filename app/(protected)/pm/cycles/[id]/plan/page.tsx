@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { use, useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
@@ -53,7 +54,6 @@ import {
   type PendingSources,
 } from "@/lib/pendingSectionSources"
 import { isReportGeneratedSection } from "@/lib/section-filters"
-import { formatDateTime } from "@/lib/utils"
 import type {
   ContentLanguage,
   CycleReportSection,
@@ -549,7 +549,7 @@ function SectionsStep({
           <span className="inline-flex items-center gap-1.5 text-sm text-slate-500">
             <Lock className="h-4 w-4" />
             Sections locked
-            {lockedAt ? ` on ${formatDateTime(lockedAt)}` : ""} — sources and
+            {lockedAt && <> <EventTime value={lockedAt} inSentence withTime /></>} — sources and
             structure can&apos;t be changed.
           </span>
         ) : (

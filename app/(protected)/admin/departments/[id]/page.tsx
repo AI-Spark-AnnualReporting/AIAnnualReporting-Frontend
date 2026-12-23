@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { use, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { useDepartment, useUpdateDepartment } from "@/hooks/useDepartments"
@@ -17,7 +18,6 @@ import {
   CheckCircle2, Info, ChevronDown, ChevronUp, Lock, AlertCircle,
 } from "lucide-react"
 import Link from "next/link"
-import { formatDate } from "@/lib/utils"
 import { toast } from "sonner"
 
 export default function DepartmentDetailPage({
@@ -202,7 +202,7 @@ export default function DepartmentDetailPage({
         </div>
         <div className="rounded-xl border bg-card p-5">
           <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Created</p>
-          <p className="font-medium text-sm">{formatDate(dept.created_at)}</p>
+          <p className="font-medium text-sm"><EventTime value={dept.created_at} /></p>
         </div>
       </div>
 

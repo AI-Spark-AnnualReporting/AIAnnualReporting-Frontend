@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import {
   BellRing, CheckCircle2, History, MessageSquareQuote, Paperclip, Pencil, Send, Sparkles, Undo2,
@@ -58,16 +59,7 @@ function isAiRun(action: KickoffHistoryEntry["action"]): boolean {
   return action === "generated" || action === "refined"
 }
 
-/** "7 Oct, 14:20" */
-function when(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleString("en-GB", {
-    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-  })
-}
-
-/** "14:20" — the end of a grouped edit, shown after its start. */
+/** "14:20" — the start and end of a grouped edit. */
 function timeOnly(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
@@ -551,8 +543,8 @@ function Entry({ entry, stage }: { entry: KickoffHistoryEntry; stage: ShareStage
             </p>
           )}
           <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
-            {when(entry.at)}
-            {grouped && ` – ${timeOnly(entry.updated_at)}`}
+            <EventTime value={grouped ? entry.updated_at : entry.at} withTime={!grouped} />
+            {grouped && ` (${timeOnly(entry.at)} – ${timeOnly(entry.updated_at)})`}
           </p>
         </div>
         {entry.action === "assigned" && <AssignedDetail after={entry.after} />}

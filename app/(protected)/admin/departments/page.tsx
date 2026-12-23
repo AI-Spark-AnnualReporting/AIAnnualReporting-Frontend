@@ -21,7 +21,6 @@ import { Building2, Plus, Brain, ChevronRight, Lock, UserCog } from "lucide-reac
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { formatDate } from "@/lib/utils"
 import Link from "next/link"
 
 const schema = z.object({

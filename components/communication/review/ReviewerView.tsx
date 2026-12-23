@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import {
@@ -27,7 +28,6 @@ import {
   Spinner,
   detailMessage,
   initials,
-  relativeTime,
   statusOf,
 } from "./shared"
 import { CoverRenderer } from "./CoverRenderer"
@@ -50,14 +50,6 @@ import { Skeleton } from "@/components/ui/skeletons"
  * is the source of truth — it returns only the ticked sections (e.g. 11 of 19),
  * so iterating it drops the extras for free.
  */
-
-// "23 Aug 2026" for the removed-from-thread banner.
-function formatRemovedOn(iso: string): string {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-}
 
 // Report-level comments come back under the JSON key "null".
 const REPORT_LEVEL_KEY = "null"
@@ -160,7 +152,7 @@ function CommentRow({
             {comment.author.full_name}
             {comment.author.is_you && " (you)"}
           </span>
-          <span style={{ fontSize: 10.5, color: "#9BA3C4" }}>{relativeTime(comment.created_at)}</span>
+          <span style={{ fontSize: 10.5, color: "#9BA3C4" }}><EventTime value={comment.created_at} /></span>
           {comment.resolved && <span style={BADGE_GRAY}>Resolved</span>}
         </div>
         {showSection && comment.section_title && (
@@ -665,7 +657,7 @@ export function ReviewerView({
                   </>
                 ) : removedAt ? (
                   <>
-                    You were removed from this conversation on {formatRemovedOn(removedAt)}. You can read what was
+                    You were removed from this conversation <EventTime value={removedAt} inSentence />. You can read what was
                     said up to then.
                   </>
                 ) : reviewClosed ? (

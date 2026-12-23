@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState, useMemo } from "react"
 import { useAuth } from "@/contexts/AuthContext"
 import { useKBDocuments } from "@/hooks/useKnowledgeBase"
@@ -15,7 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Download, RefreshCw, FileText } from "lucide-react"
-import { formatDate, formatFileSize } from "@/lib/utils"
+import { formatFileSize } from "@/lib/utils"
 import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 
@@ -239,7 +240,7 @@ export function KnowledgeBasePage() {
                       <p className="text-sm font-medium truncate">{doc.filename}</p>
                       <p className="text-xs text-muted-foreground">
                         {formatFileSize(doc.file_size)} · Uploaded{" "}
-                        {formatDate(doc.created_at)}
+                        <EventTime value={doc.created_at} />
                         {doc.uploader_name ? ` · ${doc.uploader_name}` : ""}
                       </p>
                     </div>

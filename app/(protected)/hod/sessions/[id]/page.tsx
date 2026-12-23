@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useIsMutating, useQueryClient } from "@tanstack/react-query"
@@ -26,7 +27,6 @@ import { ClientDocumentsList } from "@/components/share/ClientDocumentsList"
 import type { ClientSupportingDocument } from "@/lib/api/share"
 import { useAuth } from "@/contexts/AuthContext"
 import { QUERY_KEYS } from "@/lib/constants"
-import { formatDateTime } from "@/lib/utils"
 import type { AssignableUser, HODAnswer, HODQuestion, HODSession } from "@/lib/api/hod"
 import { FromDocumentTag, QuestionTag, QuestionBody } from "@/components/ui/question-text"
 import { QUESTION_PLACEHOLDER, TOPIC_PLACEHOLDER, joinQuestion, splitQuestion } from "@/lib/questionText"
@@ -484,7 +484,7 @@ function SentView({
   // Assign & send may move rejected questions out to `rejected_questions`.
   const rejected = questions.length - sent.length + (session.rejected_questions?.length ?? 0)
   const to = mine ? "you" : session.users?.full_name || "a team member"
-  const on = (iso?: string | null) => (iso ? ` on ${formatDateTime(iso)}` : "")
+  const on = (iso?: string | null) => iso && <> <EventTime value={iso} inSentence withTime /></>
   const stage = sentStage(session.status)
 
   // What the bar says and offers follows where the answers are now: being
@@ -493,7 +493,7 @@ function SentView({
     stage === "submitted"
       ? {
           badge: "Answers submitted",
-          title: `Answers submitted${on(session.submitted_at)}`,
+          title: <>Answers submitted{on(session.submitted_at)}</>,
           text: "They're waiting for your review.",
           button: "Review answers →",
           onClick: onReview,
@@ -501,7 +501,7 @@ function SentView({
       : stage === "approved"
         ? {
             badge: "Approved",
-            title: `Answers approved${on(session.reviewed_at)}`,
+            title: <>Answers approved{on(session.reviewed_at)}</>,
             text: "Nothing more to do on this session.",
             button: "View answers",
             onClick: onReview,
@@ -511,7 +511,7 @@ function SentView({
             title:
               stage === "reopened"
                 ? "Sent back for changes"
-                : `Questions sent to ${to}${on(session.routed_at)}`,
+                : <>Questions sent to {to}{on(session.routed_at)}</>,
             text:
               stage === "reopened"
                 ? "They're being updated."

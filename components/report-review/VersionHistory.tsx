@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { Fragment, useState } from "react"
 import { ArrowLeft, ChevronRight, Download, FileText, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeletons"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import type { BatchReportLink, DiffParagraph, DiffPart, SectionDiff, VersionSummary } from "@/lib/api/reportReview"
 import {
   useCompareBatches,
@@ -241,12 +242,12 @@ function VersionRow({
         </span>
         <span className="block text-xs text-muted-foreground">
           {version.shared_to_email
-            ? `Sent to ${version.shared_to_email}${version.shared_at ? ` on ${formatDateTime(version.shared_at)}` : ""}`
+            ? <>Sent to {version.shared_to_email} <EventTime value={version.shared_at} inSentence withTime /></>
             : version.assembled_at
-              ? `Made ${formatDateTime(version.assembled_at)} · not sent yet`
+              ? <>Made <EventTime value={version.assembled_at} inSentence withTime /> · not sent yet</>
               : "Not sent yet"}
-          {version.viewed_at ? ` · opened ${formatDateTime(version.viewed_at)}` : ""}
-          {version.decided_at ? ` · answered ${formatDateTime(version.decided_at)}` : ""}
+          {version.viewed_at && <> · opened <EventTime value={version.viewed_at} inSentence withTime /></>}
+          {version.decided_at && <> · answered <EventTime value={version.decided_at} inSentence withTime /></>}
         </span>
         {(version.decision_note || version.comments.length > 0) && (
           <span className="block space-y-1 pt-1">

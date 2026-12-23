@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useDropzone, type FileRejection } from "react-dropzone"
 import {
   FileText,
@@ -16,7 +17,7 @@ import {
   useAttachUpload,
   useRemoveAttachment,
 } from "@/hooks/useReportBuilder"
-import { cn, formatDateTime, formatFileSize } from "@/lib/utils"
+import { cn, formatFileSize } from "@/lib/utils"
 
 // Regulatory / financial source material — allow spreadsheets too.
 const ACCEPT = {
@@ -223,7 +224,7 @@ function FileCard({
         <p className="text-sm font-medium truncate">{attachment.filename}</p>
         <p className="text-xs text-muted-foreground mt-0.5">
           {formatFileSize(attachment.file_size)} · uploaded{" "}
-          {formatDateTime(attachment.uploaded_at)}
+          <EventTime value={attachment.uploaded_at} inSentence withTime />
         </p>
       </div>
       {right}

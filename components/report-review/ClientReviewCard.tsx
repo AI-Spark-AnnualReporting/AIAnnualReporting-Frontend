@@ -1,10 +1,10 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import { toast } from "sonner"
 import { BTN_PRIMARY, BTN_SECONDARY, CARD, RAIL_LABEL } from "@/components/communication/review/shared"
 import { Skeleton } from "@/components/ui/skeletons"
-import { formatDateTime } from "@/lib/utils"
 import { resendWaitHours } from "@/lib/stageButtons"
 import { copyTextToClipboard } from "@/lib/copyText"
 import type { BatchVersionSummary, ReportReviewState, ReportShare, VersionSummary } from "@/lib/api/reportReview"
@@ -142,17 +142,17 @@ export function ClientReviewCard({
               <div>
                 Sent to <span style={{ fontWeight: 700, color: MUTED }}>{share.client_email}</span>
               </div>
-              {latest?.shared_at && <div>Sent {formatDateTime(latest.shared_at)}</div>}
+              {latest?.shared_at && <div>Sent <EventTime value={latest.shared_at} inSentence withTime /></div>}
               {share.status === "pending" && (
                 <>
-                  <div>{share.viewed_at ? `Opened ${formatDateTime(share.viewed_at)}` : "Not opened yet"}</div>
+                  <div>{share.viewed_at ? <>Opened <EventTime value={share.viewed_at} inSentence withTime /></> : "Not opened yet"}</div>
                   {share.email_status === "failed" && (
                     <div style={{ color: "#DC2626" }}>The email didn&apos;t send. Use Resend for a new link.</div>
                   )}
                 </>
               )}
               {latest?.decided_at && share.status !== "pending" && (
-                <div>Answered {formatDateTime(latest.decided_at)}</div>
+                <div>Answered <EventTime value={latest.decided_at} inSentence withTime /></div>
               )}
             </div>
           </>

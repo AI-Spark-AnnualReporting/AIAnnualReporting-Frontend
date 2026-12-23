@@ -1,5 +1,6 @@
 "use client"
 
+import { exactDateTime } from "@/lib/time"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Undo2 } from "lucide-react"
@@ -7,7 +8,6 @@ import { Undo2 } from "lucide-react"
 import { UndoChangeDialog, type UndoTarget } from "@/components/report/UndoChangeDialog"
 import { pmApi, type UndoChange } from "@/lib/api/pm"
 import { QUERY_KEYS } from "@/lib/constants"
-import { formatDateTime } from "@/lib/utils"
 
 /* The Undo pill: "↶ Undo (2)". Shared by the Validation page (beside Fixed)
    and the Build page (beside Saved / Edit), so the two look the same. */
@@ -45,7 +45,7 @@ export function UndoChangeButton({
 function lastChangeText(change: UndoChange): string {
   const parts = [`Last: ${change.what}`]
   if (change.by) parts.push(change.by)
-  if (change.at) parts.push(formatDateTime(change.at))
+  if (change.at) parts.push(exactDateTime(change.at))
   return parts.join(" · ")
 }
 

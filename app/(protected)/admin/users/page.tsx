@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import {
   useUsers,
@@ -38,7 +39,6 @@ import { Users, Plus, Search, UserCheck, UserX, Trash2, AlertCircle, Pencil, Eye
 import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { formatDate } from "@/lib/utils"
 
 const createSchema = z.object({
   full_name: z.string().min(2, "Required"),
@@ -179,7 +179,7 @@ export default function UsersPage() {
       key: "created",
       header: "Created",
       cell: (row) => (
-        <span className="text-sm text-muted-foreground">{formatDate(row.created_at)}</span>
+        <span className="text-sm text-muted-foreground"><EventTime value={row.created_at} /></span>
       ),
     },
     {

@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -34,7 +35,7 @@ import {
   ClipboardList, ArrowRight, Bell, Calendar, RotateCcw, Clock, Eye, FileUp,
 } from "lucide-react"
 import Link from "next/link"
-import { formatDate, cn, deptLeadLabel } from "@/lib/utils"
+import { cn, deptLeadLabel } from "@/lib/utils"
 import { toast } from "sonner"
 import { fileTooBigMessage } from "@/lib/clientUpload"
 import { useUploadLimit } from "@/hooks/useUploadLimit"
@@ -401,7 +402,7 @@ export default function DepartmentDashboard() {
                     <div className="mt-4 flex items-center gap-2 text-sm">
                       <Calendar className="h-4 w-4 shrink-0 text-slate-400" />
                       <span className="text-slate-500">
-                        Questions deadline: <span className="font-medium text-slate-700">{formatDate(session.questions_deadline)}</span>
+                        Questions deadline: <span className="font-medium text-slate-700">{plainDate(session.questions_deadline)}</span>
                       </span>
                     </div>
                   )}

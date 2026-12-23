@@ -1,12 +1,13 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { AlertTriangle, CalendarClock, CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
-import { cn, formatDate } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { QuestionStyleChoice, type QuestionStyle } from "@/components/pm/question-style-choice"
 
 /* ── Approve & kickoff — questions-deadline modal ────────────────────────────────
@@ -147,7 +148,7 @@ export function ApproveDeadlineDialog({
           ) : valid ? (
             <p className="text-xs text-muted-foreground">
               Departments must answer by{" "}
-              <span className="font-medium text-foreground">{formatDate(value)}</span>.
+              <span className="font-medium text-foreground">{plainDate(value)}</span>.
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">

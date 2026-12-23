@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { usePMDashboard } from "@/hooks/useSessions"
 import { PMStatCard } from "@/components/pm/PMStatCard"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -13,7 +14,7 @@ import {
   RefreshCw, ClipboardCheck, ArrowRight, Clock, FileText, CheckCircle2,
 } from "lucide-react"
 import Link from "next/link"
-import { formatDate, cn } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 
 type PMCycleCard = PMDashboardData["active_cycles"][number]
 
@@ -106,7 +107,7 @@ export default function PMDashboard() {
                         <h3 className="text-lg font-bold text-slate-900">{cycle.cycle_name}</h3>
                         <div className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
                           <Clock className="h-4 w-4" />
-                          <span>Deadline: {formatDate(cycle.submission_deadline)}</span>
+                          <span>Deadline: {plainDate(cycle.submission_deadline)}</span>
                         </div>
                       </div>
                       <Link href={`/pm/cycles/${cycle.id}`} className="shrink-0">

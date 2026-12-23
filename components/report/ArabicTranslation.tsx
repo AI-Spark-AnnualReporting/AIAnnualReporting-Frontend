@@ -69,6 +69,8 @@ export function withArabicCover(
     day: "numeric",
     month: "long",
     year: "numeric",
+    // One file goes to many readers, so its date is the Riyadh day.
+    timeZone: "Asia/Riyadh",
   })
   return {
     ...assembled,

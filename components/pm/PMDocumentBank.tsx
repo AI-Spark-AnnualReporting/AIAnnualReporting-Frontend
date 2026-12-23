@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState, useMemo } from "react"
 import { useKBDocuments } from "@/hooks/useKnowledgeBase"
 import { knowledgeBaseApi } from "@/lib/api/knowledge-base"
@@ -9,7 +10,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { Download, RefreshCw, FileText } from "lucide-react"
-import { formatDate, formatFileSize, cn } from "@/lib/utils"
+import { formatFileSize, cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 
@@ -208,7 +209,7 @@ export function PMDocumentBank() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">{doc.filename}</p>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        {formatFileSize(doc.file_size)} · Uploaded {formatDate(doc.created_at)}
+                        {formatFileSize(doc.file_size)} · Uploaded <EventTime value={doc.created_at} />
                         {doc.uploader_name ? ` · ${doc.uploader_name}` : ""}
                       </p>
                     </div>

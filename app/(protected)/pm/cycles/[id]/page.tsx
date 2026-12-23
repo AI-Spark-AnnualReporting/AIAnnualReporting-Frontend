@@ -1,5 +1,7 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
+import { plainDate } from "@/lib/time"
 import { use, useRef, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { ReportBatchesCard } from "@/components/report/ReportBatchesCard"
@@ -54,7 +56,7 @@ import {
   ListChecks, ClipboardCheck, Hammer, ArrowRight, Calendar, X, Target, ListTree, ScanSearch,
 } from "lucide-react"
 import Link from "next/link"
-import { formatDate, deptLeadLabel } from "@/lib/utils"
+import { deptLeadLabel } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { pickReportBuilderDestination } from "@/lib/reportBuilderDestination"
 import { allApprovedBanner, departmentsToRemind, finalReportState } from "@/lib/stageButtons"
@@ -510,9 +512,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
         : `review and approve ${d.department_name}'s submitted answers`
     const when =
       daysLeft === null ? `for the ${cycleName} report`
-      : daysLeft < 0 ? `for the ${cycleName} report, which is now overdue (was due ${submissionDeadline ? formatDate(submissionDeadline) : "recently"})`
-      : daysLeft === 0 ? `for the ${cycleName} report — it's due today (${submissionDeadline ? formatDate(submissionDeadline) : "today"})`
-      : `for the ${cycleName} report, due ${submissionDeadline ? formatDate(submissionDeadline) : "soon"}${daysLeft <= 7 ? ` — only ${daysLeft} day${daysLeft === 1 ? "" : "s"} away` : ""}`
+      : daysLeft < 0 ? `for the ${cycleName} report, which is now overdue (was due ${submissionDeadline ? plainDate(submissionDeadline) : "recently"})`
+      : daysLeft === 0 ? `for the ${cycleName} report — it's due today (${submissionDeadline ? plainDate(submissionDeadline) : "today"})`
+      : `for the ${cycleName} report, due ${submissionDeadline ? plainDate(submissionDeadline) : "soon"}${daysLeft <= 7 ? ` — only ${daysLeft} day${daysLeft === 1 ? "" : "s"} away` : ""}`
     const lead =
       deadlineUrgency === "overdue" || deadlineUrgency === "soon"
         ? "we're up against the deadline"
@@ -545,9 +547,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
     if (ids.length === 0) return
     const due =
       daysLeft === null ? ""
-      : daysLeft < 0 ? ` It is now overdue (was due ${submissionDeadline ? formatDate(submissionDeadline) : "recently"}).`
-      : daysLeft === 0 ? ` It is due today (${submissionDeadline ? formatDate(submissionDeadline) : "today"}).`
-      : ` It is due ${submissionDeadline ? formatDate(submissionDeadline) : "soon"}${daysLeft <= 7 ? ` — ${daysLeft} day${daysLeft === 1 ? "" : "s"} away` : ""}.`
+      : daysLeft < 0 ? ` It is now overdue (was due ${submissionDeadline ? plainDate(submissionDeadline) : "recently"}).`
+      : daysLeft === 0 ? ` It is due today (${submissionDeadline ? plainDate(submissionDeadline) : "today"}).`
+      : ` It is due ${submissionDeadline ? plainDate(submissionDeadline) : "soon"}${daysLeft <= 7 ? ` — ${daysLeft} day${daysLeft === 1 ? "" : "s"} away` : ""}.`
     await sendReminder.mutateAsync({
       user_ids: ids,
       title: `Action needed: ${cycleName}`,
@@ -763,7 +765,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
       header: "Submitted",
       cell: (row) => (
         <span className="text-sm text-muted-foreground">
-          {row.submitted_at ? formatDate(row.submitted_at) : "—"}
+          <EventTime value={row.submitted_at} />
         </span>
       ),
     },
@@ -1210,7 +1212,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               <span className="text-sm font-medium">Questions Deadline</span>
               {questionsDeadlineSaved && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                  {formatDate(questionsDeadlineSaved)}
+                  {plainDate(questionsDeadlineSaved)}
                 </span>
               )}
             </div>
@@ -1480,7 +1482,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                   <Progress value={pct} className={cn("h-2", barTone)} />
                   <p className="text-xs text-muted-foreground mt-1.5">
                     {isSubmitted
-                      ? `Submitted ${d.submitted_at ? `on ${formatDate(d.submitted_at)}` : ""}`
+                      ? <>Submitted <EventTime value={d.submitted_at} inSentence /></>
                       : `${pct}% of questions answered`}
                   </p>
                 </div>
@@ -1650,7 +1652,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                   <p className="text-sm">{esc.reason ?? esc.message}</p>
                 </div>
                 {esc.created_at && (
-                  <p className="text-xs text-muted-foreground shrink-0">{formatDate(esc.created_at)}</p>
+                  <p className="text-xs text-muted-foreground shrink-0"><EventTime value={esc.created_at} /></p>
                 )}
               </div>
             ))}

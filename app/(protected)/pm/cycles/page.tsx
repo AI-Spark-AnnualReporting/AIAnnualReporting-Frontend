@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { usePMDashboard } from "@/hooks/useSessions"
 import { PMStatCard } from "@/components/pm/PMStatCard"
 import { SortControl } from "@/components/ui/sort-control"
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { CYCLE_STATUSES } from "@/lib/constants"
 import { CycleStatus } from "@/types"
 import { useState } from "react"
-import { cn, formatDate } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { RefreshCw, Clock, ArrowRight, CheckCircle2, AlertCircle, ClipboardCheck, Info } from "lucide-react"
 import Link from "next/link"
 
@@ -205,7 +206,7 @@ export default function PMCyclesPage() {
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
                       <Clock className="h-4 w-4" />
-                      <span>Deadline: {formatDate(cycle.submission_deadline)}</span>
+                      <span>Deadline: {plainDate(cycle.submission_deadline)}</span>
                     </div>
                   </div>
                   <Link href={`/pm/cycles/${cycle.id}`} className="shrink-0">

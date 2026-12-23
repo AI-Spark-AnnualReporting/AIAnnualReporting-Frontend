@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
@@ -32,7 +33,7 @@ import {
 import { isTimeoutError } from "@/lib/api/client"
 import type { FinalReport } from "@/types"
 import { QUERY_KEYS } from "@/lib/constants"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import {
   VALIDATION_SUMMARY_CODE,
   bannedWordsInstruction,
@@ -2007,7 +2008,7 @@ function Group({
                       <span className="text-slate-400"> · {count}</span>
                     </span>
                     <span className="whitespace-nowrap text-right tabular-nums text-slate-400">
-                      {latest.by} &middot; {formatDateTime(latest.at)}
+                      {latest.by} &middot; <EventTime value={latest.at} withTime />
                     </span>
                     {canFix ? (
                       <button

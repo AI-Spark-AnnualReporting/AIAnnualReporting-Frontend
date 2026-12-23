@@ -18,6 +18,7 @@
  * (TemplateVersions).
  */
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import {
@@ -652,13 +653,6 @@ export function AdjustResult({
   )
 }
 
-/** "20 Oct, 14:32": when a version was made, in the PM's own clock. */
-function madeAt(iso: string): string {
-  const when = new Date(iso)
-  if (Number.isNaN(when.getTime())) return ""
-  return when.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-}
-
 /** The kept older versions of the template, each one a click from coming back. */
 export function TemplateVersions({
   versions,
@@ -680,7 +674,7 @@ export function TemplateVersions({
           <li key={version.created_at} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
               {versionLabel(version)}
-              {madeAt(version.created_at) && ` · ${madeAt(version.created_at)}`}
+              {version.created_at && <> · <EventTime value={version.created_at} withTime /></>}
             </span>
             <button
               type="button"

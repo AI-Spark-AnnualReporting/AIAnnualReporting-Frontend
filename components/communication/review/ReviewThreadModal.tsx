@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/AuthContext"
@@ -35,7 +36,6 @@ import {
   MemberPicker,
   Spinner,
   initials,
-  relativeTime,
   roleLabel,
   statusOf,
   detailMessage,
@@ -174,7 +174,7 @@ function MessageRow({ message }: { message: ThreadMessage }) {
               <span style={BADGE_GRAY}>{roleLabel(sender.role)}</span>
             </>
           )}
-          <span style={{ fontSize: 11.5, color: "#9BA3C4" }}>{relativeTime(created_at)}</span>
+          <span style={{ fontSize: 11.5, color: "#9BA3C4" }}><EventTime value={created_at} /></span>
         </div>
         <div
           dir={dirOf(body)}

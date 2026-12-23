@@ -1,5 +1,7 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
+import { exactDateTime } from "@/lib/time"
 import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -39,11 +41,6 @@ import {
      since they replied" notice.
 ──────────────────────────────────────────────────────────────────────────── */
 
-const fmt = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-    : ""
-
 /** A plain shape check: something@something.something, no spaces. The
  *  server checks properly; this only stops an obvious typo from being sent
  *  once and for all (a share can't be re-sent). */
@@ -60,10 +57,7 @@ function remindedToday(share: DepartmentShare): boolean {
 /** When the next reminder is allowed: 24 hours after the last one. */
 function nextReminderAt(share: DepartmentShare): string | null {
   if (!share.last_reminded_at) return null
-  const when = new Date(new Date(share.last_reminded_at).getTime() + 24 * 60 * 60 * 1000)
-  const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-  const today = new Date().toDateString() === when.toDateString()
-  return today ? time : `${time} on ${fmt(when.toISOString())}`
+  return exactDateTime(new Date(share.last_reminded_at).getTime() + 24 * 60 * 60 * 1000)
 }
 
 /** The button's label, icon and colour for each state. */
@@ -326,15 +320,15 @@ export function DepartmentShareButton({
                   >
                     <p className="text-sm font-medium text-foreground">
                       {share.status === "pending" &&
-                        `Sent to ${share.client_email} on ${fmt(share.created_at)} · no reply yet`}
+                        <>Sent to {share.client_email} <EventTime value={share.created_at} inSentence /> · no reply yet</>}
                       {share.status === "responded" &&
-                        `${share.client_email} responded ${fmt(share.responded_at)}`}
-                      {share.status === "approved" && `Approved on ${fmt(share.approved_at)}`}
+                        <>{share.client_email} responded <EventTime value={share.responded_at} inSentence /></>}
+                      {share.status === "approved" && <>Approved <EventTime value={share.approved_at} inSentence /></>}
                     </p>
                     {share.status === "pending" && share.reminder_count > 0 && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         {share.reminder_count} reminder{share.reminder_count === 1 ? "" : "s"} sent ·
-                        last {fmt(share.last_reminded_at)}
+                        last <EventTime value={share.last_reminded_at} inSentence />
                       </p>
                     )}
                     {share.status === "responded" && !nothingToApprove && (
@@ -479,10 +473,10 @@ export function DepartmentShareBanner({ share }: { share: DepartmentShare }) {
         : "border-amber-200 bg-amber-50 text-amber-900"
   const title =
     share.status === "approved"
-      ? `Client answered · approved ${fmt(share.approved_at)}. The questions are fixed now.`
+      ? <>Client answered · approved <EventTime value={share.approved_at} inSentence />. The questions are fixed now.</>
       : share.status === "responded"
-        ? `The client responded ${fmt(share.responded_at)}. Review their answers below.`
-        : `With the client (${share.client_email}) since ${fmt(share.created_at)}. The questions can't be edited here.`
+        ? <>The client responded <EventTime value={share.responded_at} inSentence />. Review their answers below.</>
+        : <>With the client ({share.client_email}), sent <EventTime value={share.created_at} inSentence />. The questions can&apos;t be edited here.</>
   const documents = share.payload.documents ?? []
   return (
     <div className={cn("mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-4 py-2.5 text-xs font-semibold", tone)}>

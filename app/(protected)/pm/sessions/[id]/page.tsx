@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { use, useState } from "react"
 import { usePMSession } from "@/hooks/useSessions"
 import { PageLoader } from "@/components/ui/spinner"
@@ -14,7 +15,6 @@ import Link from "next/link"
 import { ProsePreview } from "@/components/ui/prose-preview"
 import { QuestionText } from "@/components/ui/question-text"
 import { dirOf } from "@/lib/lang"
-import { formatDate } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 
 // A department user can mark a question "Not Applicable" — it's saved as an
@@ -110,7 +110,7 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
               </span>
               {session.submitted_at && (
                 <span className="text-sm text-muted-foreground">
-                  Submitted {formatDate(session.submitted_at)}
+                  Submitted <EventTime value={session.submitted_at} inSentence />
                 </span>
               )}
             </div>
@@ -186,7 +186,7 @@ export default function SessionReviewPage({ params }: { params: Promise<{ id: st
               </p>
               <p className="text-xs text-amber-700 mt-1">
                 Their previous feedback
-                {session.reviewed_at ? ` (${formatDate(session.reviewed_at)})` : ""}:
+                {session.reviewed_at && <> (<EventTime value={session.reviewed_at} />)</>}:
               </p>
               <p className="mt-1.5 text-sm italic text-amber-900">
                 &ldquo;{session.review_notes}&rdquo;

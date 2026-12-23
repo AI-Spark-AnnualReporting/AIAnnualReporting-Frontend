@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { use, useState } from "react"
 import { useCycle, useActivateCycle } from "@/hooks/useCycles"
 import { PageHeader } from "@/components/ui/page-header"
@@ -9,7 +10,6 @@ import {
   CheckCircle, Zap, ArrowLeft, AlertCircle, XCircle, Calendar,
 } from "lucide-react"
 import Link from "next/link"
-import { formatDate } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 
 export default function ActivateCyclePage({
@@ -42,7 +42,7 @@ export default function ActivateCyclePage({
       id: "deadline",
       label: "Submission deadline set",
       description: cycle?.submission_deadline
-        ? `Deadline: ${formatDate(cycle.submission_deadline)}`
+        ? `Deadline: ${plainDate(cycle.submission_deadline)}`
         : "No submission deadline — edit the cycle to set one",
       passed: !!cycle?.submission_deadline,
     },
@@ -51,7 +51,7 @@ export default function ActivateCyclePage({
       label: "Cycle timeline defined",
       description:
         cycle?.start_date && cycle?.end_date
-          ? `${formatDate(cycle.start_date)} → ${formatDate(cycle.end_date)}`
+          ? `${plainDate(cycle.start_date)} → ${plainDate(cycle.end_date)}`
           : "Start/end dates not set — edit the cycle",
       passed: !!(cycle?.start_date && cycle?.end_date),
     },
@@ -143,7 +143,7 @@ export default function ActivateCyclePage({
           <div>
             <p className="text-muted-foreground text-xs">Submission Deadline</p>
             <p className="font-medium">
-              {cycle?.submission_deadline ? formatDate(cycle.submission_deadline) : "—"}
+              {cycle?.submission_deadline ? plainDate(cycle.submission_deadline) : "—"}
             </p>
           </div>
         </div>

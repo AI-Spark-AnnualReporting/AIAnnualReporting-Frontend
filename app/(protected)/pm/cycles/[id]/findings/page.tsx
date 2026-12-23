@@ -1,5 +1,6 @@
 "use client";
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -51,7 +52,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeletons";
-import { formatDateTime } from "@/lib/utils";
 import {
   pickReportBuilderDestination,
   type ReportBuilderDestination,
@@ -240,14 +240,14 @@ export default function CycleFindingsPage({
         <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
           <p className="text-xs text-slate-600">
-            Locked on {formatDateTime(data!.locked_at!)}. These findings are a
+            Locked <EventTime value={data!.locked_at} inSentence withTime />. These findings are a
             record — the report has been built from this text.
           </p>
         </div>
       ) : (
         data?.checked_at && (
           <p className="text-xs text-muted-foreground">
-            Last analyzed {formatDateTime(data.checked_at)}.
+            Last analyzed <EventTime value={data.checked_at} inSentence withTime />.
           </p>
         )
       )}

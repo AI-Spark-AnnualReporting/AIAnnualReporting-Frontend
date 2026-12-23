@@ -18,7 +18,7 @@ import {
   reportKind,
 } from "@/lib/reportReadiness"
 import { Notification } from "@/types"
-import { formatDistanceToNow } from "date-fns"
+import { EventTime } from "@/components/ui/event-time"
 
 /* ══════════════════════════════════════════════════════════════════════
    Notification bell — redesigned to match the Centriyon IR app.
@@ -64,12 +64,6 @@ function escalationParts(n: Notification): { dept: string; reason: string } {
     ""
   const reason = rows.find((r) => r.key.toLowerCase() === "reason")?.value || ""
   return { dept, reason }
-}
-
-function relativeTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return formatDistanceToNow(d, { addSuffix: true })
 }
 
 // ── Notification model ─────────────────────────────────────────────────────
@@ -855,7 +849,7 @@ export function NotificationBell({
                       <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 5 }}>
                         {n.meta && <span style={{ fontSize: 11, fontWeight: 700, color: meta.accent }}>{n.meta}</span>}
                         {n.meta && <span style={{ width: 3, height: 3, borderRadius: "50%", background: "#CBD0E4" }} />}
-                        <span style={{ fontSize: 11, color: "#9BA3C4" }}>{relativeTime(n.timestamp)}</span>
+                        <span style={{ fontSize: 11, color: "#9BA3C4" }}><EventTime value={n.timestamp} /></span>
                         {n.retryReportId && (
                           <button
                             type="button"

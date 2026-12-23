@@ -11,7 +11,8 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { formatDistanceToNow } from "date-fns"
+import { EventTime } from "@/components/ui/event-time"
+import { exactDateTime } from "@/lib/time"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/AuthContext"
@@ -180,13 +181,6 @@ function abbreviateName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/)
   if (parts.length < 2) return parts[0] ?? ""
   return `${parts[0]} ${parts[parts.length - 1][0]}.`
-}
-
-// ISO timestamp → "2 hours ago", "just now", etc.
-function relativeTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return formatDistanceToNow(d, { addSuffix: true })
 }
 
 // "department_user" → "Department User"
@@ -453,7 +447,7 @@ function ThreadRow({
           )}
         </div>
         <div style={{ fontSize: 12, color: "#8890AE", marginTop: 3 }}>
-          Owner: {ownerLabel} · {relativeTime(updated_at)}
+          Owner: {ownerLabel} · <EventTime value={updated_at} />
         </div>
         <div style={{ fontSize: 12.5, color: "#5A6080", marginTop: 6, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
           {last_message ? (
@@ -2071,23 +2065,6 @@ function formatDuration(sec: number | null): string {
   const s = sec % 60
   return m > 0 ? `${m}m ${s}s` : `${s}s`
 }
-// ISO → "Jul 2, 09:14"; null → "Not opened"
-function formatDayTime(iso: string | null): string {
-  if (!iso) return "Not opened"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "Not opened"
-  return (
-    `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ` +
-    d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })
-  )
-}
-// ISO → "Jul 2, 2026"; null → "—"
-function formatDay(iso: string | null): string {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-}
 // 27.3 → "▲ +27.3%"; -4 → "▼ -4%"
 function signedPct(n: number): string {
   return `${n >= 0 ? "▲ +" : "▼ "}${n}%`
@@ -2164,7 +2141,7 @@ function StatCards({ stats }: { stats: EmailSendsResponse["stats"] }) {
 }
 
 function sendSubline(send: EmailSend): string {
-  if (send.status === "scheduled") return `Scheduled · ${formatDayTime(send.scheduled_at)}`
+  if (send.status === "scheduled") return `Scheduled · ${exactDateTime(send.scheduled_at)}`
   if ("opened_pct" in send.metrics) {
     return `${send.metrics.opened_pct}% opened · ${send.metrics.downloaded_pct}% downloaded`
   }
@@ -2204,7 +2181,7 @@ function SendRow({ send, selected, onSelect }: { send: EmailSend; selected: bool
       <div style={{ flexShrink: 0, textAlign: "right" }}>
         <StatusChip status={send.status} />
         <div style={{ fontSize: 11.5, color: "#9BA3C4", marginTop: 4 }}>
-          {send.status === "scheduled" ? formatDay(send.scheduled_at) : formatDay(send.sent_at)}
+          {send.status === "scheduled" ? exactDateTime(send.scheduled_at) : <EventTime value={send.sent_at} />}
         </div>
       </div>
     </button>
@@ -2247,7 +2224,7 @@ function RecipientPanel({ send }: { send: EmailSend }) {
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 800, color: "#1A1D2E" }}>{send.subject} — per recipient</div>
           <div style={{ fontSize: 12, color: "#8890AE", marginTop: 3 }}>
-            Shared {formatDay(data?.send.sent_at ?? send.sent_at)} to {data?.send.recipient_count ?? send.recipient_count} recipients
+            Shared <EventTime value={data?.send.sent_at ?? send.sent_at} inSentence /> to {data?.send.recipient_count ?? send.recipient_count} recipients
           </div>
         </div>
         <button
@@ -2314,7 +2291,7 @@ function RecipientPanel({ send }: { send: EmailSend }) {
                   {external ? (
                     <>
                       <td style={TD}>
-                        <GreenValue on={!!r.opened_at}>{formatDayTime(r.opened_at)}</GreenValue>
+                        <GreenValue on={!!r.opened_at}>{r.opened_at ? <EventTime value={r.opened_at} withTime /> : "Not opened"}</GreenValue>
                       </td>
                       <td style={TD}>
                         <GreenValue on={r.downloaded}>{r.downloaded ? "Yes" : "No"}</GreenValue>
@@ -2324,7 +2301,7 @@ function RecipientPanel({ send }: { send: EmailSend }) {
                   ) : (
                     <>
                       <td style={TD}>
-                        <GreenValue on={!!r.opened_at}>{r.opened_at ? formatDayTime(r.opened_at) : "Not read"}</GreenValue>
+                        <GreenValue on={!!r.opened_at}>{r.opened_at ? <EventTime value={r.opened_at} withTime /> : "Not read"}</GreenValue>
                       </td>
                       <td style={{ ...TD, paddingRight: 18 }}>
                         <GreenValue on={!!r.approved_at}>{r.approved_at ? "Yes" : "No"}</GreenValue>
@@ -2485,7 +2462,7 @@ function PublicationsView() {
             </div>
             <div style={{ fontSize: 11.5, color: "#9BA3C4", marginTop: 3 }}>
               Published by {p.published_by?.full_name ?? "—"}
-              {p.published_at ? ` · ${formatDay(p.published_at)}` : ""}
+              {p.published_at && <> · <EventTime value={p.published_at} /></>}
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
@@ -2625,7 +2602,7 @@ function DraftsMenu({ onOpen }: { onOpen: (id: string) => void }) {
                   </div>
                   <div style={{ fontSize: 11.5, color: "#9BA3C4", marginTop: 2 }}>
                     {d.recipient_count} recipient{d.recipient_count === 1 ? "" : "s"}
-                    {d.report ? ` · ${d.report.title}` : ""} · {relativeTime(d.updated_at)}
+                    {d.report ? ` · ${d.report.title}` : ""} · <EventTime value={d.updated_at} />
                   </div>
                 </button>
               ))

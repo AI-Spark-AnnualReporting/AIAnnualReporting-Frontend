@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import Link from "next/link"
 
 import { Skeleton } from "@/components/ui/skeletons"
@@ -43,29 +44,6 @@ const CARD_STYLE: React.CSSProperties = {
   // Fixed-ish width, not a stretched grid cell: wraps with however many
   // cards there are instead of reserving empty columns.
   flex: "0 1 260px",
-}
-
-/** "3 min ago", "Yesterday", "2 days ago" - Centriyon's relativeTime. */
-function relativeTime(input?: string | null): string {
-  if (!input) return "—"
-  const then = new Date(input).getTime()
-  if (Number.isNaN(then)) return "—"
-  const sec = Math.round((Date.now() - then) / 1000)
-  if (sec < 0) return "just now"
-  if (sec < 45) return "Active now"
-  const min = Math.round(sec / 60)
-  if (min < 60) return `${min} min ago`
-  const hr = Math.round(min / 60)
-  if (hr < 24) return `${hr} hour${hr === 1 ? "" : "s"} ago`
-  const day = Math.round(hr / 24)
-  if (day === 1) return "Yesterday"
-  if (day < 7) return `${day} days ago`
-  const wk = Math.round(day / 7)
-  if (wk < 5) return `${wk} week${wk === 1 ? "" : "s"} ago`
-  const mo = Math.round(day / 30)
-  if (mo < 12) return `${mo} month${mo === 1 ? "" : "s"} ago`
-  const yr = Math.round(day / 365)
-  return `${yr} year${yr === 1 ? "" : "s"} ago`
 }
 
 // Same shape as a real card, so the row doesn't jump when the list arrives.
@@ -141,7 +119,7 @@ function Card({ job }: { job: ValidationJobSummary }) {
           {face.action}
         </span>
         <span style={{ fontSize: 10, color: "#9BA3C4", textAlign: "right" }}>
-          {relativeTime(job.created_at)}
+          <EventTime value={job.created_at} />
         </span>
       </div>
     </Link>

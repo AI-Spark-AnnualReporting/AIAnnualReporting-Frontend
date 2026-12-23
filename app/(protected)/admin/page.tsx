@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { useUserStats } from "@/hooks/useUsers"
 import { useCycles, useCycleOverview } from "@/hooks/useCycles"
 import { useDepartments } from "@/hooks/useDepartments"
@@ -15,7 +16,6 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { formatDate } from "@/lib/utils"
 
 export default function AdminDashboard() {
   const { data: statsData, isLoading: statsLoading } = useUserStats()
@@ -179,7 +179,7 @@ function ActiveCycleRow({ cycle }: { cycle: Cycle }) {
         <div>
           <p className="font-medium">{cycle.cycle_name}</p>
           <div className="flex items-center gap-3 mt-0.5">
-            <span className="text-xs text-muted-foreground">Deadline: {formatDate(cycle.submission_deadline)}</span>
+            <span className="text-xs text-muted-foreground">Deadline: {plainDate(cycle.submission_deadline)}</span>
             {cycle.pm_name && <span className="text-xs text-muted-foreground">· PM: {cycle.pm_name}</span>}
           </div>
         </div>

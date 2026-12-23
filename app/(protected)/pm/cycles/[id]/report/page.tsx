@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { use, useEffect, useRef, useState } from "react"
@@ -57,7 +58,6 @@ import { annualDesignApi } from "@/lib/api/annual-design"
 import { reportDesignKey } from "@/components/report/design/DesignDialog"
 import type { AnnualDesign } from "@/types/report-design"
 import { QUERY_KEYS } from "@/lib/constants"
-import { formatDateTime } from "@/lib/utils"
 import type { CompanyProfile, ContentLanguage, Sector } from "@/types"
 
 export default function FinalReportPage({
@@ -232,7 +232,7 @@ function FinalReportShell({ cycleId }: { cycleId: string }) {
           </h1>
           {report?.generated_at && (
             <p className="text-xs text-muted-foreground">
-              Generated {formatDateTime(report.generated_at)}
+              Generated <EventTime value={report.generated_at} inSentence withTime />
               {typeof report.word_count === "number"
                 ? ` · ${report.word_count.toLocaleString()} words`
                 : ""}

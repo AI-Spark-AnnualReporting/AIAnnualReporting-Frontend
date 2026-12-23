@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -18,10 +19,9 @@ import {
   sectionTranslationKey,
   type MutationError,
 } from "@/hooks/useReportBuilder"
-import { pmApi, type UndoChange, type UndoHistoryEntry } from "@/lib/api/pm"
+import { pmApi, type UndoChange } from "@/lib/api/pm"
 import { QUERY_KEYS } from "@/lib/constants"
 import { markChanges } from "@/lib/undo-diff"
-import { formatDateTime } from "@/lib/utils"
 
 /** The section whose changes the PM wants to undo. */
 export interface UndoTarget {
@@ -119,7 +119,8 @@ function UndoPreview({
           {latest ? (
             <>
               <span className="font-semibold text-[#1A1D2E]">{latest.what}</span>
-              {whoAndWhen(latest) && ` · ${whoAndWhen(latest)}`}
+              {latest.by && ` · ${latest.by}`}
+              {latest.at && <> · <EventTime value={latest.at} withTime /></>}
             </>
           ) : (
             "Loading the latest change…"
@@ -206,14 +207,6 @@ function TextSkeleton() {
       <Skeleton className="h-3.5 w-2/3" />
     </div>
   )
-}
-
-/** "Usama · 15 Oct 2026, 14:32", leaving out whatever wasn't recorded. */
-function whoAndWhen(change: UndoHistoryEntry): string {
-  const parts: string[] = []
-  if (change.by) parts.push(change.by)
-  if (change.at) parts.push(formatDateTime(change.at))
-  return parts.join(" · ")
 }
 
 /** The toast after an undo. */

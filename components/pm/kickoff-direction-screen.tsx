@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { EventTime } from "@/components/ui/event-time"
+import { plainDate } from "@/lib/time"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
@@ -67,7 +69,7 @@ import { failedDepartmentsMessage } from "@/lib/kickoffResult"
 import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import { driftSinceResponse } from "@/lib/shareDrift"
 import { ApproveDeadlineDialog } from "@/components/pm/approve-deadline-dialog"
-import { cn, formatDate } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
@@ -98,17 +100,6 @@ interface ConsentCopy {
 // Asked on Save — the one point where brief changes (typed or AI-refined) reach
 // the areas of focus. Saving and regenerating are one action: cancelling backs
 // out of both and leaves the edit sitting unsaved in the box.
-/** Same shape the share button uses, kept local rather than exported — one
- *  date in one sentence is not a shared concern. */
-const fmtDate = (iso?: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString(undefined, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : ""
-
 /** One shape for every gate state, so "with the client", "they replied" and
  *  "signed off" are recognisably the same kind of message rather than three
  *  different-looking boxes.
@@ -127,8 +118,8 @@ function GateBanner({
 }: {
   tone: "amber" | "green" | "indigo"
   icon: LucideIcon
-  title: string
-  body: string
+  title: ReactNode
+  body: ReactNode
   /** The client's own words, when they left any. */
   note?: string | null
   /** One line, for a screen whose height has to go to the content below. The
@@ -1056,7 +1047,7 @@ export function KickoffDirectionScreen({
       if (failedMessage) {
         toast.warning(failedMessage, { duration: Infinity })
       } else {
-        toast.success(`Kickoff complete — departments must answer by ${formatDate(deadlineInput)}.`)
+        toast.success(`Kickoff complete — departments must answer by ${plainDate(deadlineInput)}.`)
       }
       setApproveOpen(false)
       // Spark chooses next how to build the report (all at once or in
@@ -1371,9 +1362,12 @@ export function KickoffDirectionScreen({
           <GateBanner
             tone="green"
             icon={MailCheck}
-            title={`Your client sent the brief back${
-              briefShare?.responded_at ? ` · ${fmtDate(briefShare.responded_at)}` : ""
-            }`}
+            title={
+              <>
+                Your client sent the brief back
+                {briefShare?.responded_at && <> · <EventTime value={briefShare.responded_at} /></>}
+              </>
+            }
             note={briefShare?.client_note}
             body="Everything below is their version. Approve it in the bar at the bottom — that writes the areas of focus and concept messages from this brief, about a minute, and locks it."
           />
@@ -1381,9 +1375,12 @@ export function KickoffDirectionScreen({
           <GateBanner
             tone="green"
             icon={MailCheck}
-            title={`${fitScreen ? "Your client sent this back" : "Your client sent the areas of focus back"}${
-              areasShare?.responded_at ? ` · ${fmtDate(areasShare.responded_at)}` : ""
-            }`}
+            title={
+              <>
+                {fitScreen ? "Your client sent this back" : "Your client sent the areas of focus back"}
+                {areasShare?.responded_at && <> · <EventTime value={areasShare.responded_at} /></>}
+              </>
+            }
             note={areasShare?.client_note}
             body={
               keptGoingWithoutClient
@@ -1419,8 +1416,8 @@ export function KickoffDirectionScreen({
             title={briefDoneBySpark ? "You approved the brief" : "The brief is signed off"}
             body={
               briefDoneBySpark
-                ? `Approved by you ${fmtDate(briefShare?.approved_at)}, without the client. The areas of focus were written from it, so it can't be changed now.`
-                : `Approved ${fmtDate(briefShare?.approved_at)}. The areas of focus below were written from it, so it can't be changed now.`
+                ? <>Approved by you <EventTime value={briefShare?.approved_at} inSentence />, without the client. The areas of focus were written from it, so it can&apos;t be changed now.</>
+                : <>Approved <EventTime value={briefShare?.approved_at} inSentence />. The areas of focus below were written from it, so it can&apos;t be changed now.</>
             }
           />
         ) : null}

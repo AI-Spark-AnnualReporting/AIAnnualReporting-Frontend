@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useEffect, useRef, useState } from "react"
 import { Check, LayoutGrid, Mail, RotateCcw } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -64,14 +65,6 @@ export function CentriyonFooter() {
       Powered by <CentriyonMark small tone="muted" />
     </footer>
   )
-}
-
-/** "6 Oct" — short, because it sits in a pill. */
-function shortDate(iso: string | null | undefined): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
 }
 
 /** The three links as a trail. Earlier steps are done by definition — a
@@ -223,7 +216,6 @@ export function ClientShareBanner({
   }, [progress])
 
   const finished = status === "sent" || status === "approved"
-  const sentOn = shortDate(submittedAt)
 
   return (
     <>
@@ -282,7 +274,7 @@ export function ClientShareBanner({
             {finished && (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-green-700">
                 <Check className="h-3.5 w-3.5" strokeWidth={3} />
-                {status === "approved" ? "Approved" : sentOn ? `Sent on ${sentOn}` : "Sent"}
+                {status === "approved" ? "Approved" : <>Sent <EventTime value={submittedAt} inSentence /></>}
               </span>
             )}
             {status === "sent_back" && (

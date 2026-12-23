@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { use, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -33,7 +34,7 @@ import {
 } from "@/components/report/ArabicTranslation"
 import { CARD, RAIL_LABEL } from "@/components/communication/review/shared"
 import { ClientReviewCard, ClientReviewCardSkeleton } from "@/components/report-review/ClientReviewCard"
-import { formatApprovedDate, ReportStatusCardSkeleton } from "@/components/communication/review/ReportStatusCard"
+import { ReportStatusCardSkeleton } from "@/components/communication/review/ReportStatusCard"
 import type { ReportShare } from "@/lib/api/reportReview"
 import { useAuth } from "@/contexts/AuthContext"
 import { useReportReview } from "@/hooks/useReportReview"
@@ -45,7 +46,6 @@ import {
   useRunningTranslation,
 } from "@/hooks/useReportBuilder"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
-import { formatDateTime } from "@/lib/utils"
 import type { CompanyProfile, ContentLanguage, Sector } from "@/types"
 
 /**
@@ -210,7 +210,7 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
           </h1>
           {arabicReport?.generated_at && (
             <p className="text-xs text-muted-foreground">
-              Created {formatDateTime(arabicReport.generated_at)} · from the approved English report
+              Created <EventTime value={arabicReport.generated_at} inSentence withTime /> · from the approved English report
               {typeof arabicReport.word_count === "number"
                 ? ` · ${arabicReport.word_count.toLocaleString()} words`
                 : ""}
@@ -364,7 +364,6 @@ function ArabicReportShell({ cycleId }: { cycleId: string }) {
  */
 function ArabicStatusCard({ share }: { share: ReportShare | null | undefined }) {
   if (share?.status === "approved") {
-    const on = share.responded_at ? formatApprovedDate(share.responded_at) : null
     return (
       <div style={{ ...CARD, padding: "14px 16px" }}>
         <div style={RAIL_LABEL}>Report status</div>
@@ -374,7 +373,7 @@ function ArabicStatusCard({ share }: { share: ReportShare | null | undefined }) 
         </div>
         {/* Its own line, as on the English card: beside "Approved" it wrapped. */}
         <p className="mt-0.5 pl-[17px] text-xs text-slate-600">
-          {on ? `Approved by client ${on}` : "Approved by client"}
+          Approved by client <EventTime value={share.responded_at} inSentence />
         </p>
       </div>
     )

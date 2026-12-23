@@ -1,5 +1,6 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useAiStep } from "@/hooks/useAiStep"
 import { use, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -27,7 +28,6 @@ import { useReportReview } from "@/hooks/useReportReview"
 import { pmApi } from "@/lib/api/pm"
 import { waitForAssembleJob } from "@/lib/assemble-job"
 import { QUERY_KEYS } from "@/lib/constants"
-import { formatDateTime } from "@/lib/utils"
 import type { FinalReport } from "@/types"
 
 /* The validation findings, on their own page.
@@ -212,13 +212,16 @@ function ValidationView({ cycleId }: { cycleId: string }) {
           title="Report Validation"
           description={
             validation
-              ? `${cycleName ?? "This report"} — checked ${formatDateTime(validation.validated_at)}${
-                  approved
+              ? (
+                <>
+                  {cycleName ?? "This report"} — checked <EventTime value={validation.validated_at} inSentence withTime />
+                  {approved
                     ? " · approved, so this is the final check"
                     : sentToClient
                       ? " · sent to the client, so this is the final check"
-                      : ""
-                }`
+                      : ""}
+                </>
+              )
               : `${cycleName ?? "This report"} — not checked yet`
           }
           action={

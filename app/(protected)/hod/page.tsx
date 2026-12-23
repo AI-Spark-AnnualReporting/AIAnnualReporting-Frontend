@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import Link from "next/link"
 import { useAuth } from "@/contexts/AuthContext"
 import { useDeptClientShare, useHODSessions } from "@/hooks/useHod"
@@ -15,7 +16,7 @@ import { SortControl } from "@/components/ui/sort-control"
 import { useSort } from "@/hooks/useSort"
 import type { SortField } from "@/lib/sort"
 import { ClipboardCheck, Clock, FileText, ArrowRight, Users } from "lucide-react"
-import { formatDate, cn, deptLeadLabel } from "@/lib/utils"
+import { cn, deptLeadLabel } from "@/lib/utils"
 
 const reviewOf = (q: HODQuestion) => q.review_status || "pending"
 const WITH_TEAM = ["not_started", "in_progress", "submitted", "reopened"]
@@ -189,7 +190,7 @@ function SessionCard({ s }: { s: HODSession }) {
                 <Clock className="h-4 w-4 shrink-0" />
                 <span className="truncate">
                   {s.departments?.department_name || "Department"}
-                  {s.reporting_cycles?.submission_deadline ? ` · Deadline ${formatDate(s.reporting_cycles.submission_deadline)}` : ""}
+                  {s.reporting_cycles?.submission_deadline ? ` · Deadline ${plainDate(s.reporting_cycles.submission_deadline)}` : ""}
                 </span>
               </div>
             </div>

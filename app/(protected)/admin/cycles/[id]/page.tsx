@@ -1,5 +1,7 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
+import { plainDate } from "@/lib/time"
 import { use, useRef, useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useForm, Controller } from "react-hook-form"
@@ -31,7 +33,6 @@ import { Cycle, Department, SessionSummary, User, CycleReportSection } from "@/t
 import {
   COMPANY_PROFILES, SECTORS, SECTION_MODES, SECTION_LAYERS, SECTION_STATUSES,
 } from "@/lib/constants"
-import { formatDate } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import {
   FileUp, ArrowLeft, Building2, Search, Plus, Trash2,
@@ -269,7 +270,7 @@ export default function CycleDetailPage({
       header: "Submitted",
       cell: (row) => (
         <span className="text-sm text-muted-foreground">
-          {formatDate(row.submitted_at)}
+          <EventTime value={row.submitted_at} />
         </span>
       ),
     },
@@ -289,7 +290,7 @@ export default function CycleDetailPage({
           title={cycle?.cycle_name || "Cycle Detail"}
           description={
             cycle
-              ? `FY${(cycle as { fiscal_year?: number }).fiscal_year} · Deadline ${formatDate(cycle.submission_deadline)}`
+              ? `FY${(cycle as { fiscal_year?: number }).fiscal_year} · Deadline ${plainDate(cycle.submission_deadline)}`
               : ""
           }
           action={
@@ -443,7 +444,7 @@ export default function CycleDetailPage({
             <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2">
               <CheckCircle className="h-4 w-4 text-green-600 shrink-0" />
               <p className="text-xs text-green-700">
-                Assignments saved at {savedAt.toLocaleTimeString()}.
+                Assignments saved <EventTime value={savedAt.getTime()} inSentence />.
               </p>
             </div>
           )}

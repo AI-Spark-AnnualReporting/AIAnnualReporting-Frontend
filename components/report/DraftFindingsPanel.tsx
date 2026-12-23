@@ -1,12 +1,13 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
 import Link from "next/link"
 import { AlertTriangle, Check, CheckCircle2, Pencil, RotateCcw, Trash2, X } from "lucide-react"
 
 import { useResolveFinding } from "@/hooks/useReportBuilder"
 import type { DraftFinding, FindingSide } from "@/lib/api/pm"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 
 /* The list of things to check before building the report.
  *
@@ -332,7 +333,7 @@ export function DraftFindingsPanel({
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <p className={cn("text-[11px] font-semibold", STATUS_TONE[finding.status])}>
                       {STATUS_NOTE[finding.status]}
-                      {finding.resolution?.at ? ` · ${formatDateTime(finding.resolution.at)}` : ""}
+                      {finding.resolution?.at && <> · <EventTime value={finding.resolution.at} withTime /></>}
                     </p>
                     {!locked && (
                       <button

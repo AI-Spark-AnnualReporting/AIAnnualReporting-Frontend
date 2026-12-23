@@ -265,7 +265,7 @@ export function ValidatorHeader({
   action,
 }: {
   title: string
-  description: string
+  description: React.ReactNode
   action?: React.ReactNode
 }) {
   return (
@@ -277,12 +277,4 @@ export function ValidatorHeader({
       {action}
     </div>
   )
-}
-
-/** "Oct 11, 2026, 12:31 PM" for a results header; empty if unknown. */
-export function checkedAt(validatedAt: string | undefined): string {
-  if (!validatedAt) return ""
-  const date = new Date(validatedAt)
-  if (Number.isNaN(date.getTime())) return ""
-  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 }

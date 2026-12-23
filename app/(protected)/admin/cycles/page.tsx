@@ -1,5 +1,6 @@
 "use client"
 
+import { plainDate } from "@/lib/time"
 import { useCycles, useCycleOverview } from "@/hooks/useCycles"
 import { useUsers } from "@/hooks/useUsers"
 import { PageHeader } from "@/components/ui/page-header"
@@ -11,7 +12,6 @@ import { Progress } from "@/components/ui/progress"
 import { Cycle } from "@/types"
 import { RefreshCw, Plus, Eye } from "lucide-react"
 import Link from "next/link"
-import { formatDate } from "@/lib/utils"
 
 export default function CyclesPage() {
   const { data, isLoading } = useCycles()
@@ -52,7 +52,7 @@ export default function CyclesPage() {
       key: "deadline",
       header: "Deadline",
       cell: (row) => (
-        <span className="text-sm">{formatDate(row.submission_deadline)}</span>
+        <span className="text-sm">{plainDate(row.submission_deadline)}</span>
       ),
     },
     {

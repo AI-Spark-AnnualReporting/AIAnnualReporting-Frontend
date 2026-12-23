@@ -1,11 +1,12 @@
 "use client"
 
+import { EventTime } from "@/components/ui/event-time"
 import Link from "next/link"
 import { ArrowLeft, BellRing, Check, Hourglass, Loader2, MailCheck, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useEscalateShare } from "@/hooks/useShare"
 import type { ShareRequest } from "@/lib/api/share"
-import { cn, formatDateTime } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 
 /* ────────────────────────────────────────────────────────────────────────────
    The report builder's waiting screen — spark_internal ONLY.
@@ -75,7 +76,7 @@ function Tracker({ share }: { share: ShareRequest }) {
             </span>
             <p className="mt-2 text-sm font-semibold text-foreground">{step.label}</p>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {done ? formatDateTime(step.at as string) : current ? "Waiting…" : "—"}
+              {done ? <EventTime value={step.at} withTime /> : current ? "Waiting…" : "—"}
             </p>
             {done && step.detail && (
               <p className="mt-0.5 truncate text-xs text-muted-foreground" title={step.detail}>
@@ -127,7 +128,7 @@ export function ClientSignoffGate({
           {share.reminder_count > 0 && (
             <p className="text-xs text-muted-foreground">
               Reminded {share.reminder_count} {share.reminder_count === 1 ? "time" : "times"}
-              {share.last_reminded_at ? `, last on ${formatDateTime(share.last_reminded_at)}` : ""}.
+              {share.last_reminded_at && <>, last <EventTime value={share.last_reminded_at} inSentence withTime /></>}.
             </p>
           )}
 
