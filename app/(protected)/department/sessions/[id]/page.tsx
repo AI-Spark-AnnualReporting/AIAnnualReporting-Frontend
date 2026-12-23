@@ -164,7 +164,7 @@ export default function SessionWorkspacePage({
   const { data: clientDocuments = [] } = useClientDocuments(id)
 
   // Layout
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [viewMode, setViewMode] = useState<"focused" | "overview">("focused")
   // Overview-grid filters. Local, not URL state — this is a view preference
   // on a screen you arrive at from one place, not something worth sharing.
