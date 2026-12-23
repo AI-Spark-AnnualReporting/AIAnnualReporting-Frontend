@@ -14,7 +14,7 @@ import { useEffect, useState, type CSSProperties } from "react"
 
 import type { BrandBoard, BrandColour } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
-import { mainColour, usableBox, type Box, type LetterMeaning, type OpenQuestion } from "@/lib/designTalk"
+import { letterSpots, mainColour, usableBox, type Box, type LetterMeaning, type OpenQuestion } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import { SheetViewer } from "./BrandBoard"
@@ -70,6 +70,9 @@ export function TalkStage({ board, topic, asked, seen, onPick }: TalkStageProps)
   const page = pages[chosen]
   const spots = asked.flatMap((item) => (item.spot && item.spot.sheet === page?.sheet ? [{ ...item, spot: item.spot }] : []))
 
+  // Worked out at a usual width and placed in percent, so it holds at any size.
+  const letters = letterSpots(spots.map((item) => item.spot.region), 440, 440 * (ratio ?? 0.56))
+
   // No picture of the page: the question itself takes the space.
   if (!page) {
     return (
@@ -94,8 +97,11 @@ export function TalkStage({ board, topic, asked, seen, onPick }: TalkStageProps)
           {ratio && spots.map(({ letter, spot: { region: [left, top, right, bottom] } }) => (
             <span key={letter} aria-hidden className={cn(styles.mark, hot === letter && styles.markHot, "pointer-events-none absolute")}
               style={{ left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%` }}>
-              <Letter className={styles.markLetter}>{letter}</Letter>
             </span>
+          ))}
+          {/* Above every outline, so no other spot's line runs through a letter. */}
+          {ratio && spots.map(({ letter }, index) => (
+            <Letter key={letter} className={styles.markLetter} at={{ left: `${(letters[index].x / 440) * 100}%`, top: `${(letters[index].y / (440 * ratio)) * 100}%` }}>{letter}</Letter>
           ))}
         </div>
         <figcaption className="mt-2 flex items-center gap-1 px-0.5 text-[12px] text-slate-500">
@@ -147,8 +153,8 @@ export function TalkStage({ board, topic, asked, seen, onPick }: TalkStageProps)
   )
 }
 
-function Letter({ children, className }: { children: string; className?: string }) {
-  return <span className={cn(styles.letter, "grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold", className)}>{children}</span>
+function Letter({ children, className, at }: { children: string; className?: string; at?: CSSProperties }) {
+  return <span aria-hidden style={at} className={cn(styles.letter, "grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold", className)}>{children}</span>
 }
 
 /** Places the page so one region covers its card, from the region's top. `cq` units are the card's own size. */

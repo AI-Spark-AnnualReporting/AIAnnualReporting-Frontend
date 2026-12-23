@@ -352,7 +352,7 @@ function PageChip({ board, sheet, onSheet }: { board: Board; sheet: number; onSh
   return (
     <button
       type="button"
-      onClick={() => onSheet(sheet)}
+      onClick={(event) => { event.stopPropagation(); onSheet(sheet) }}
       className={cn(styles.press, "rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/[0.1]")}
     >
       {board.content.sheets?.[String(sheet)]?.label ?? `sheet ${sheet}`}
@@ -387,7 +387,7 @@ function Questions({ board, onSheet, talk }: { board: Board; onSheet: (n: number
         <Section at="questions" title="Questions for you" style={{}}>
           <div className="-mt-2 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="text-[13px] text-slate-500">
-              {openQuestions.length > 0 ? "The book doesn't settle these. Answer in the chat." : "All answered. Your design team has what it needs."}
+              {openQuestions.length > 0 ? talk.choosing ? "Select the one you want to answer." : "The book doesn't settle these. Answer in the chat." : "All answered. Your design team has what it needs."}
             </p>
             {openQuestions.length > 1 && (
               <button type="button" onClick={(event) => talk.answerAll(event.currentTarget)}
@@ -421,8 +421,11 @@ function QuestionCard({ question, talk, chips }: { question: OpenQuestion; talk:
   const card = useRef<HTMLLIElement | null>(null)
   const answering = talk.topic?.key === question.key
   const { answer } = question
+  const toPick = talk.choosing && !answering && !answer
   return (
-    <li ref={card} className={cn(styles.question, answering && styles.questionLive, "rounded-[18px] bg-white p-4")}>
+    // While a question is being picked the whole card takes the click; the Answer button does the same for the keyboard.
+    <li ref={card} onClick={toPick ? () => talk.answer(question, card.current) : undefined}
+      className={cn(styles.question, answering && styles.questionLive, toPick && styles.questionToPick, "rounded-[18px] bg-white p-4")}>
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1 space-y-2">
           <p dir="auto" className="text-[14px] leading-[1.5] text-slate-700">
@@ -431,7 +434,7 @@ function QuestionCard({ question, talk, chips }: { question: OpenQuestion; talk:
           {chips}
         </div>
         {!answering && !answer && (
-          <button type="button" onClick={() => talk.answer(question, card.current)}
+          <button type="button" onClick={(event) => { event.stopPropagation(); talk.answer(question, card.current) }}
             className={cn(styles.press, "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-brand px-4 text-[13px] font-semibold text-white hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2")}>
             <CornerUpLeft aria-hidden className="h-3.5 w-3.5" /> Answer
           </button>

@@ -51,17 +51,23 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const [chatOpen, setChatOpen] = useState(true)
   const [kitOpen, setKitOpen] = useState(true)
   const pagesRef = useRef<HTMLDivElement | null>(null)
+  const brandReady = brandRowOf(useDesignKit(cycleId).data)?.state === "ready"
+  const talk = useDesignTalk(cycleId, brandReady, () => setChatOpen(true))
   const board = useBoardView(
     // The board needs the width, so the kit folds into its pill; it opens again with the pages.
     () => setKitOpen(false),
-    () => { setKitOpen(true); pagesRef.current?.focus({ preventScroll: true }) },
+    () => { talk.stopChoosing(); setKitOpen(true); pagesRef.current?.focus({ preventScroll: true }) },
   )
 
-  const brandReady = brandRowOf(useDesignKit(cycleId).data)?.state === "ready"
-  const talk = useDesignTalk(cycleId, brandReady, () => setChatOpen(true))
   const boardWaiting = useWhenIdle(brandReady)
 
   useQuietNextBadge()
+
+  /** The board shows the open questions; the chat waits for one to be picked. */
+  const chooseQuestion = () => {
+    talk.startChoosing()
+    board.show("questions")
+  }
 
   const goBack = () => (board.open ? board.hide() : router.push(`/pm/cycles/${cycleId}/create-design`))
 
@@ -75,7 +81,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   return (
     <div className={cn(styles.preview, kitStyles.root, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
-        <DesignChatPanel cycleId={cycleId} talk={talk} open={chatOpen} onHide={() => showChat(false)} />
+        <DesignChatPanel cycleId={cycleId} talk={talk} onChooseQuestion={chooseQuestion} open={chatOpen} onHide={() => showChat(false)} />
 
         <main className="relative min-w-0 flex-1" aria-label="Design concept">
           <div

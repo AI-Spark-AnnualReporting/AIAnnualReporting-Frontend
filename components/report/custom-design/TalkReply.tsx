@@ -8,7 +8,7 @@
  * Plan: Centriton/.claude/plans/design/answer-in-chat.md
  */
 
-import { Check, CornerUpLeft, Pipette, RotateCcw, Sparkles, X } from "lucide-react"
+import { ArrowRight, Check, CornerUpLeft, Pipette, RotateCcw, Sparkles, X } from "lucide-react"
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 
 import type { DesignTalk, PickedUp } from "@/hooks/useDesignTalk"
@@ -149,6 +149,37 @@ function Quick({ children, onClick, quiet }: { children: ReactNode; onClick: () 
         quiet ? "text-slate-500 hover:bg-slate-900/[0.05]" : "bg-white text-slate-800 shadow-[0_0_0_1px_rgb(15_23_42/0.12),0_1px_2px_rgb(15_23_42/0.05)] hover:shadow-[0_0_0_1.5px_var(--color-brand)]")}>
       {children}
     </button>
+  )
+}
+
+/** While a question is being picked on the board: what to do, and the shape of what will appear. */
+export function TalkChoose({ talk }: { talk: DesignTalk }) {
+  const total = talk.questions.length
+  const done = total - unanswered(talk.questions).length
+  return (
+    <div data-talk className="flex min-h-full flex-col">
+      <div aria-hidden className={cn(styles.stagePart, styles.waiting)}>
+        <div className={cn(styles.waitingShape, "aspect-video rounded-[14px]")} />
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <div className={cn(styles.waitingShape, "h-24 rounded-[14px]")} />
+          <div className={cn(styles.waitingShape, "h-24 rounded-[14px]")} />
+        </div>
+      </div>
+      <div className={cn(styles.stagePart, "my-auto py-8")} role="status">
+        <h3 className="flex items-center gap-2.5 text-[22px] font-semibold leading-[1.2] tracking-[-0.022em] text-slate-900">
+          Select a question
+          <ArrowRight aria-hidden className={cn(styles.nudge, "h-5 w-5 text-brand rtl:-scale-x-100")} strokeWidth={2.4} />
+        </h3>
+        <p className="mt-1.5 max-w-[34ch] text-[14px] leading-[1.5] text-slate-500">Its details will appear here, and you can answer it right away.</p>
+      </div>
+      <div className={cn(styles.stagePart, "flex items-center gap-3")}>
+        <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-900/[0.07]">
+          <div className={cn(styles.answeredBar, "h-full rounded-full bg-emerald-500")} style={{ width: `${total > 0 ? (done / total) * 100 : 0}%` }} />
+        </div>
+        <span className="shrink-0 text-[12px] tabular-nums text-slate-500">{done} of {total} answered</span>
+        <TextButton onClick={talk.stopChoosing}>{done > 0 ? "See answers" : "Not now"}</TextButton>
+      </div>
+    </div>
   )
 }
 

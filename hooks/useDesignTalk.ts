@@ -25,6 +25,10 @@ export interface DesignTalk {
   place: { at: number; of: number } | null
   /** Where on screen the question was picked up, for its flight into the chat. */
   pickedUp: PickedUp | null
+  /** Picking the next question on the board; the chat waits for it. */
+  choosing: boolean
+  startChoosing: () => void
+  stopChoosing: () => void
   draft: LiveText
   /** Answers that didn't get through, by question, with why. */
   problems: Record<string, string>
@@ -63,6 +67,7 @@ export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () 
   const [pickedUp, setPickedUp] = useState<PickedUp | null>(null)
   const [problems, setProblems] = useState<Record<string, string>>({})
   const [draft] = useState(createLiveText)
+  const [choosing, setChoosing] = useState(false)
   const pickUps = useRef(0)
 
   const topic = queue.length > 0 ? questions.find((question) => question.key === queue[0]) ?? null : null
@@ -125,21 +130,28 @@ export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () 
     draft.set("")
   }, [draft])
 
-  // Esc puts the reply away before it closes anything else. A dialog on top goes first.
-  const talking = topic !== null
+  // Nothing left to pick from: the chat goes back to showing the answers.
+  if (choosing && !topic && questions.length > 0 && unanswered(questions).length === 0) setChoosing(false)
+
+  // Esc puts the reply away first, then the picking, before it closes anything else. A dialog on top goes before both.
+  const talking = topic !== null || choosing
+  const answering = topic !== null
   useEffect(() => {
     if (!talking) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || document.querySelector('[role="dialog"]')) return
       event.stopImmediatePropagation()
-      cancel()
+      if (answering) cancel()
+      else setChoosing(false)
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [talking, cancel])
+  }, [talking, answering, cancel])
 
   return {
-    board, questions, topic, pickedUp, draft, problems, cancel,
+    board, questions, topic, pickedUp, draft, problems, cancel, choosing,
+    startChoosing: () => { cancel(); setChoosing(true); onStart() },
+    stopChoosing: () => setChoosing(false),
     place: topic && total > 1 ? { at: total - queue.length + 1, of: total } : null,
     answer: (question, from) => begin([question.key], from),
     answerAll: (from) => begin(unanswered(questions).map((question) => question.key), from),

@@ -369,9 +369,9 @@
 }
 .markLetter {
   position: absolute;
-  left: 50%;
-  bottom: 8px;
-  margin-inline-start: -12px;
+  z-index: 2;
+  margin: -12px 0 0 -12px;
+  pointer-events: none;
 }
 .close {
   box-shadow: 0 0 0 1px rgb(15 23 42 / 0.09), 0 10px 24px -18px rgb(15 23 42 / 0.4);
@@ -388,6 +388,39 @@
   transition: background-color 200ms ease;
 }
 
+/* Waiting for a question to be picked: the outline of what will appear. */
+.waiting {
+  -webkit-mask-image: linear-gradient(#000 10%, transparent 96%);
+  mask-image: linear-gradient(#000 10%, transparent 96%);
+}
+.waitingShape {
+  background: rgb(64 64 200 / 0.045);
+  box-shadow: inset 0 0 0 1.5px rgb(64 64 200 / 0.12);
+}
+.nudge {
+  animation: cd-nudge 1.5s ease-in-out infinite;
+}
+@keyframes cd-nudge {
+  0%, 60%, 100% { translate: 0 0; }
+  30% { translate: 6px 0; }
+}
+:global([dir="rtl"]) .nudge {
+  animation-name: cd-nudge-rtl;
+}
+@keyframes cd-nudge-rtl {
+  0%, 60%, 100% { translate: 0 0; }
+  30% { translate: -6px 0; }
+}
+.answeredBar {
+  transition: width 300ms var(--cd-settle);
+}
+.questionToPick {
+  cursor: pointer;
+  box-shadow: 0 0 0 1.5px rgb(64 64 200 / 0.28), 0 1px 2px rgb(15 23 42 / 0.06);
+}
+.questionToPick:hover {
+  box-shadow: 0 0 0 2px var(--color-brand), 0 16px 34px -22px rgb(64 64 200 / 0.7);
+}
 .question {
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
   transition: box-shadow 160ms ease;
@@ -576,7 +609,8 @@
   .kitBody, .faceAway, .boardLeaving, .pagesBehind { transform: none; filter: none; }
   .flickTop, .flickLoop, .stepNow, .countPop, .ringTurning { animation: none; }
   .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
-  .caret { animation: none; }
+  .caret, .nudge { animation: none; }
+  .answeredBar { transition: none; }
   .chat.chat { transition: opacity 160ms ease; }
   .stageLoading { animation: none; }
   .find, .centreIn, .rise, .swatch, .quick, .sent, .cheer, .answered, .stagePart {

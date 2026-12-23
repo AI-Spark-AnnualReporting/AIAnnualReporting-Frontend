@@ -30,7 +30,7 @@ import { coloursAskedAbout, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTal
 import { cn } from "@/lib/utils"
 
 import kitStyles from "./custom-design.module.css"
-import { TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
+import { TalkChoose, TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
 import { askedColours, letterMeanings, TalkStage, usePagesReady, useSeenColours } from "./TalkStage"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
@@ -47,6 +47,8 @@ const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
 interface DesignChatPanelProps {
   cycleId: string
   talk: DesignTalk
+  /** Shows the open questions on the board, to pick one from. */
+  onChooseQuestion: () => void
   /** Shown, or slid away to the left. */
   open: boolean
   onHide: () => void
@@ -57,7 +59,7 @@ interface DesignChatPanelProps {
  *
  * @param props see DesignChatPanelProps
  */
-export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanelProps) {
+export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
   const answer = useLiveText(talk.draft)
   const topic = talk.topic
@@ -70,6 +72,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
   const colours: ColourChoice = {
     asked, seen, picking, onPick: setPicking,
   }
+  const choosing = talk.choosing && !topic
   const openQuestions = unanswered(talk.questions)
   const answered = talk.questions.length - openQuestions.length
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -121,7 +124,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
 
   // The way into the open questions: in the welcome, and under the answers once there are some.
   const askCard = openQuestions.length > 0 && (
-    <button type="button" onClick={(event) => talk.answerAll(event.currentTarget)}
+    <button type="button" onClick={onChooseQuestion}
       className={cn(styles.press, styles.rise, kitStyles.asks, "flex w-full items-center gap-3 rounded-[18px] px-3.5 py-3 text-start text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:ring-offset-2")}>
       <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-white/[0.15]"><CornerUpLeft className="h-4 w-4" /></span>
       <span className="min-w-0 flex-1">
@@ -140,7 +143,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
       aria-hidden={!open}
       inert={!open}
       className={cn(
-        styles.panel, styles.panelLeft, !open && styles.panelHidden, kitStyles.chat, topic && kitStyles.chatWide,
+        styles.panel, styles.panelLeft, !open && styles.panelHidden, kitStyles.chat, (topic || choosing) && kitStyles.chatWide,
         "relative z-20 flex h-full shrink-0 flex-col border-e border-slate-200/80 bg-white",
       )}
     >
@@ -177,7 +180,11 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
         </div>
       )}
 
-      <div ref={thread} hidden={topic !== null} className="min-h-0 flex-1 overflow-y-auto px-5">
+      {choosing && (
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6"><TalkChoose talk={talk} /></div>
+      )}
+
+      <div ref={thread} hidden={topic !== null || choosing} className="min-h-0 flex-1 overflow-y-auto px-5">
         {answered > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} />{askCard && <div className="pb-4">{askCard}</div>}</div> : (
         <div className="flex min-h-full flex-col justify-center py-8">
           <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
@@ -223,7 +230,7 @@ export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanel
         )}
       </div>
 
-      <footer className="shrink-0 px-4 pb-4 pt-2">
+      <footer hidden={choosing} className="shrink-0 px-4 pb-4 pt-2">
         {topic && <TalkQuote key={topic.key} cycleId={cycleId} talk={talk} topic={topic} colours={colours} />}
         <form
           onSubmit={handleSubmit}

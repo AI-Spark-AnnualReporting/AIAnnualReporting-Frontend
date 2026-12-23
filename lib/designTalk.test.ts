@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { answeredInOrder, coloursAskedAbout, createLiveText, lettersMentioned, mainColour, meaningWords, quickOptions, unanswered, usableBox } from "./designTalk.ts"
+import { answeredInOrder, coloursAskedAbout, createLiveText, lettersMentioned, letterSpots, type Box, mainColour, meaningWords, quickOptions, unanswered, usableBox } from "./designTalk.ts"
 
 const answer = (answered_at: string) => ({ text: "x", kind: "text" as const, answered_at })
 
@@ -62,4 +62,15 @@ test("a letter's meaning is its role, else its name and shade", () => {
   const meaning = { letter: "B", key: "k", name: "20% Black", role: "Darker of the two swatches; shown behind logos.", looks_like: "#C6C6C5" }
   assert.equal(meaningWords(meaning), "Darker of the two swatches")
   assert.equal(meaningWords({ ...meaning, role: "" }), "20% Black, #C6C6C5")
+})
+
+test("letters never pile up, even on regions inside each other", () => {
+  const apart = (spots: { x: number; y: number }[]) => spots.every((a, i) => spots.every((b, j) => i === j || Math.abs(a.x - b.x) >= 28 || Math.abs(a.y - b.y) >= 28))
+  const nested: Box[] = [[0.02, 0.54, 0.98, 0.74], [0.125, 0.59, 0.98, 0.74], [0.155, 0.63, 0.98, 0.74]]
+  const spots = letterSpots(nested, 447, 252)
+  assert.ok(apart(spots), JSON.stringify(spots))
+  spots.forEach((spot, i) => assert.ok(spot.x >= nested[i][0] * 447 && spot.x <= nested[i][2] * 447 && Math.abs(spot.y - nested[i][1] * 252) < 1))
+  const strips: Box[] = [[0.194, 0.135, 0.281, 0.932], [0.281, 0.135, 0.369, 0.932]]
+  assert.ok(apart(letterSpots(strips, 447, 252)) && letterSpots(strips, 447, 252)[0].y > 200)
+  assert.deepEqual(letterSpots([], 447, 252), [])
 })

@@ -149,3 +149,26 @@ export function mainColour(pixels: ArrayLike<number>): string | null {
   }
   return best < 0 || most < seen * 0.2 ? null : `#${best.toString(16).padStart(6, "0").toUpperCase()}`
 }
+
+/** A letter's size on the page, with a little air, in pixels. */
+const LETTER_ROOM = 28
+
+/**
+ * Where to put each region's letter (its middle, in pixels) so that no two overlap.
+ * Normally near the bottom of its region. When regions lie inside each other that
+ * would pile the letters up, so then each sits on its own region's top line, moved
+ * along until it is clear of the others.
+ */
+export function letterSpots(regions: Box[], width: number, height: number): { x: number; y: number }[] {
+  const clear = (spots: { x: number; y: number }[], spot: { x: number; y: number }) =>
+    spots.every((other) => Math.abs(other.x - spot.x) >= LETTER_ROOM || Math.abs(other.y - spot.y) >= LETTER_ROOM)
+  const low = regions.map(([left, , right, bottom]) => ({ x: ((left + right) / 2) * width, y: Math.max(14, bottom * height - 20) }))
+  if (low.every((spot, index) => clear(low.slice(0, index), spot))) return low
+  const placed: { x: number; y: number }[] = []
+  for (const [left, top, right] of regions) {
+    const spot = { x: Math.min(left * width + 16, ((left + right) / 2) * width), y: Math.max(14, top * height) }
+    while (!clear(placed, spot) && spot.x + LETTER_ROOM / 2 < right * width) spot.x += 4
+    placed.push(spot)
+  }
+  return placed
+}
