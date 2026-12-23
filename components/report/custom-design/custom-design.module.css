@@ -325,6 +325,18 @@
 }
 
 /* What the question is about: the page, then the spots up close. */
+.stage {
+  container-type: size;
+}
+/* A page on its way: a soft light passing over the paper. */
+.stageLoading {
+  background: linear-gradient(100deg, #f4f5f8 35%, #fff 50%, #f4f5f8 65%) 0 0 / 220% 100%;
+  animation: cd-paper 1.2s linear infinite;
+}
+@keyframes cd-paper {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
 .stagePart {
   animation: cd-stage 260ms var(--cd-settle) backwards;
 }
@@ -566,6 +578,7 @@
   .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
   .caret { animation: none; }
   .chat.chat { transition: opacity 160ms ease; }
+  .stageLoading { animation: none; }
   .find, .centreIn, .rise, .swatch, .quick, .sent, .cheer, .answered, .stagePart {
     animation: cd-fade 160ms ease backwards;
   }

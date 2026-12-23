@@ -41,6 +41,8 @@ test("a swatch's colour is what most of it is, whatever is printed on it", () =>
   assert.equal(mainColour([...grey, ...logo, ...grey, ...clear, ...clear, ...clear]), "#CCCCCC")
   assert.equal(mainColour([0, 0, 10, 255]), "#00000A")
   assert.deepEqual([mainColour([]), mainColour(clear)], [null, null])
+  const gradient = Array.from({ length: 50 }, (_, i) => [i, 200, 100, 255]).flat()
+  assert.equal(mainColour(gradient), null)
 })
 
 test("only real regions count", () => {

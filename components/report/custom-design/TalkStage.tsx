@@ -75,7 +75,9 @@ export function TalkStage({ board, topic, asked, seen, onPick }: TalkStageProps)
   return (
     <div className={cn("flex min-h-full flex-col gap-3", spots.length === 0 && "justify-center")}>
       <figure className={cn(styles.stagePart, "shrink-0")}>
-        <div className={cn(styles.stagePage, "relative overflow-hidden rounded-[14px] bg-white")} style={ratio ? undefined : { aspectRatio: "16 / 9" }}>
+        {/* As wide as the chat, unless that would make a tall page run out of sight. */}
+        <div className={cn(styles.stagePage, !ratio && styles.stageLoading, "relative mx-auto overflow-hidden rounded-[14px] bg-white")}
+          style={ratio ? { width: `min(100%, calc((100cqh - ${spots.length > 0 ? 142 : 40}px) / ${ratio}))` } : { aspectRatio: "16 / 9" }}>
           <button type="button" onClick={() => setViewing(true)} aria-label={`Open ${page.label} large`}
             className="block w-full cursor-zoom-in focus-visible:outline-none">
             {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage link */}
@@ -148,6 +150,24 @@ function closeStyle([left, top, right, bottom]: Box, ratio: number): CSSProperti
   const high = bottom - top
   const width = `max(${100 / wide}cqw, ${100 / (high * ratio)}cqh)`
   return { width, left: `calc(50cqw - ${(left + right) / 2} * ${width})`, top: `calc(${-top * ratio} * ${width})` }
+}
+
+/** Fetches the pages of the open questions ahead of time, so each is there when its question is. */
+export function usePagesReady(board: BrandBoard | undefined, questions: OpenQuestion[]): void {
+  const sources = questions.slice(0, 12).flatMap((question) => (question.sheets ?? []).slice(0, 4).flatMap((sheet) => {
+    const image = board?.content.sheets?.[String(sheet)]?.image
+    return image && board?.urls[image] ? [board.urls[image]] : []
+  })).join("\n")
+  useEffect(() => {
+    if (!sources) return
+    const pictures = sources.split("\n").map((source) => {
+      const picture = new Image()
+      picture.fetchPriority = "low"
+      picture.src = source
+      return picture
+    })
+    return () => pictures.forEach((picture) => { if (!picture.complete) picture.src = "" })
+  }, [sources])
 }
 
 /** What each colour with no code looks like on its page, read from the page's pixels; "" when it can't be. By colour key. */

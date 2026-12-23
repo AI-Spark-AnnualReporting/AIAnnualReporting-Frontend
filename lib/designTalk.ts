@@ -98,18 +98,21 @@ export function usableBox(box: unknown): Box | null {
 
 /**
  * The colour most of a region is, from its pixels (r, g, b, a, r, g, …). The most
- * common one, not the average, so a logo printed on a swatch doesn't tint it.
+ * common one, not the average, so a logo printed on a swatch doesn't tint it. Null
+ * when no colour stands out: a gradient or a photo has no one colour.
  */
 export function mainColour(pixels: ArrayLike<number>): string | null {
   const counts = new Map<number, number>()
   let best = -1
   let most = 0
+  let seen = 0
   for (let i = 0; i + 3 < pixels.length; i += 4) {
     if (pixels[i + 3] < 250) continue
+    seen += 1
     const colour = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]
     const count = (counts.get(colour) ?? 0) + 1
     counts.set(colour, count)
     if (count > most) { most = count; best = colour }
   }
-  return best < 0 ? null : `#${best.toString(16).padStart(6, "0").toUpperCase()}`
+  return best < 0 || most < seen * 0.2 ? null : `#${best.toString(16).padStart(6, "0").toUpperCase()}`
 }
