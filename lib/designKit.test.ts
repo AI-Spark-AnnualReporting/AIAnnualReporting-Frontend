@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  brandFileProblem, brandStateLine, clock, inkOn, islandHeadline, islandState, islandTallies,
+  brandFileProblem, brandStateLine, clock, groupLogos, inkOn, islandHeadline, islandState, islandTallies,
   pagesSecondsLeft, readStartedAt, timeLeftWords, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
 } from "./designKit.ts"
 
@@ -103,4 +103,22 @@ test("a leftover error line never shows while the read runs", () => {
   assert.equal(islandHeadline([]), "Starting to read…")
   assert.equal(readStartedAt(events), "t1")
   assert.equal(islandState([ev("error", "x", "t0")]).stage, "starting")
+})
+
+test("logos are grouped by flag, main first, and none is ever lost", () => {
+  const logos = [
+    { name: "Sister", group: "related" }, { name: "Mark", group: "main" }, { name: "Unclear", group: "" },
+    { name: "Strange", group: "banner" }, { name: "No flag" }, { name: "Word", group: "main" },
+  ]
+  const groups = groupLogos(logos)
+  assert.deepEqual(groups.map((g) => [g.key, g.logos.map((l) => l.name)]), [
+    ["main", ["Mark", "Word"]], ["related", ["Sister"]], ["other", ["Unclear", "Strange", "No flag"]],
+  ])
+  assert.equal(groups.flatMap((g) => g.logos).length, logos.length)
+})
+
+test("a book read before flags, or with no logos, has no groups", () => {
+  assert.deepEqual(groupLogos([{ name: "A" }, { name: "B", group: "" }]), [])
+  assert.deepEqual(groupLogos([]), [])
+  assert.deepEqual(groupLogos(undefined), [])
 })

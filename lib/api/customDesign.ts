@@ -71,12 +71,20 @@ export interface BrandItem {
   asset?: string | null
 }
 
+/** What a logo is to the company; "" when the book doesn't make it clear. */
+export type LogoGroup = "main" | "division" | "related" | "ownership" | ""
+
+export interface BrandLogo extends BrandItem {
+  /** Missing on books read before logos were flagged. */
+  group?: LogoGroup
+}
+
 export interface BrandDigest {
   brand_name?: string
   summary?: string
   colours: BrandColour[]
   typefaces: BrandItem[]
-  logos: BrandItem[]
+  logos: BrandLogo[]
   devices: BrandItem[]
   icons: { present?: boolean; style?: string; count?: number; sheets?: number[]; assets?: string[] }
   photography: string[]
@@ -87,6 +95,8 @@ export interface BrandDigest {
   arabic: string[]
   unsure: { item: string; question: string; sheets?: number[] }[]
   sheets: Record<string, { label: string; image?: string | null }>
+  /** Sheets that couldn't be read. Missing on older books. */
+  skipped?: number[]
 }
 
 export interface BrandBoard {

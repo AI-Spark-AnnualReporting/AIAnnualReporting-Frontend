@@ -66,6 +66,30 @@
   transition: opacity 240ms ease 140ms, transform 420ms var(--cd-settle) 80ms;
 }
 
+/* A logo group on the Brand board: opens and closes along the same path. Closed,
+   its content is hidden from the keyboard too (inert in the component). */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 300ms var(--cd-leave), opacity 160ms ease;
+}
+.foldOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 420ms var(--cd-settle), opacity 260ms ease 60ms;
+}
+.fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold,
+  .foldOpen {
+    transition: opacity 160ms ease;
+  }
+}
+
 /* A kit row that isn't working yet: present, quiet. */
 .rowQuiet {
   opacity: 0.55;

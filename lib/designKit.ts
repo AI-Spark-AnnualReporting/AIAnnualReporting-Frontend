@@ -208,3 +208,34 @@ export function islandHeadline(events: IslandEvent[]): string {
   }
   return "Starting to read…"
 }
+
+/** The Brand board's logo groups, in the order shown. */
+const LOGO_GROUPS: { key: string; title: string; hint: string }[] = [
+  { key: "main", title: "Main logo", hint: "The company's own logo, in every version" },
+  { key: "division", title: "Division or product", hint: "Carries the company's name for a unit, product or partnership" },
+  { key: "related", title: "Related company", hint: "Subsidiaries, joint ventures and brands with their own logo" },
+  { key: "ownership", title: "Ownership line", hint: "Text that shows a relationship to the company" },
+]
+const OTHER_LOGOS = { key: "other", title: "Other logos", hint: "The book doesn't say what these are" }
+
+export interface LogoGroupView<T> {
+  key: string
+  title: string
+  hint: string
+  logos: T[]
+}
+
+/**
+ * Logos sorted into their groups, main first, empty groups left out. A logo with
+ * no flag, or one we don't know, goes under "Other logos". Returns no groups at
+ * all when nothing is flagged (a book read before flags), so the board can show
+ * one plain list.
+ */
+export function groupLogos<T extends { group?: string }>(logos: T[] | undefined): LogoGroupView<T>[] {
+  const all = logos ?? []
+  const known = LOGO_GROUPS.map((group) => ({ ...group, logos: all.filter((logo) => logo.group === group.key) }))
+    .filter((group) => group.logos.length > 0)
+  if (known.length === 0) return []
+  const others = all.filter((logo) => !LOGO_GROUPS.some((group) => group.key === logo.group))
+  return others.length > 0 ? [...known, { ...OTHER_LOGOS, logos: others }] : known
+}

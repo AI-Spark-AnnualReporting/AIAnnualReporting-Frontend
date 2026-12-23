@@ -4,7 +4,8 @@
  * The Brand board: everything read from the brand guideline, laid out playfully
  * in the centre where the pages were. Colours as big swatches (the book's hex,
  * else its RGB, else its CMYK); clicking any swatch opens the colour picker,
- * which saves at once. Logos as the book has them (never inverted), typefaces
+ * which saves at once. Logos as the book has them (never inverted), grouped by
+ * what they are to the company with the main logo first, typefaces
  * from the book's own specimen pages, the brand's own elements, icons, and the
  * notes. Every item has a page chip that opens the real sheet. "Looks right"
  * confirms it.
@@ -12,14 +13,14 @@
  * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
  */
 
-import { ArrowLeft, Check, Pipette, X } from "lucide-react"
-import { useState, type CSSProperties, type ReactNode } from "react"
+import { ArrowLeft, Check, ChevronDown, Pipette, X } from "lucide-react"
+import { useId, useState, type CSSProperties, type ReactNode } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandBoard } from "@/hooks/useDesignKit"
-import type { BrandBoard as Board, BrandColour } from "@/lib/api/customDesign"
+import type { BrandBoard as Board, BrandColour, BrandLogo } from "@/lib/api/customDesign"
 import { isEmptyColour, shownColour } from "@/lib/colour"
-import { inkOn } from "@/lib/designKit"
+import { groupLogos, inkOn } from "@/lib/designKit"
 import { cn } from "@/lib/utils"
 
 import { ColourPicker, type PickerPage } from "./ColourPicker"
@@ -87,23 +88,32 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
   let i = 0
   const next = () => ({ ["--i" as string]: i++ }) as CSSProperties
 
+  const pageChip = (n: number) => (
+    <button
+      key={n}
+      type="button"
+      onClick={() => onSheet(n)}
+      className={cn(styles.press, "rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/[0.1]")}
+    >
+      {c.sheets?.[String(n)]?.label ?? `sheet ${n}`}
+    </button>
+  )
+
   const chips = (sheets?: number[]) => (
     <span className="flex flex-wrap items-center gap-1">
-      {(sheets ?? []).slice(0, 3).map((n) => (
-        <button
-          key={n}
-          type="button"
-          onClick={() => onSheet(n)}
-          className={cn(styles.press, "rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/[0.1]")}
-        >
-          {c.sheets?.[String(n)]?.label ?? `sheet ${n}`}
-        </button>
-      ))}
+      {(sheets ?? []).slice(0, 3).map(pageChip)}
       {(sheets?.length ?? 0) > 3 && (
         <span className="px-1 text-[11px] text-slate-400">+{(sheets?.length ?? 0) - 3} more</span>
       )}
     </span>
   )
+
+  const logoCard = (logo: BrandLogo, k: number) => (
+    <ItemCard key={k} picture={url(logo.asset)} title={logo.name?.trim() || "No name in the book"}
+      summary={logo.use} chips={chips(logo.sheets)} />
+  )
+  const logoGroups = groupLogos(c.logos)
+  const skipped = c.skipped ?? []
 
   return (
     <div className="space-y-12">
@@ -125,6 +135,12 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
           <span className="text-[12px] text-slate-500">From {board.file_name}</span>
           {confirm.isError && <span role="alert" className="text-[12px] text-red-600">{readError(confirm.error as MutationError, "Couldn't save. Try again.")}</span>}
         </div>
+        {skipped.length > 0 && (
+          <p className="mt-4 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600">
+            We couldn&apos;t read {skipped.length === 1 ? "1 page" : `${skipped.length} pages`}, so anything only shown there is missing:
+            {skipped.map(pageChip)}
+          </p>
+        )}
       </header>
 
       {colours.length > 0 && (
@@ -152,12 +168,18 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
 
       {c.logos?.length > 0 && (
         <Section title="Logo" style={next()}>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
-            {c.logos.map((logo, k) => (
-              <ItemCard key={k} picture={url(logo.asset)} title={logo.name || "Logo"}
-                summary={logo.use} chips={chips(logo.sheets)} />
-            ))}
-          </div>
+          {logoGroups.length === 0 ? (
+            // A book read before logos were flagged: one plain list.
+            <div className={LOGO_GRID}>{c.logos.map(logoCard)}</div>
+          ) : (
+            <div className="space-y-3">
+              {logoGroups.map((group, k) => (
+                <LogoGroup key={group.key} title={group.title} hint={group.hint} count={group.logos.length} startOpen={k === 0}>
+                  {group.logos.map(logoCard)}
+                </LogoGroup>
+              ))}
+            </div>
+          )}
         </Section>
       )}
 
@@ -238,6 +260,41 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
   )
 }
 
+const LOGO_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))] gap-4"
+
+/** One group of logos under a header that opens and closes it. */
+function LogoGroup({ title, hint, count, startOpen, children }: {
+  title: string; hint: string; count: number; startOpen: boolean; children: ReactNode
+}) {
+  const [open, setOpen] = useState(startOpen)
+  const bodyId = useId()
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        className={cn(styles.press, "flex w-full items-center gap-3 rounded-2xl bg-white/70 px-4 py-3 text-start hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40")}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold tracking-[-0.006em] text-slate-900">
+            {title} <span className="ms-1 font-medium tabular-nums text-slate-400">{count}</span>
+          </span>
+          <span className="block text-[12px] leading-snug text-slate-500">{hint}</span>
+        </span>
+        <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 motion-reduce:transition-none", open && "rotate-180")} />
+      </button>
+      <div id={bodyId} inert={!open} className={cn(styles.fold, open && styles.foldOpen)}>
+        <div>
+          {/* Padding keeps the cards' soft shadows inside the clipped area. */}
+          <div className={cn(LOGO_GRID, "px-0.5 pb-3 pt-3")}>{children}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Section({ title, style, children }: { title: string; style: CSSProperties; children: ReactNode }) {
   return (
     <section className={styles.rise} style={style}>
@@ -284,7 +341,7 @@ function ItemCard({ picture, title, summary, details = [], chips }: {
     <figure className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
       <Picture src={picture} alt={title} className="shrink-0 bg-slate-50" />
       <figcaption className="flex flex-1 flex-col gap-1.5 p-3.5">
-        <p className="text-[14px] font-semibold tracking-[-0.006em] text-slate-900">{title}</p>
+        <p className="text-[14px] font-semibold tracking-[-0.006em] text-slate-900 [overflow-wrap:anywhere]">{title}</p>
         {summary && <p title={summary} className="line-clamp-2 text-[12.5px] leading-snug text-slate-500">{summary}</p>}
         {more.length > 0 && (
           <details className="group text-[12px] leading-snug text-slate-500">
