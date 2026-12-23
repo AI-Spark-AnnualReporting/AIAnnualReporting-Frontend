@@ -2,11 +2,12 @@
 
 /**
  * The Brand board: everything read from the brand guideline, laid out playfully
- * in the centre where the pages were. Colours as big swatches with their codes
- * (a colour without a printed code: type it, or measure it from the page with
- * the user's OK), logos on light and dark, typefaces from the book's own
- * specimen pages, the brand's own elements, icons, and the notes. Every item
- * has a page chip that opens the real sheet. "Looks right" confirms it.
+ * in the centre where the pages were. Colours as big swatches (the book's hex,
+ * else its RGB, else its CMYK); clicking any swatch opens the colour picker,
+ * which saves at once. Logos as the book has them (never inverted), typefaces
+ * from the book's own specimen pages, the brand's own elements, icons, and the
+ * notes. Every item has a page chip that opens the real sheet. "Looks right"
+ * confirms it.
  *
  * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
  */
@@ -17,9 +18,11 @@ import { useState, type CSSProperties, type ReactNode } from "react"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandBoard } from "@/hooks/useDesignKit"
 import type { BrandBoard as Board, BrandColour } from "@/lib/api/customDesign"
-import { inkOn, normaliseHex } from "@/lib/designKit"
+import { isEmptyColour, shownColour } from "@/lib/colour"
+import { inkOn } from "@/lib/designKit"
 import { cn } from "@/lib/utils"
 
+import { ColourPicker, type PickerPage } from "./ColourPicker"
 import styles from "./custom-design.module.css"
 
 interface BrandBoardProps {
@@ -64,8 +67,23 @@ export function BrandBoard({ cycleId, onBack }: BrandBoardProps) {
 function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Board; onSheet: (n: number) => void }) {
   const c = board.content
   const url = (path?: string | null) => (path ? board.urls[path] : undefined)
-  const { confirm } = useBrandActions(cycleId)
-  const [typed, setTyped] = useState<Record<string, string>>({})
+  const { confirm, setColour } = useBrandActions(cycleId)
+  const [picking, setPicking] = useState<BrandColour | null>(null)
+  const colours = (c.colours ?? []).filter((colour) => !isEmptyColour(colour))
+
+  /** The pages a colour appears on, its swatch page first, for "Pick from the page". */
+  const pagesFor = (colour: BrandColour): PickerPage[] => {
+    const sheets = [colour.swatch?.sheet, ...(colour.sheets ?? [])].filter((n): n is number => typeof n === "number")
+    return Array.from(new Set(sheets)).map((n) => {
+      const info = c.sheets?.[String(n)]
+      return { sheet: n, label: info?.label ?? `sheet ${n}`, src: info?.image ? board.urls[info.image] : undefined }
+    })
+  }
+
+  function openPicker(colour: BrandColour) {
+    setColour.reset()
+    setPicking(colour)
+  }
   let i = 0
   const next = () => ({ ["--i" as string]: i++ }) as CSSProperties
 
@@ -98,7 +116,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={() => confirm.mutate(typed)}
+            onClick={() => confirm.mutate({})}
             disabled={confirm.isPending || board.confirmed}
             className={cn(styles.press, "inline-flex h-10 items-center gap-2 rounded-full bg-brand px-5 text-[13.5px] font-semibold text-white shadow-sm hover:bg-brand/90 disabled:bg-emerald-500")}
           >
@@ -109,16 +127,27 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         </div>
       </header>
 
-      {c.colours?.length > 0 && (
+      {colours.length > 0 && (
         <Section title="Colours" style={next()}>
+          <p className="-mt-2 mb-4 text-[13px] text-slate-500">Click any colour to change it or to set one the book has no code for.</p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4">
-            {c.colours.map((colour, k) => (
-              <ColourCard key={colour.key} cycleId={cycleId} colour={colour} index={k}
-                typed={typed[colour.key] ?? ""} onType={(v) => setTyped((t) => ({ ...t, [colour.key]: v }))}
-                chips={chips(colour.sheets)} />
+            {colours.map((colour, k) => (
+              <ColourCard key={colour.key} colour={colour} index={k} chips={chips(colour.sheets)}
+                onPick={() => openPicker(colour)} />
             ))}
           </div>
         </Section>
+      )}
+      {picking && (
+        <ColourPicker
+          name={picking.name}
+          startHex={shownColour(picking)?.hex ?? null}
+          pages={pagesFor(picking)}
+          saving={setColour.isPending}
+          error={setColour.isError ? readError(setColour.error as MutationError, "Couldn't save the colour. Try again.") : null}
+          onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => setPicking(null) })}
+          onClose={() => setPicking(null)}
+        />
       )}
 
       {c.logos?.length > 0 && (
@@ -263,50 +292,66 @@ function ItemCard({ picture, title, summary, details = [], chips }: {
   )
 }
 
-function ColourCard({ cycleId, colour, index, typed, onType, chips }: {
-  cycleId: string; colour: BrandColour; index: number; typed: string; onType: (v: string) => void; chips: ReactNode
+/** Where the card's colour came from, in a few words; null when it is the book's own hex. */
+function colourNote(colour: BrandColour, from: "hex" | "rgb" | "cmyk" | undefined): string | null {
+  if (colour.source === "picked by the user") return "Picked by you"
+  if (from === "rgb") return "From the book's RGB code"
+  if (from === "cmyk") return "Close match from the CMYK code"
+  return null
+}
+
+/**
+ * One brand colour. The whole swatch is a button that opens the picker; a
+ * colour with no code says so and invites the user to set it.
+ */
+function ColourCard({ colour, index, chips, onPick }: {
+  colour: BrandColour; index: number; chips: ReactNode; onPick: () => void
 }) {
-  const { measure } = useBrandActions(cycleId)
-  const hex = normaliseHex(colour.hex || "") ?? normaliseHex(typed)
-  const typedOk = !typed || Boolean(normaliseHex(typed))
+  const shown = shownColour(colour)
+  const note = colourNote(colour, shown?.from)
+  const name = colour.name?.trim() || "Unnamed colour"
   return (
-    <div className={cn(styles.swatch, "overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]")}
+    <div className={cn(styles.swatch, "flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]")}
       style={{ ["--i" as string]: index } as CSSProperties}>
-      <div className="flex h-28 items-end p-3" style={{ background: hex ?? "repeating-linear-gradient(135deg,#f1f2f5 0 6px,#e7e9ee 6px 12px)", color: inkOn(hex ?? undefined) }}>
-        <span className="text-[12px] font-semibold tabular-nums">{hex ?? "No code"}</span>
-      </div>
-      <div className="space-y-1 p-3">
-        <p className="text-[13px] font-semibold text-slate-900">{colour.name}</p>
+      <button
+        type="button"
+        onClick={onPick}
+        aria-label={shown ? `Change the colour of ${name} (now ${shown.hex})` : `Set the colour of ${name}`}
+        className="group relative h-28 w-full shrink-0 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        style={shown
+          ? { background: shown.hex, color: inkOn(shown.hex) }
+          : { background: "repeating-linear-gradient(135deg,#f6f7f9 0 7px,#eceef2 7px 14px)" }}
+      >
+        {shown ? (
+          <>
+            <span key={shown.hex} className={cn(styles.countPop, "absolute bottom-3 start-3 text-[12px] font-semibold tabular-nums")}>
+              {shown.hex}
+            </span>
+            <span className="absolute end-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-800 opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+              <Pipette className="h-3 w-3" /> Change
+            </span>
+          </>
+        ) : (
+          <span className="absolute inset-0 grid place-items-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 shadow-sm transition-colors group-hover:border-brand group-hover:text-brand">
+              <Pipette className="h-3.5 w-3.5" /> Set the colour
+            </span>
+          </span>
+        )}
+      </button>
+      <div className="flex flex-1 flex-col gap-1 p-3">
+        <p className="text-[13px] font-semibold text-slate-900">{name}</p>
         {colour.role && <p title={colour.role} className="line-clamp-2 text-[11.5px] leading-snug text-slate-500">{colour.role}</p>}
         {[colour.cmyk && `CMYK ${colour.cmyk}`, colour.pantone && `Pantone ${colour.pantone}`, colour.rgb && `RGB ${colour.rgb}`]
           .filter(Boolean).map((line) => <p key={line as string} className="text-[11px] tabular-nums text-slate-500">{line}</p>)}
-        {colour.needs_code && (
-          <div className="space-y-1.5 pt-1">
-            <label className="block text-[11px] font-medium text-slate-600" htmlFor={`hex-${colour.key}`}>
-              The book has no code for this colour. Type it:
-            </label>
-            <input
-              id={`hex-${colour.key}`}
-              value={typed}
-              onChange={(e) => onType(e.target.value)}
-              placeholder="#00A3E0"
-              className={cn("h-8 w-full rounded-lg border px-2 text-[12px] tabular-nums", typedOk ? "border-slate-200" : "border-red-300")}
-            />
-            {!typedOk && <p className="text-[11px] text-red-600">Use a 6-digit code like #00A3E0.</p>}
-            {colour.swatch && (
-              <button
-                type="button"
-                onClick={() => measure.mutate(colour.key)}
-                disabled={measure.isPending}
-                className={cn(styles.press, "inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand hover:underline")}
-              >
-                <Pipette className="h-3.5 w-3.5" /> {measure.isPending ? "Measuring…" : "Or measure it from the page"}
-              </button>
-            )}
-            {measure.isError && <p role="alert" className="text-[11px] text-red-600">{readError(measure.error as MutationError, "Couldn't measure it. Type the code instead.")}</p>}
-          </div>
+        {!shown && <p className="text-[11px] text-slate-400">The book has no code for this colour.</p>}
+        {note && (
+          <p className={cn("inline-flex items-center gap-1 text-[11px] font-medium",
+            colour.source === "picked by the user" ? "text-emerald-700" : "text-slate-400")}>
+            {colour.source === "picked by the user" && <Check className="h-3 w-3" />} {note}
+          </p>
         )}
-        {chips}
+        <div className="mt-auto pt-1">{chips}</div>
       </div>
     </div>
   )

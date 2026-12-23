@@ -209,6 +209,37 @@
   transition: transform 600ms var(--cd-settle);
 }
 
+/* The picker's brightness slider: a soft track painted black → full colour, a white knob. */
+.brightness {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.08) inset;
+  cursor: pointer;
+}
+.brightness::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.brightness::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.brightness:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
 /* ── The centre: pages slide away, the board arrives ─────────────────── */
 
 .centreIn {

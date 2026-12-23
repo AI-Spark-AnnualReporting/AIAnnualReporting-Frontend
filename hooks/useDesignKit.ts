@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRef } from "react"
 
-import { customDesignApi, type BrandEvent, type DesignKit } from "@/lib/api/customDesign"
+import { customDesignApi, type BrandBoard, type BrandEvent, type DesignKit } from "@/lib/api/customDesign"
 import { isWorking } from "@/lib/designKit"
 
 const POLL_MS = 2000
@@ -101,9 +101,17 @@ export function useBrandActions(cycleId: string) {
       mutationFn: (colourCodes: Record<string, string>) => customDesignApi.confirm(cycleId, colourCodes),
       onSuccess: refresh,
     }),
-    measure: useMutation({
-      mutationFn: (colourKey: string) => customDesignApi.measureColour(cycleId, colourKey),
-      onSuccess: refresh,
+    // The saved colour replaces the old one in the board we already have, so the
+    // card changes at once and the pictures aren't reloaded.
+    setColour: useMutation({
+      mutationFn: (args: { key: string; hex: string }) => customDesignApi.setColour(cycleId, args.key, args.hex),
+      onSuccess: (saved) => {
+        qc.setQueryData<BrandBoard>(boardKey(cycleId), (board) => {
+          if (!board) return board
+          const colours = board.content.colours.map((c) => (c.key === saved.key ? { ...c, ...saved } : c))
+          return { ...board, content: { ...board.content, colours } }
+        })
+      },
     }),
     retry: useMutation({
       mutationFn: () => customDesignApi.retry(cycleId),

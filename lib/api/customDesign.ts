@@ -142,11 +142,13 @@ export const customDesignApi = {
     return data as { confirmed: boolean }
   },
 
-  measureColour: async (cycleId: string, colourKey: string) => {
-    const { data } = await apiClient.post(`${kitPath(cycleId)}/brand-guideline/measure-colour`, {
-      colour_key: colourKey,
-    }, { timeout: 0 })
-    return data as { colour_key: string; hex: string }
+  /** Save the colour the user picked for one brand colour; returns the saved colour. */
+  setColour: async (cycleId: string, colourKey: string, hex: string) => {
+    const { data } = await apiClient.put(
+      `${kitPath(cycleId)}/brand-guideline/colours/${encodeURIComponent(colourKey)}`,
+      { hex },
+    )
+    return data as BrandColour
   },
 
   retry: async (cycleId: string) => {
