@@ -13,14 +13,16 @@
  * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
  */
 
-import { Check, ChevronDown, Pipette, X } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
+import { Check, ChevronDown, CornerUpLeft, Pipette, X } from "lucide-react"
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import { useBrandActions, useBrandBoard } from "@/hooks/useDesignKit"
+import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
 import type { BrandBoard as Board, BrandColour, BrandLogo } from "@/lib/api/customDesign"
 import { isEmptyColour, shownColour } from "@/lib/colour"
-import { groupLogos, inkOn } from "@/lib/designKit"
+import { groupLogos, inkOn, pictureUrl } from "@/lib/designKit"
+import { unanswered, type OpenQuestion } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import { ColourPicker, type PickerPage } from "./ColourPicker"
@@ -49,6 +51,8 @@ export interface BoardTarget {
   section?: BoardSection
   /** One card in that part, by its place in the guideline's list. */
   item?: number
+  /** Glide there because the board is already on screen; otherwise be there at once. */
+  glide?: boolean
 }
 
 /** Opens the board, at a part or at one card in it. */
@@ -57,6 +61,7 @@ export type OpenBoard = (section?: BoardSection, item?: number) => void
 interface BrandBoardProps {
   cycleId: string
   target: BoardTarget
+  talk: DesignTalk
 }
 
 /**
@@ -64,22 +69,20 @@ interface BrandBoardProps {
  *
  * @param props see BrandBoardProps
  */
-export function BrandBoard({ cycleId, target }: BrandBoardProps) {
+export function BrandBoard({ cycleId, target, talk }: BrandBoardProps) {
   const board = useBrandBoard(cycleId, true)
   const [sheet, setSheet] = useState<number | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const ready = Boolean(board.data)
 
-  const arrived = useRef(false)
 
   // Focus comes along, so the keyboard scrolls the board; then go to the place asked for.
   useLayoutEffect(() => {
     const box = scroller.current
-    box?.focus({ preventScroll: true })
+    // Made ready ahead of time, unseen: it must not take the focus.
+    if (box && !box.closest("[inert]")) box.focus({ preventScroll: true })
     if (!ready || !box) return
-    // Opening lands there at once; a board already on screen glides, so the user sees where it went.
-    goTo(box, target, arrived.current)
-    arrived.current = true
+    goTo(box, target, Boolean(target.glide))
   }, [ready, target])
 
   return (
@@ -93,7 +96,12 @@ export function BrandBoard({ cycleId, target }: BrandBoardProps) {
             {readError(board.error as MutationError, "The brand board couldn't be loaded. Try again.")}
           </p>
         )}
-        {board.data && <BoardContent cycleId={cycleId} board={board.data} onSheet={setSheet} />}
+        {board.data && (
+          <div className="space-y-12">
+            <BoardContent cycleId={cycleId} board={board.data} onSheet={setSheet} />
+            <Questions board={board.data} onSheet={setSheet} talk={talk} />
+          </div>
+        )}
       </div>
       {sheet !== null && board.data && (
         <SheetViewer board={board.data} sheet={sheet} onClose={() => setSheet(null)} />
@@ -176,21 +184,28 @@ function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null>
   )
 }
 
-function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Board; onSheet: (n: number) => void }) {
+interface BoardContentProps {
+  cycleId: string
+  board: Board
+  onSheet: (n: number) => void
+}
+
+/** Whether everything but the questions is still the very same. */
+function sameBoard(before: BoardContentProps, after: BoardContentProps): boolean {
+  if (before.cycleId !== after.cycleId || before.onSheet !== after.onSheet) return false
+  if (before.board === after.board) return true
+  if (before.board.confirmed !== after.board.confirmed || before.board.urls !== after.board.urls) return false
+  const [old, now] = [before.board.content, after.board.content]
+  return (Object.keys(now) as (keyof typeof now)[]).every((key) => key === "unsure" || old[key] === now[key])
+}
+
+/** All the brand's parts: over a hundred cards, so they are only drawn again when one of them changes. */
+const BoardContent = memo(function BoardContent({ cycleId, board, onSheet }: BoardContentProps) {
   const c = board.content
-  const url = (path?: string | null) => (path ? board.urls[path] : undefined)
+  const url = (path?: string | null) => pictureUrl(board, path)
   const { confirm, setColour } = useBrandActions(cycleId)
   const [picking, setPicking] = useState<BrandColour | null>(null)
   const colours = (c.colours ?? []).filter((colour) => !isEmptyColour(colour))
-
-  /** The pages a colour appears on, its swatch page first, for "Pick from the page". */
-  const pagesFor = (colour: BrandColour): PickerPage[] => {
-    const sheets = [colour.swatch?.sheet, ...(colour.sheets ?? [])].filter((n): n is number => typeof n === "number")
-    return Array.from(new Set(sheets)).map((n) => {
-      const info = c.sheets?.[String(n)]
-      return { sheet: n, label: info?.label ?? `sheet ${n}`, src: info?.image ? board.urls[info.image] : undefined }
-    })
-  }
 
   function openPicker(colour: BrandColour) {
     setColour.reset()
@@ -199,25 +214,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
   let i = 0
   const next = () => ({ ["--i" as string]: i++ }) as CSSProperties
 
-  const pageChip = (n: number) => (
-    <button
-      key={n}
-      type="button"
-      onClick={() => onSheet(n)}
-      className={cn(styles.press, "rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/[0.1]")}
-    >
-      {c.sheets?.[String(n)]?.label ?? `sheet ${n}`}
-    </button>
-  )
-
-  const chips = (sheets?: number[]) => (
-    <span className="flex flex-wrap items-center gap-1">
-      {(sheets ?? []).slice(0, 3).map(pageChip)}
-      {(sheets?.length ?? 0) > 3 && (
-        <span className="px-1 text-[11px] text-slate-400">+{(sheets?.length ?? 0) - 3} more</span>
-      )}
-    </span>
-  )
+  const chips = (sheets?: number[]) => <PageChips board={board} sheets={sheets} onSheet={onSheet} />
 
   const logoCard = (logo: BrandLogo, k: number) => (
     <ItemCard key={k} picture={url(logo.asset)} title={logo.name?.trim() || "No name in the book"}
@@ -248,7 +245,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         {skipped.length > 0 && (
           <p className="mt-4 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600">
             We couldn&apos;t read {skipped.length === 1 ? "1 page" : `${skipped.length} pages`}, so anything only shown there is missing:
-            {skipped.map(pageChip)}
+            {skipped.map((n) => <PageChip key={n} board={board} sheet={n} onSheet={onSheet} />)}
           </p>
         )}
       </header>
@@ -268,7 +265,7 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         <ColourPicker
           name={picking.name}
           startHex={shownColour(picking)?.hex ?? null}
-          pages={pagesFor(picking)}
+          pages={colourPages(board, picking)}
           saving={setColour.isPending}
           error={setColour.isError ? readError(setColour.error as MutationError, "Couldn't save the colour. Try again.") : null}
           onSave={(hex) => setColour.mutate({ key: picking.key, hex }, { onSuccess: () => setPicking(null) })}
@@ -344,29 +341,127 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
         </Section>
       )}
       <Notes at="rules" title="Other rules" items={c.rules} style={next()} />
-      {!(c.unsure?.length > 0) && (
-        <Section at="questions" title="Questions for you" style={next()}>
+    </div>
+  )
+}, sameBoard)
+
+/** The book's name for a page; opens it. */
+function PageChip({ board, sheet, onSheet }: { board: Board; sheet: number; onSheet: (n: number) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSheet(sheet)}
+      className={cn(styles.press, "rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/[0.1]")}
+    >
+      {board.content.sheets?.[String(sheet)]?.label ?? `sheet ${sheet}`}
+    </button>
+  )
+}
+
+/** The first three pages an item is on, and how many more. */
+function PageChips({ board, sheets = [], onSheet }: { board: Board; sheets?: number[]; onSheet: (n: number) => void }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {sheets.slice(0, 3).map((n) => <PageChip key={n} board={board} sheet={n} onSheet={onSheet} />)}
+      {sheets.length > 3 && <span className="px-1 text-[11px] text-slate-500">+{sheets.length - 3} more</span>}
+    </span>
+  )
+}
+
+/** What the book left open, answered in the chat. */
+function Questions({ board, onSheet, talk }: { board: Board; onSheet: (n: number) => void; talk: DesignTalk }) {
+  const questions = board.content.unsure ?? []
+  const openQuestions = unanswered(questions)
+  return (
+    <>
+      {!(questions.length > 0) && (
+        <Section at="questions" title="Questions for you" style={{}}>
           <p className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-3 text-[13.5px] text-slate-600 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
             <Check className="h-4 w-4 text-emerald-600" /> None — the book answers everything your design team needs.
           </p>
         </Section>
       )}
-      {c.unsure?.length > 0 && (
-        <Section at="questions" title="Questions for you" style={next()}>
-          <p className="-mt-2 mb-4 text-[13px] text-slate-500">The book doesn&apos;t settle these. Your design team will need your answer.</p>
+      {questions.length > 0 && (
+        <Section at="questions" title="Questions for you" style={{}}>
+          <div className="-mt-2 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="text-[13px] text-slate-500">
+              {openQuestions.length > 0 ? "The book doesn't settle these. Answer in the chat." : "All answered. Your design team has what it needs."}
+            </p>
+            {openQuestions.length > 1 && (
+              <button type="button" onClick={(event) => talk.answerAll(event.currentTarget)}
+                className={cn(styles.press, "rounded-full bg-slate-900 px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50")}>
+                Answer all {openQuestions.length}
+              </button>
+            )}
+          </div>
           <ul className="space-y-2.5">
-            {c.unsure.map((u, k) => (
-              <li key={k} className="flex flex-col gap-2 rounded-2xl bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
-                <p className="text-[13.5px] leading-snug text-slate-800">
-                  <span className="font-semibold text-slate-900">{u.item}: </span>{u.question}
-                </p>
-                {chips(u.sheets)}
-              </li>
+            {questions.map((question) => (
+              <QuestionCard key={question.key} question={question} talk={talk} chips={<PageChips board={board} sheets={question.sheets} onSheet={onSheet} />} />
             ))}
           </ul>
         </Section>
       )}
-    </div>
+    </>
+  )
+}
+
+/** The pages a colour appears on, its swatch page first, for "Pick from the page". */
+export function colourPages(board: Board, colour: BrandColour): PickerPage[] {
+  const sheets = [colour.swatch?.sheet, ...(colour.sheets ?? [])].filter((n): n is number => typeof n === "number")
+  return Array.from(new Set(sheets)).map((n) => {
+    const info = board.content.sheets?.[String(n)]
+    return { sheet: n, label: info?.label ?? `sheet ${n}`, src: info?.image ? board.urls[info.image] : undefined }
+  })
+}
+
+/** One question the book left open: ask, being answered (the words show as they're typed), or answered. */
+function QuestionCard({ question, talk, chips }: { question: OpenQuestion; talk: DesignTalk; chips: ReactNode }) {
+  const card = useRef<HTMLLIElement | null>(null)
+  const answering = talk.topic?.key === question.key
+  const { answer } = question
+  return (
+    <li ref={card} className={cn(styles.question, answering && styles.questionLive, "rounded-[18px] bg-white p-4")}>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1 space-y-2">
+          <p dir="auto" className="text-[14px] leading-[1.5] text-slate-700">
+            {question.item && <span className="font-semibold text-slate-900">{question.item}. </span>}{question.question}
+          </p>
+          {chips}
+        </div>
+        {!answering && !answer && (
+          <button type="button" onClick={() => talk.answer(question, card.current)}
+            className={cn(styles.press, "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-brand px-4 text-[13px] font-semibold text-white hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2")}>
+            <CornerUpLeft aria-hidden className="h-3.5 w-3.5" /> Answer
+          </button>
+        )}
+      </div>
+      {answering && <LiveAnswer talk={talk} />}
+      {!answering && answer && (
+        <div className={cn(styles.answered, "mt-3 flex items-start gap-2.5 rounded-[13px] bg-emerald-50 px-3 py-2.5")}>
+          <span aria-hidden className="mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check className="h-3 w-3" strokeWidth={3.5} /></span>
+          <p dir="auto" className="min-w-0 flex-1 whitespace-pre-wrap text-[13.5px] leading-[1.45] text-emerald-950 [overflow-wrap:anywhere]">
+            {answer.kind === "decide" ? "Left to your design team" : answer.text}
+          </p>
+          <button type="button" onClick={() => talk.answer(question, card.current)}
+            className={cn(styles.press, "-my-0.5 shrink-0 rounded-full px-2 py-0.5 text-[12.5px] font-semibold text-emerald-800 hover:bg-emerald-600/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50")}>
+            Change
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** The words being typed in the chat, live on the card. */
+function LiveAnswer({ talk }: { talk: DesignTalk }) {
+  const text = useLiveText(talk.draft)
+  return (
+    <p dir="auto" className="mt-3 flex min-h-[40px] items-center rounded-[13px] bg-brand/[0.06] px-3 py-2 text-[13.5px] leading-[1.45] text-slate-800">
+      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {text || <span className="text-slate-500">Answering in the chat</span>}
+        <span aria-hidden className={cn(styles.caret, "ms-0.5 inline-block h-[1.05em] w-[2px] translate-y-[0.18em] rounded-full bg-brand")} />
+      </span>
+    </p>
   )
 }
 
@@ -450,7 +545,7 @@ function ItemCard({ item, picture, title, summary, details = [], chips }: {
   const more = details.filter((line): line is string => Boolean(line && line.trim()))
   return (
     <figure data-item={item} className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
-      <Picture src={picture} alt={title} className="shrink-0 bg-slate-50" />
+      <Picture src={picture} alt={title} className="shrink-0 border-b border-slate-900/[0.05] bg-white" />
       <figcaption className="flex flex-1 flex-col gap-1.5 p-3.5">
         <p className="text-[14px] font-semibold tracking-[-0.006em] text-slate-900 [overflow-wrap:anywhere]">{title}</p>
         {summary && <p title={summary} className="line-clamp-2 text-[12.5px] leading-snug text-slate-500">{summary}</p>}
@@ -536,7 +631,8 @@ function ColourCard({ colour, index, chips, onPick }: {
   )
 }
 
-function SheetViewer({ board, sheet, onClose }: { board: Board; sheet: number; onClose: () => void }) {
+/** One page of the book, large. */
+export function SheetViewer({ board, sheet, onClose }: { board: Board; sheet: number; onClose: () => void }) {
   const info = board.content.sheets?.[String(sheet)]
   const src = info?.image ? board.urls[info.image] : undefined
   return (

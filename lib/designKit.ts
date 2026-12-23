@@ -239,3 +239,15 @@ export function groupLogos<T extends { group?: string }>(logos: T[] | undefined)
   const others = all.filter((logo) => !LOGO_GROUPS.some((group) => group.key === logo.group))
   return others.length > 0 ? [...known, { ...OTHER_LOGOS, logos: others }] : known
 }
+
+/**
+ * The picture to show for a cut-out: its small version, else the original. The
+ * original vector can carry its whole page (hundreds of KB), so dozens of them
+ * make the screen stutter.
+ */
+export function pictureUrl(
+  board: { urls: Record<string, string>; thumbs?: Record<string, string> } | undefined, path: string | null | undefined,
+): string | undefined {
+  if (!board || !path) return undefined
+  return board.thumbs?.[path] ?? board.urls[path]
+}

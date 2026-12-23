@@ -12,6 +12,7 @@ import { FileClock, Images, ListChecks, PenLine, Trash2, Type } from "lucide-rea
 
 import { useBriefDraft, useLiveFont, type KitFiles } from "@/hooks/useKitMaterials"
 import type { BrandBoard, BrandItem, KitFile, KitMaterials } from "@/lib/api/customDesign"
+import { pictureUrl } from "@/lib/designKit"
 import {
   bestSample, briefLine, fontsLine, fontsTone, fontStyleWords, matchFonts, referencesLine, reportLine, type FileKind,
 } from "@/lib/kitMaterials"
@@ -53,7 +54,7 @@ export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard 
           <KitLabel>Named in your guideline</KitLabel>
           <ul className="space-y-1.5">
             {faces.map(({ face, files: found }, index) => (
-              <Typeface key={index} face={face} found={found} picture={face.asset ? board?.urls[face.asset] : undefined}
+              <Typeface key={index} face={face} found={found} picture={pictureUrl(board, face.asset)}
                 onOpen={() => onOpenBoard("typography", index)} onRemove={files.remove} />
             ))}
           </ul>
@@ -170,7 +171,7 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
   const elements = (brand?.devices ?? [])
     // Its place in the full list is what the board's card goes by.
     .map((device, place) => ({ ...device, place }))
-    .filter((device) => device.asset && board?.urls[device.asset])
+    .filter((device) => pictureUrl(board, device.asset))
   const notes: { title: string; items: string[]; section: BoardSection }[] = [
     { title: "Photography", items: brand?.photography ?? [], section: "photography" as const },
     { title: "Layout and grid", items: brand?.layout ?? [], section: "layout" as const },
@@ -186,7 +187,7 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
           {elements.slice(0, 3).map((element, index) => (
             <span key={index} className="grid h-8 w-8 place-items-center overflow-hidden rounded-[9px] bg-white shadow-[0_0_0_1px_rgb(15_23_42/0.1)]">
               {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage link */}
-              <img src={board!.urls[element.asset!]} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <img src={pictureUrl(board, element.asset)} alt="" loading="lazy" className="h-full w-full object-cover" />
             </span>
           ))}
         </span>
@@ -202,7 +203,7 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
                   className={cn(styles.press, "block w-full rounded-[12px] text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70")}>
                   <span className="block h-[68px] overflow-hidden rounded-[12px] bg-white p-1.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage link */}
-                    <img src={board!.urls[element.asset!]} alt="" loading="lazy" className="h-full w-full object-contain" />
+                    <img src={pictureUrl(board, element.asset)} alt="" loading="lazy" className="h-full w-full object-contain" />
                   </span>
                   <span className="mt-1 block truncate text-[11.5px] text-white/70">{element.name || "Brand element"}</span>
                 </button>

@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from "@/lib/api/client"
+import type { AnswerKind, OpenQuestion } from "@/lib/designTalk"
 import type { FileKind, FontFacts, ReportFacts } from "@/lib/kitMaterials"
 
 export type KitRowKey =
@@ -94,7 +95,7 @@ export interface BrandDigest {
   tone: string[]
   rules: string[]
   arabic: string[]
-  unsure: { item: string; question: string; sheets?: number[] }[]
+  unsure: OpenQuestion[]
   sheets: Record<string, { label: string; image?: string | null }>
   /** Sheets that couldn't be read. Missing on older books. */
   skipped?: number[]
@@ -107,6 +108,8 @@ export interface BrandBoard {
   content: BrandDigest
   /** storage path -> signed URL */
   urls: Record<string, string>
+  /** storage path of a cut-out -> signed URL of its small picture. Missing for some older books. */
+  thumbs?: Record<string, string>
 }
 
 /** One file in the kit (a font, last year's report, a reference or a brief). */
@@ -182,6 +185,15 @@ export const customDesignApi = {
       { hex },
     )
     return data as BrandColour
+  },
+
+  /** Save the user's answer to one of the guideline's questions. */
+  answerQuestion: async (cycleId: string, key: string, text: string, kind: AnswerKind) => {
+    const { data } = await apiClient.put(
+      `${kitPath(cycleId)}/brand-guideline/questions/${encodeURIComponent(key)}`,
+      { text, kind },
+    )
+    return data as OpenQuestion
   },
 
   retry: async (cycleId: string) => {

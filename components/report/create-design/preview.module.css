@@ -164,16 +164,16 @@
 
 .panel {
   width: var(--pv-panel);
-  transition: transform 380ms var(--pv-settle), opacity 380ms var(--pv-settle),
-    margin 380ms var(--pv-settle);
+  transition: transform 240ms var(--pv-settle), opacity 240ms var(--pv-settle),
+    margin 240ms var(--pv-settle);
 }
 .panelHidden {
   margin-inline-end: calc(var(--pv-panel) * -1);
   transform: translateX(24px);
   opacity: 0;
   pointer-events: none;
-  transition: transform 300ms var(--pv-leave), opacity 300ms var(--pv-leave),
-    margin 300ms var(--pv-leave);
+  transition: transform 170ms var(--pv-leave), opacity 170ms var(--pv-leave),
+    margin 170ms var(--pv-leave);
 }
 :global([dir="rtl"]) .panelHidden {
   transform: translateX(-24px);

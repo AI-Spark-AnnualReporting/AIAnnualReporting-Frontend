@@ -23,6 +23,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import styles from "@/components/report/create-design/preview.module.css"
 import { cn } from "@/lib/utils"
 
+import { brandRowOf, useDesignKit } from "@/hooks/useDesignKit"
+import { useDesignTalk } from "@/hooks/useDesignTalk"
 import { BrandBoard, type BoardTarget, type OpenBoard } from "./BrandBoard"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
@@ -54,6 +56,10 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
     () => { setKitOpen(true); pagesRef.current?.focus({ preventScroll: true }) },
   )
 
+  const brandReady = brandRowOf(useDesignKit(cycleId).data)?.state === "ready"
+  const talk = useDesignTalk(cycleId, brandReady, () => setChatOpen(true))
+  const boardWaiting = useWhenIdle(brandReady)
+
   const goBack = () => (board.open ? board.hide() : router.push(`/pm/cycles/${cycleId}/create-design`))
 
   const showChat = (next: boolean) => {
@@ -66,7 +72,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   return (
     <div className={cn(styles.preview, kitStyles.root, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
-        <DesignChatPanel open={chatOpen} onHide={() => showChat(false)} />
+        <DesignChatPanel cycleId={cycleId} talk={talk} open={chatOpen} onHide={() => showChat(false)} />
 
         <main className="relative min-w-0 flex-1" aria-label="Design concept">
           <div
@@ -97,9 +103,10 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
             </div>
           </div>
 
-          {board.mounted && (
+          {/* Made ready unseen once the guideline is, and kept, so opening it is instant. */}
+          {(board.open || boardWaiting) && (
             <div inert={!board.open} className={cn(kitStyles.board, !board.open && kitStyles.boardLeaving, "absolute inset-0")}>
-              <BrandBoard cycleId={cycleId} target={board.target} />
+              <BrandBoard cycleId={cycleId} target={board.target} talk={talk} />
             </div>
           )}
 
@@ -164,8 +171,21 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   )
 }
 
-/** How long the board takes to leave; it is unmounted after. Matches `.boardLeaving`. */
-const BOARD_LEAVES_MS = 300
+/** True a moment after `ready`, when the browser has nothing better to do. */
+function useWhenIdle(ready: boolean): boolean {
+  const [idle, setIdle] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    // Safari has no requestIdleCallback.
+    if (!("requestIdleCallback" in window)) {
+      const timer = setTimeout(() => setIdle(true), 600)
+      return () => clearTimeout(timer)
+    }
+    const handle = window.requestIdleCallback(() => setIdle(true), { timeout: 2000 })
+    return () => window.cancelIdleCallback(handle)
+  }, [ready])
+  return ready && idle
+}
 
 /**
  * The Brand board as a place of its own in the browser's history.
@@ -177,12 +197,9 @@ function useBoardView(onShow: () => void, onHide: () => void) {
   const pathname = usePathname()
   const open = useSearchParams().get("view") === "board"
   const [target, setTarget] = useState<BoardTarget>({})
-  const [mounted, setMounted] = useState(open)
   const cameFromPages = useRef(false)
   const actions = useRef({ onShow, onHide })
   useEffect(() => { actions.current = { onShow, onHide } })
-
-  if (open && !mounted) setMounted(true)
 
   const wasOpen = useRef(false)
   useEffect(() => {
@@ -194,8 +211,6 @@ function useBoardView(onShow: () => void, onHide: () => void) {
     }
     actions.current.onHide()
     cameFromPages.current = false
-    const timer = window.setTimeout(() => setMounted(false), BOARD_LEAVES_MS)
-    return () => window.clearTimeout(timer)
   }, [open])
 
   const hide = useCallback(() => {
@@ -205,12 +220,12 @@ function useBoardView(onShow: () => void, onHide: () => void) {
     else window.history.replaceState(null, "", pathname)
   }, [pathname])
 
-  // Esc, unless something on top of the board (a page, the colour picker) should close first.
+  // Esc, unless something on top of the board (a page, the colour picker) or a reply in the chat should close first.
   // Checked on the way down, before that dialog has had the chance to close itself.
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || document.querySelector('[role="dialog"]')) return
+      if (event.key !== "Escape" || event.isComposing || document.querySelector('[role="dialog"], [data-talk]')) return
       hide()
     }
     window.addEventListener("keydown", onKey, true)
@@ -218,7 +233,7 @@ function useBoardView(onShow: () => void, onHide: () => void) {
   }, [open, hide])
 
   const show: OpenBoard = (section, item) => {
-    setTarget({ section, item })
+    setTarget({ section, item, glide: open })
     if (open) {
       // Already here: only clear the view, so where it went isn't hidden.
       onShow()
@@ -228,7 +243,7 @@ function useBoardView(onShow: () => void, onHide: () => void) {
     window.history.pushState(null, "", `${pathname}?view=board`)
   }
 
-  return { open, mounted, target, show, hide }
+  return { open, target, show, hide }
 }
 
 /** The note above the empty spreads, saying what will appear and how to start. */

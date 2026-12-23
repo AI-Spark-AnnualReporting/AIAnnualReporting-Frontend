@@ -2,29 +2,34 @@
 
 /**
  * The chat with the design team (creative director + art director), on the
- * left of the Custom Design screen. The UI only for now.
+ * left of the Custom Design screen.
  *
- * There is no assistant behind it yet: you can type, pick a suggestion and
- * press Send, and nothing is sent, saved or answered. The words stay in the
- * box. When the directors are built, `sendMessage` below is the one place to
- * wire them in.
+ * One thing works now: answering the brand guideline's questions. The question
+ * docks above the text box, and Send saves the answer (TalkReply.tsx). Nothing
+ * else has an assistant behind it yet: a message about anything else stays in the
+ * box. When the directors are built, `sendMessage` below is where to wire them in.
  *
  * Solid, not translucent: it holds reading and typing, and the pages must
  * never show through it. It slides out to the left and comes back the same
  * way (preview.module.css `.panelLeft`); while hidden it is inert, so Tab never
  * lands in it.
  *
- * Plan: Centriton/.claude/plans/custom-design-entry-basic-ui.md
+ * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md and design/answer-in-chat.md
  */
 
 import {
-  ArrowUp, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, WandSparkles,
+  ArrowUp, CornerUpLeft, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, WandSparkles,
   type LucideIcon,
 } from "lucide-react"
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
+import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
+import { MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
+
+import kitStyles from "./custom-design.module.css"
+import { TalkMessages, TalkQuote } from "./TalkReply"
 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
@@ -38,6 +43,8 @@ const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
 ]
 
 interface DesignChatPanelProps {
+  cycleId: string
+  talk: DesignTalk
   /** Shown, or slid away to the left. */
   open: boolean
   onHide: () => void
@@ -48,16 +55,36 @@ interface DesignChatPanelProps {
  *
  * @param props see DesignChatPanelProps
  */
-export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
+export function DesignChatPanel({ cycleId, talk, open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
+  const answer = useLiveText(talk.draft)
+  const topic = talk.topic
+  const text = topic ? answer : message
+  const thread = useRef<HTMLDivElement | null>(null)
+  const openQuestions = unanswered(talk.questions)
+  const answered = talk.questions.length - openQuestions.length
   const box = useRef<HTMLTextAreaElement | null>(null)
-  const canSend = message.trim().length > 0
+  const canSend = text.trim().length > 0
 
   // Grow the box with its text, up to MAX_BOX_HEIGHT, then let it scroll.
   // A layout effect so the new height is set before the browser paints.
   useLayoutEffect(() => {
     fitBoxToText(box.current)
-  }, [message])
+  }, [text])
+
+  // Answering starts with the cursor in the box, at the end of what's there.
+  const pickUp = talk.pickedUp?.id
+  useEffect(() => {
+    if (!topic?.key) return
+    const field = box.current
+    field?.focus({ preventScroll: true })
+    field?.setSelectionRange(field.value.length, field.value.length)
+  }, [topic?.key, pickUp])
+
+  // A new answer scrolls into view.
+  useEffect(() => {
+    thread.current?.scrollTo({ top: thread.current.scrollHeight })
+  }, [answered, talk.questions])
 
   const fillBoxWithSuggestion = (text: string) => {
     setMessage(text)
@@ -66,7 +93,12 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    sendMessage()
+    send()
+  }
+
+  const send = () => {
+    if (topic) talk.send(answer, "text")
+    else sendMessage()
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -74,7 +106,7 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
     // while an input method is still composing a word (Arabic, Japanese…).
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      sendMessage()
+      send()
     }
   }
 
@@ -114,8 +146,9 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
       </header>
       <div aria-hidden className="h-px shrink-0 bg-slate-200/80" />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5">
-        <div className="flex min-h-full flex-col justify-center py-8">
+      <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-5">
+        {answered > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} /></div> : (
+        <div inert={topic !== null} className={cn(kitStyles.welcome, topic && kitStyles.welcomeQuiet, "flex min-h-full flex-col justify-center py-8")}>
           <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
             <Sparkles className="h-6 w-6" />
           </span>
@@ -127,7 +160,20 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
             your fonts and any references, then draft a design concept for you.
           </p>
 
-          <ul className="mt-6 space-y-2" aria-label="Suggestions">
+          {openQuestions.length > 0 && (
+            <button type="button" onClick={(event) => talk.answerAll(event.currentTarget)}
+              className={cn(styles.press, styles.rise, kitStyles.asks, "mt-6 flex w-full items-center gap-3 rounded-[18px] px-3.5 py-3 text-start text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:ring-offset-2")}>
+              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-white/[0.15]"><CornerUpLeft className="h-4 w-4" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] font-semibold tracking-[-0.006em]">
+                  {openQuestions.length === 1 ? "Your guideline left 1 question" : `Your guideline left ${openQuestions.length} questions`}
+                </span>
+                <span dir="auto" className="block truncate text-[12px] text-white/70">{openQuestions[0].question}</span>
+              </span>
+            </button>
+          )}
+
+          <ul className={cn(openQuestions.length > 0 ? "mt-3" : "mt-6", "space-y-2")} aria-label="Suggestions">
             {SUGGESTIONS.map((suggestion, index) => {
               const Icon = suggestion.icon
               return (
@@ -154,9 +200,11 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
             })}
           </ul>
         </div>
+        )}
       </div>
 
       <footer className="shrink-0 px-4 pb-4 pt-2">
+        {topic && <TalkQuote key={topic.key} cycleId={cycleId} talk={talk} topic={topic} />}
         <form
           onSubmit={handleSubmit}
           className={cn(
@@ -164,15 +212,16 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
             "focus-within:border-brand/50 focus-within:ring-4 focus-within:ring-brand/10",
           )}
         >
-          <label htmlFor="design-team-message" className="sr-only">A message for your design team</label>
+          <label htmlFor="design-team-message" className="sr-only">{topic ? `Your answer: ${topic.question}` : "A message for your design team"}</label>
           <textarea
             id="design-team-message"
             ref={box}
             rows={1}
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
+            value={text}
+            maxLength={topic ? MAX_ANSWER_CHARS : undefined}
+            onChange={(event) => (topic ? talk.write(event.target.value) : setMessage(event.target.value))}
             onKeyDown={handleKeyDown}
-            placeholder="Describe the report you want…"
+            placeholder={topic ? "Your answer…" : "Describe the report you want…"}
             dir="auto"
             aria-describedby="design-team-help"
             className="min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[13.5px] leading-[1.45] text-slate-900 placeholder:text-slate-400 focus:outline-none"
@@ -193,7 +242,7 @@ export function DesignChatPanel({ open, onHide }: DesignChatPanelProps) {
           </button>
         </form>
         <p id="design-team-help" className="mt-1.5 px-1 text-[11.5px] text-slate-400">
-          Enter to send · Shift + Enter for a new line
+          {topic ? "Enter to answer · Esc to stop" : "Enter to send · Shift + Enter for a new line"}
         </p>
       </footer>
     </aside>

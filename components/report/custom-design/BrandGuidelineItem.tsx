@@ -21,8 +21,9 @@ import type { BrandBoard, BrandEvent, KitRow } from "@/lib/api/customDesign"
 import { isEmptyColour, shownColour } from "@/lib/colour"
 import {
   brandFileProblem, brandStateLine, clock, islandHeadline, islandState, islandTallies, isWorking, normaliseHex,
-  pagesSecondsLeft, readStartedAt, recentFinds, timeLeftWords, type IslandStage,
+  pagesSecondsLeft, pictureUrl, readStartedAt, recentFinds, timeLeftWords, type IslandStage,
 } from "@/lib/designKit"
+import { unanswered } from "@/lib/designTalk"
 import { countWords, sizeWords } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
@@ -132,11 +133,11 @@ function BrandPreview({ board, colours, onOpenBoard }: {
   board: BrandBoard | undefined; colours: SmallColour[]; onOpenBoard: OpenBoard
 }) {
   const brand = board?.content
-  const picture = (path?: string | null) => (path ? board?.urls[path] : undefined)
+  const picture = (path?: string | null) => pictureUrl(board, path)
   const logo = brand?.logos.find((item) => item.group === "main" && item.asset) ?? brand?.logos.find((item) => item.asset)
   const face = brand?.typefaces.find((item) => item.asset)
   const element = brand?.devices.find((item) => item.asset)
-  const questions = brand?.unsure?.length ?? 0
+  const questions = unanswered(brand?.unsure).length
   return (
     <>
       {!board && <p className="px-0.5 text-[12.5px] text-white/60">Laying out your brand…</p>}

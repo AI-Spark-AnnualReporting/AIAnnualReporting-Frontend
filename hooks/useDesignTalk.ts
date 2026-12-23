@@ -1,0 +1,174 @@
+"use client"
+
+/**
+ * Answering in the design team's chat: which question is being answered, the
+ * words so far, and saving them. A sent answer is on screen at once; if saving
+ * fails it says so and keeps the words (master plan §0.4).
+ *
+ * Plan: Centriton/.claude/plans/design/answer-in-chat.md
+ */
+
+import { useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+
+import { boardKey, useBrandBoard } from "@/hooks/useDesignKit"
+import { readError, type MutationError } from "@/hooks/useReportBuilder"
+import { customDesignApi, type BrandBoard } from "@/lib/api/customDesign"
+import { createLiveText, unanswered, type AnswerKind, type LiveText, type OpenQuestion, type QuestionAnswer } from "@/lib/designTalk"
+
+export interface DesignTalk {
+  board: BrandBoard | undefined
+  questions: OpenQuestion[]
+  /** The question being answered now, or null. */
+  topic: OpenQuestion | null
+  /** Its place when going through several ("2 of 3"), or null for a single one. */
+  place: { at: number; of: number } | null
+  /** Where on screen the question was picked up, for its flight into the chat. */
+  pickedUp: PickedUp | null
+  draft: LiveText
+  /** Answers that didn't get through, by question, with why. */
+  problems: Record<string, string>
+  answer: (question: OpenQuestion, from?: HTMLElement | null) => void
+  answerAll: (from?: HTMLElement | null) => void
+  write: (text: string) => void
+  send: (text: string, kind: AnswerKind) => void
+  resend: (question: OpenQuestion) => void
+  skip: () => void
+  cancel: () => void
+}
+
+export interface PickedUp {
+  element: HTMLElement
+  /** Changes with every pick-up, so the same question flies again. */
+  id: number
+}
+
+/** The words of a LiveText, re-rendering only the component that reads them. */
+export function useLiveText(text: LiveText): string {
+  return useSyncExternalStore(text.subscribe, text.get, () => "")
+}
+
+/**
+ * @param cycleId the reporting cycle
+ * @param brandReady whether the brand guideline has been read
+ * @param onStart runs when an answer begins (the chat opens)
+ */
+export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () => void): DesignTalk {
+  const qc = useQueryClient()
+  const board = useBrandBoard(cycleId, brandReady).data
+  const questions = useMemo(() => (brandReady ? board?.content.unsure ?? [] : []), [board, brandReady])
+  const [queue, setQueue] = useState<string[]>([])
+  const [total, setTotal] = useState(0)
+  const [pickedUp, setPickedUp] = useState<PickedUp | null>(null)
+  const [problems, setProblems] = useState<Record<string, string>>({})
+  const [draft] = useState(createLiveText)
+  const pickUps = useRef(0)
+
+  const topic = queue.length > 0 ? questions.find((question) => question.key === queue[0]) ?? null : null
+  const documentId = board?.document_id ?? ""
+  const draftKey = (key: string) => `design-answer:${documentId}:${key}`
+
+  /** Put a question's unsent words (or its answer, when changing it) in the text box. */
+  const fillFor = (key: string | undefined) => {
+    const question = questions.find((item) => item.key === key)
+    const typed = question?.answer?.kind === "text" ? question.answer.text : ""
+    draft.set(question ? readLocal(draftKey(question.key)) ?? typed : "")
+  }
+
+  const begin = (keys: string[], from?: HTMLElement | null) => {
+    if (keys.length === 0) return
+    setQueue(keys)
+    setTotal(keys.length)
+    fillFor(keys[0])
+    pickUps.current += 1
+    setPickedUp(from ? { element: from, id: pickUps.current } : null)
+    onStart()
+  }
+
+  const next = () => {
+    const rest = queue.slice(1)
+    setQueue(rest)
+    setPickedUp(null)
+    fillFor(rest[0])
+  }
+
+  /** Show an answer on the board and in the chat, wherever it came from. */
+  const place = useCallback((key: string, answer: QuestionAnswer) => {
+    qc.setQueryData<BrandBoard>(boardKey(cycleId), (current) => current && ({
+      ...current,
+      content: { ...current.content, unsure: current.content.unsure.map((item) => (item.key === key ? { ...item, answer } : item)) },
+    }))
+  }, [cycleId, qc])
+
+  const save = async (key: string, answer: QuestionAnswer) => {
+    setProblems((all) => {
+      const others = { ...all }
+      delete others[key]
+      return others
+    })
+    place(key, answer)
+    try {
+      const saved = await customDesignApi.answerQuestion(cycleId, key, answer.text, answer.kind)
+      if (saved.answer) place(key, saved.answer)
+      writeLocal(draftKey(key), null)
+    } catch (error) {
+      // Kept in the browser too, so a refresh before it gets through loses nothing.
+      if (answer.kind === "text") writeLocal(draftKey(key), answer.text)
+      setProblems((all) => ({ ...all, [key]: readError(error as MutationError, "This didn't get through.") }))
+    }
+  }
+
+  const cancel = useCallback(() => {
+    setQueue([])
+    setPickedUp(null)
+    draft.set("")
+  }, [draft])
+
+  // Esc puts the reply away before it closes anything else. A dialog on top goes first.
+  const talking = topic !== null
+  useEffect(() => {
+    if (!talking) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || document.querySelector('[role="dialog"]')) return
+      event.stopImmediatePropagation()
+      cancel()
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [talking, cancel])
+
+  return {
+    board, questions, topic, pickedUp, draft, problems, cancel,
+    place: topic && total > 1 ? { at: total - queue.length + 1, of: total } : null,
+    answer: (question, from) => begin([question.key], from),
+    answerAll: (from) => begin(unanswered(questions).map((question) => question.key), from),
+    write: (text) => {
+      draft.set(text)
+      if (topic) writeLocal(draftKey(topic.key), text || null)
+    },
+    send: (text, kind) => {
+      const words = text.trim()
+      if (!topic || !words) return
+      void save(topic.key, { text: words, kind, answered_at: new Date().toISOString() })
+      next()
+    },
+    resend: (question) => { if (question.answer) void save(question.key, question.answer) },
+    skip: next,
+  }
+}
+
+/** localStorage can be blocked or full; answering still works without it. */
+function writeLocal(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key)
+    else window.localStorage.setItem(key, value)
+  } catch { /* nothing to do */ }
+}
+
+function readLocal(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}

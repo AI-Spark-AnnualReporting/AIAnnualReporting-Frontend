@@ -6,7 +6,7 @@ import { test } from "node:test"
 
 import {
   brandFileProblem, brandStateLine, clock, groupLogos, inkOn, islandHeadline, islandState, islandTallies,
-  pagesSecondsLeft, readStartedAt, timeLeftWords, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
+  pagesSecondsLeft, readStartedAt, timeLeftWords, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, pictureUrl, recentFinds,
 } from "./designKit.ts"
 
 test("file checks speak plainly", () => {
@@ -121,4 +121,10 @@ test("a book read before flags, or with no logos, has no groups", () => {
   assert.deepEqual(groupLogos([{ name: "A" }, { name: "B", group: "" }]), [])
   assert.deepEqual(groupLogos([]), [])
   assert.deepEqual(groupLogos(undefined), [])
+})
+
+test("the small picture is shown when there is one, else the original", () => {
+  const board = { urls: { a: "big-a", b: "big-b" }, thumbs: { a: "small-a" } }
+  assert.deepEqual([pictureUrl(board, "a"), pictureUrl(board, "b"), pictureUrl(board, "c")], ["small-a", "big-b", undefined])
+  assert.deepEqual([pictureUrl({ urls: { a: "big-a" } }, "a"), pictureUrl(undefined, "a"), pictureUrl(board, null)], ["big-a", undefined, undefined])
 })
