@@ -99,7 +99,8 @@ export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard }: D
 
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
           {kit.isLoading && <p className="px-1 text-[12px] text-slate-400">Loading your kit…</p>}
-          {kit.isError && (
+          {/* Only when there is nothing to show: a missed check-in mid-read never shows red. */}
+          {kit.isError && !kit.data && (
             <p role="alert" className="px-1 text-[12px] text-red-600">
               The design kit couldn&apos;t be loaded. Check your connection; it will try again.
             </p>

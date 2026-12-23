@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  brandFileProblem, brandStateLine, clock, inkOn, islandState, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
+  brandFileProblem, brandStateLine, clock, inkOn, islandHeadline, islandState, islandTallies,
+  pagesSecondsLeft, readStartedAt, timeLeftWords, isWorking, kitDotTone, latestProgress, MAX_BRAND_BYTES, normaliseHex, recentFinds,
 } from "./designKit.ts"
 
 test("file checks speak plainly", () => {
@@ -68,4 +69,38 @@ test("island stages from events", () => {
   assert.equal(merging.since, "t3")
   assert.equal(clock(65), "1:05")
   assert.equal(clock(-3), "0:00")
+})
+
+test("island tallies count each thing once", () => {
+  const f = (data: Record<string, unknown>) => ({ kind: "found", content: "", data })
+  const t = islandTallies([
+    f({ what: "colours", hex: ["#00a3e0", "84BD00", "nonsense"] }),
+    f({ what: "colours", hex: ["#00A3E0"] }),
+    f({ what: "typeface", family: "Ghawar" }), f({ what: "typeface", family: "ghawar" }),
+    f({ what: "logo" }), f({ what: "logo" }), f({ what: "icons" }),
+    f({ what: "device", name: "Energy burst" }), f({ what: "device", name: " " }),
+    { kind: "progress", content: "Read p. 1", data: {} },
+  ])
+  assert.deepEqual(t, { colours: ["#00A3E0", "#84BD00"], typefaces: ["Ghawar"], logoPages: 2, iconSets: 1, elements: ["Energy burst"] })
+  assert.deepEqual(islandTallies([]), { colours: [], typefaces: [], logoPages: 0, iconSets: 0, elements: [] })
+})
+
+test("time left waits for enough pages, then follows the recent pace", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const read = (done: number, s: number) => ({ kind: "progress", content: "", data: { done, total: 100 }, created_at: at(s) })
+  assert.equal(pagesSecondsLeft([read(1, 0), read(5, 4)]), null)          // too few pages to judge
+  assert.equal(pagesSecondsLeft([read(1, 0), read(21, 20)]), 79)          // 1 page/s, 79 to go
+  const picture = { kind: "progress", content: "", data: { done: 50, total: 100, stage: "pictures" }, created_at: at(99) }
+  assert.equal(pagesSecondsLeft([read(1, 0), read(21, 20), picture]), 79) // picture counts are not pages
+  assert.equal(timeLeftWords(30), "under a minute")
+  assert.equal(timeLeftWords(150), "about 3 min")
+})
+
+test("a leftover error line never shows while the read runs", () => {
+  const ev = (kind: string, content: string, created_at?: string) => ({ kind, content, data: {}, created_at })
+  const events = [ev("status", "Opening", "t1"), ev("error", "Something went wrong")]
+  assert.equal(islandHeadline(events), "Opening")
+  assert.equal(islandHeadline([]), "Starting to read…")
+  assert.equal(readStartedAt(events), "t1")
+  assert.equal(islandState([ev("error", "x", "t0")]).stage, "starting")
 })

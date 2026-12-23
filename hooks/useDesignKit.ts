@@ -23,12 +23,22 @@ export function brandRowOf(kit: DesignKit | undefined) {
   return kit?.rows.find((r) => r.key === "brand_guideline")
 }
 
-/** The kit rows; polls while the brand guideline is being read. */
+/** How long to wait before asking again after a check-in didn't get through. */
+const RETRY_AFTER_ERROR_MS = 5000
+
+/**
+ * The kit rows; polls while the brand guideline is being read. A check-in that
+ * doesn't get through (a server reloading, a network blip) changes nothing on
+ * screen: the last good answer stays, and it simply asks again.
+ */
 export function useDesignKit(cycleId: string) {
   return useQuery({
     queryKey: kitKey(cycleId),
     queryFn: () => customDesignApi.getKit(cycleId),
-    refetchInterval: (query) => (isWorking(brandRowOf(query.state.data)?.state) ? POLL_MS : false),
+    refetchInterval: (query) => {
+      if (isWorking(brandRowOf(query.state.data)?.state)) return POLL_MS
+      return query.state.status === "error" ? RETRY_AFTER_ERROR_MS : false
+    },
   })
 }
 

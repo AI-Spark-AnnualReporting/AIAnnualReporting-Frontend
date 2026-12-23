@@ -73,11 +73,16 @@
 
 /* ── The island: a pill that grows into a live view ──────────────────── */
 
+/* Centriyon purple, a few shades deeper than the logo's #4040C8 so white text reads
+   easily: a lit top edge fading to a near-ink violet. */
 .island {
+  --island-accent: #c9c6ff;
   border-radius: 22px;
-  background: #111318;
+  background:
+    radial-gradient(120% 70% at 15% 0%, rgb(96 92 230 / 0.35), transparent 60%),
+    linear-gradient(165deg, #2a2484 0%, #1c1856 55%, #130f3d 100%);
   color: #fff;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 40px -18px rgb(15 23 42 / 0.6);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.1) inset, 0 18px 40px -16px rgb(28 24 86 / 0.65);
   transition: border-radius 420ms var(--cd-settle), box-shadow 420ms var(--cd-settle);
 }
 .islandOpen {
@@ -94,6 +99,39 @@
 }
 .islandBody > div {
   overflow: hidden;
+}
+
+.islandDot {
+  background: var(--island-accent);
+  box-shadow: 0 0 10px 1px rgb(201 198 255 / 0.6);
+}
+.islandAccent {
+  color: var(--island-accent);
+}
+
+/* The three steps: the one happening now glows softly. */
+.step {
+  background: rgb(255 255 255 / 0.06);
+  transition: background 300ms ease, color 300ms ease;
+}
+.stepNow {
+  color: #fff;
+  background: linear-gradient(90deg, rgb(255 255 255 / 0.1), rgb(201 198 255 / 0.3), rgb(255 255 255 / 0.1));
+  background-size: 200% 100%;
+  animation: cd-step-glow 2.4s ease-in-out infinite;
+}
+@keyframes cd-step-glow {
+  0%, 100% { background-position: 0% 0; }
+  50% { background-position: 100% 0; }
+}
+
+/* A found-so-far number pops when it goes up. */
+.countPop {
+  display: inline-block;
+  animation: cd-count 420ms var(--cd-settle);
+}
+@keyframes cd-count {
+  from { transform: translateY(4px) scale(0.85); opacity: 0.3; }
 }
 
 /* The breathing dot while reading. */
@@ -141,7 +179,7 @@
   height: 100%;
   width: 40%;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #b4f0ff, #7b7bf0, transparent);
+  background: linear-gradient(90deg, transparent, #c9c6ff, #8f8bff, transparent);
   animation: cd-flow 1600ms ease-in-out infinite;
 }
 @keyframes cd-flow {
@@ -166,7 +204,7 @@
 .progressFill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #7b7bf0, #b4f0ff);
+  background: linear-gradient(90deg, #8f8bff, #e4e2ff);
   transform-origin: left center;
   transition: transform 600ms var(--cd-settle);
 }
@@ -224,7 +262,7 @@
     transition: opacity 160ms ease;
   }
   .kitHidden { transform: none; }
-  .pulse, .flickTop, .flickLoop { animation: none; }
+  .pulse, .flickTop, .flickLoop, .stepNow, .countPop { animation: none; }
   .progressFlow { animation: cd-fade 1600ms ease-in-out infinite alternate; transform: none; width: 100%; }
   .find, .centreIn, .rise, .swatch {
     animation: cd-fade 160ms ease backwards;
@@ -236,5 +274,5 @@
 }
 
 @media (prefers-contrast: more) {
-  .island { box-shadow: 0 0 0 1.5px #fff inset; }
+  .island { background: #1c1856; box-shadow: 0 0 0 1.5px #fff inset; }
 }
