@@ -59,6 +59,7 @@ import { splitQuestion } from "@/lib/questionText"
 import { dirOf } from "@/lib/lang"
 import Link from "next/link"
 import { cn, deptLeadLabel } from "@/lib/utils"
+import { questionCardLabel } from "@/lib/stageButtons"
 import { toast } from "sonner"
 import { fileTooBigMessage } from "@/lib/clientUpload"
 import { useUploadLimit } from "@/hooks/useUploadLimit"
@@ -774,7 +775,7 @@ export default function SessionWorkspacePage({
                     <p className="mt-2 line-clamp-2 text-xs text-slate-400">{answers[q.question_id]}</p>
                   )}
                   <div className="mt-4 flex items-center gap-1 text-sm font-semibold text-indigo-600">
-                    {answered || isNa ? "Edit" : "Answer"} <ChevronRight className="h-4 w-4" />
+                    {questionCardLabel(canEdit, answered || isNa)} <ChevronRight className="h-4 w-4" />
                   </div>
                 </button>
               )
@@ -1360,7 +1361,7 @@ export default function SessionWorkspacePage({
                       </p>
                     </div>
                     <Button
-                      className="shrink-0 bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
+                      className="shrink-0 bg-indigo-600 text-white shadow-sm hover:bg-indigo-700"
                       onClick={handleProceedToSubmit}
                       // Local (not server) answer state here, so the button
                       // tracks typing without waiting for a save to land.

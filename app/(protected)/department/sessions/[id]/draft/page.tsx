@@ -239,7 +239,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
       ? `Resubmitted — your revised report is back with your ${leadLabel} for review.`
       : `Your report has been submitted to your ${leadLabel} for review. You will be notified when it's approved.`
     return (
-      <div className="mx-auto max-w-lg space-y-6 py-16 text-center">
+      <div className="mx-auto max-w-4xl space-y-6 py-10 text-center">
         <div className={cn(
           "mx-auto flex h-16 w-16 items-center justify-center rounded-full",
           isApproved ? "bg-emerald-100" : "bg-indigo-100"
@@ -250,9 +250,19 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           <h1 className="text-2xl font-bold text-slate-900">{heading}</h1>
           <p className="mt-2 text-slate-500">{message}</p>
         </div>
-        <Link href="/department">
+        <Link href="/department" className="inline-block">
           <Button className="bg-indigo-600 text-white hover:bg-indigo-700">Back to Dashboard</Button>
         </Link>
+        {effectiveDraft.trim() && (
+          <section className="rounded-2xl border border-slate-100 bg-white text-start shadow-sm">
+            <h2 className="border-b border-slate-100 px-5 py-4 text-base font-bold text-slate-900">
+              Submitted report
+            </h2>
+            <div className="p-6">
+              <ProsePreview content={effectiveDraft} className="prose-slate" />
+            </div>
+          </section>
+        )}
       </div>
     )
   }

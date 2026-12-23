@@ -42,7 +42,7 @@ export function DesignDownloadButton({
   cycleId,
   gaps,
   saving,
-  locked,
+  approved,
   onGoTo,
 }: {
   cycleId: string
@@ -51,15 +51,15 @@ export function DesignDownloadButton({
   /** A pick is still being saved; the file would not include it yet. */
   saving: boolean
   /** The report is signed off: the file is the final one, not a draft. */
-  locked: boolean
+  approved: boolean
   /** Open one missing item on screen. */
   onGoTo: (gap: DesignGap) => void
 }) {
   const download = useMutation({
     mutationFn: (format: DownloadFormat) => downloadAnnualReport(cycleId, format),
     onSuccess: ({ blob, filename }, format) => {
-      saveDownloadedFile(blob, draftFilename(filename, locked))
-      if (locked) {
+      saveDownloadedFile(blob, draftFilename(filename, approved))
+      if (approved) {
         toast.success(format === "pdf" ? "PDF downloaded" : "InDesign file downloaded")
       } else {
         toast.success(
@@ -120,8 +120,8 @@ export function DesignDownloadButton({
         {ready ? (
           <>
             <DropdownMenuLabel className="pb-1">
-              {locked ? "Download the report" : "Download a draft"}
-              {!locked && (
+              {approved ? "Download the report" : "Download a draft"}
+              {!approved && (
                 <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
                   To share and discuss. You can keep editing the design after.
                 </span>

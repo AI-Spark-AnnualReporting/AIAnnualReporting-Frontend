@@ -121,8 +121,8 @@ export function gapCountText(count: number): string {
  * the extension, so a draft passed around is never mistaken for the final file.
  * A signed-off report keeps the server's name.
  */
-export function draftFilename(filename: string, locked: boolean): string {
-  if (locked) return filename
+export function draftFilename(filename: string, approved: boolean): string {
+  if (approved) return filename
   const dot = filename.lastIndexOf(".")
   if (dot <= 0) return `${filename}_Draft`
   return `${filename.slice(0, dot)}_Draft${filename.slice(dot)}`

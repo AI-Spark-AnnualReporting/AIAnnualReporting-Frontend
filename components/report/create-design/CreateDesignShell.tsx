@@ -743,7 +743,9 @@ export function CreateDesignShell({ cycleId }: { cycleId: string }) {
           cycleId={cycleId}
           gaps={downloadGaps}
           saving={designSaving}
-          locked={reportDesign.data?.locked ?? false}
+          // `locked` means "the design isn't open yet": it opens once the
+          // report is approved.
+          approved={reportDesign.data?.locked === false}
           onGoTo={goToGap}
         />
       </div>

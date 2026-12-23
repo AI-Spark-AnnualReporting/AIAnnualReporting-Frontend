@@ -3,10 +3,7 @@
 import { useAiStep } from "@/hooks/useAiStep"
 import { AiCreditsReason } from "@/components/ai/AiCreditsReason"
 import { useState } from "react"
-import Link from "next/link"
 import {
-  AlertCircle,
-  ClipboardList,
   Edit2,
   Loader2,
   RefreshCw,
@@ -20,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ProsePreview } from "@/components/ui/prose-preview"
 import { Textarea } from "@/components/ui/textarea"
 import { MarkdownHelpChip } from "@/components/report/MarkdownHelp"
+import { NoSourceAssigned } from "@/components/report/NoSourceAssigned"
 import { SectionChat } from "@/components/report/SectionChat"
 import { SectionHeader } from "@/components/report/SectionDetail"
 import { SectionUndo } from "@/components/report/UndoChangeButton"
@@ -239,23 +237,7 @@ function PendingView({
   // Analyze writes the findings ("Write a section"); greyed out when the company can't afford it.
   const runCredits = useAiStep("annual.section")
   if (!hasFeeders) {
-    return (
-      <div className="flex flex-col items-center justify-center text-center py-12 px-4">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50">
-          <AlertCircle className="h-7 w-7 text-amber-500" />
-        </div>
-        <h2 className="text-lg font-bold text-slate-900 mb-1.5">No source assigned</h2>
-        <p className="text-sm text-slate-500 mb-5 max-w-md">
-          Assign feeder departments on the Review Plan screen before running analysis.
-        </p>
-        <Link href={`/pm/cycles/${cycleId}/plan`}>
-          <Button className="bg-indigo-600 text-white hover:bg-indigo-700">
-            <ClipboardList className="h-4 w-4 mr-2" />
-            Go to Review Plan
-          </Button>
-        </Link>
-      </div>
-    )
+    return <NoSourceAssigned cycleId={cycleId} before="running analysis" />
   }
 
   return (

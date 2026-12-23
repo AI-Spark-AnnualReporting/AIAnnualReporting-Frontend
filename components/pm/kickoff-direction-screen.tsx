@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { usePMCycleDashboard } from "@/hooks/useSessions"
+import { useBuildReadiness } from "@/hooks/useReportBuilder"
 import {
   pmApi, AreaOfFocus, ConceptMessage, CycleBriefFields, GenerateBriefAnswer,
   roleSelectionSaveable, MIN_SELECTED_AREAS, MAX_SELECTED_AREAS,
@@ -485,6 +486,11 @@ export function KickoffDirectionScreen({
   const cycle = (pmData as { cycle?: CycleBriefFields } | undefined)?.cycle
   // Built in batches: no plan screen, so approving goes back to the cycle page.
   const builtInBatches = cycle?.delivery_mode === "batches"
+  // The plan can't be built until every department is approved, so until then
+  // the way on is the cycle page.
+  const { data: readiness } = useBuildReadiness(id)
+  const canGoToPlan = !builtInBatches && !!readiness?.all_approved
+  const nextHref = canGoToPlan ? `/pm/cycles/${id}/plan` : `/pm/cycles/${id}`
 
   // Calls the API directly (not via a react-query mutation) so the loading /
   // result / error state is fully owned locally and immune to observer
@@ -2021,11 +2027,12 @@ export function KickoffDirectionScreen({
                 onClick={() => {
                   // Already signed off: this is just the way back to the plan.
                   if (areasApproved) {
-                    router.push(builtInBatches ? `/pm/cycles/${id}` : `/pm/cycles/${id}/plan`)
+                    router.push(nextHref)
                     return
                   }
                   approveShare.mutate("areas", {
-                    // The plan screen was waiting on exactly this, so go back to it.
+                    // The plan screen was waiting on exactly this, so go back to it
+                    // (once every department is approved).
                     // A batches cycle has no plan screen: back to the cycle page,
                     // where the batches are (user decision 2026-12-10).
                     onSuccess: () => {
@@ -2034,8 +2041,12 @@ export function KickoffDirectionScreen({
                         router.push(`/pm/cycles/${id}`)
                         return
                       }
-                      toast.success("Approved — the report can now be built.")
-                      router.push(`/pm/cycles/${id}/plan`)
+                      toast.success(
+                        canGoToPlan
+                          ? "Approved — the report can now be built."
+                          : "Approved — the report can be built once every department is approved.",
+                      )
+                      router.push(nextHref)
                     },
                   })
                 }}
@@ -2056,7 +2067,9 @@ export function KickoffDirectionScreen({
                     ? "Back to cycle"
                     : "Approve & back to cycle"
                   : areasApproved
-                    ? "Go to report builder"
+                    ? canGoToPlan
+                      ? "Go to report builder"
+                      : "Back to cycle"
                     : "Approve"}
               </Button>
             ) : (

@@ -57,6 +57,7 @@ import Link from "next/link"
 import { formatDate, deptLeadLabel } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { pickReportBuilderDestination } from "@/lib/reportBuilderDestination"
+import { allApprovedBanner, departmentsToRemind } from "@/lib/stageButtons"
 import { toast } from "sonner"
 import { useCycleShares } from "@/hooks/useShare"
 import { useAiStep } from "@/hooks/useAiStep"
@@ -281,6 +282,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   const approved      = departments.filter((d) => d.status === "approved")
   const inProgress    = departments.filter((d) => d.status === "in_progress")
   const notStarted    = departments.filter((d) => d.status === "not_started")
+  const toRemind      = departmentsToRemind(departments)
 
   // At least one department has moved past "not started". Generating content is
   // pointless while every department is still untouched — disable the button until
@@ -307,6 +309,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
     departments.every((d) => ["submitted", "approved"].includes(d.status))
   const approvedCount = departments.filter((d) => d.status === "approved").length
   const allApproved = departments.length > 0 && approvedCount === departments.length
+  const approvedBanner = allApprovedBanner(readiness)
 
   // Deadline urgency — drives the nudge's default priority + the dialog/banner chip.
   const deadlineDate = submissionDeadline ? new Date(submissionDeadline) : null
@@ -567,7 +570,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
 
   const handleBulkReminder = async () => {
     if (!bulkMsg.trim()) return
-    const userIds = [...notStarted, ...inProgress]
+    const userIds = toRemind
       .map((d) => d.user_id)
       .filter((u): u is string => !!u)
     if (userIds.length === 0) {
@@ -788,7 +791,15 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
               </Button>
             </Link>
           )}
-          {(row.status === "not_started" || row.status === "in_progress" || row.status === "assigned") && (
+          {row.status === "assigned" && questionsGenerated && !readiness?.plan_locked && (
+            // No questions yet, so there is nobody to remind.
+            <Link href={`/pm/cycles/${id}/questions`}>
+              <Button size="sm" variant="outline">
+                <ListChecks className="h-3 w-3 mr-1" /> Generate questions
+              </Button>
+            </Link>
+          )}
+          {(row.status === "not_started" || row.status === "in_progress") && (
             <>
               <Button
                 size="sm" variant="outline"
@@ -926,7 +937,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                   </Button>
                 </Link>
               )}
-              {(notStarted.length > 0 || inProgress.length > 0) && (
+              {toRemind.length > 0 && (
                 <Button variant="outline" onClick={() => setBulkOpen(true)}>
                   <BellRing className="mr-2 h-4 w-4" />
                   Remind All
@@ -1308,9 +1319,9 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
         <div className="flex gap-3 rounded-xl border-2 border-green-300 bg-green-50 p-5">
           <Trophy className="h-6 w-6 text-green-600 shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold text-green-900 text-base">Every department is approved</p>
+            <p className="font-semibold text-green-900 text-base">{approvedBanner.title}</p>
             <p className="text-sm text-green-800 mt-0.5">
-              The report builder is open. Analyze the drafts to continue.
+              {approvedBanner.text}
             </p>
           </div>
         </div>
@@ -2087,7 +2098,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
             <DialogTitle>Remind All Pending Departments</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This will send a reminder to all departments that have not yet submitted ({notStarted.length + inProgress.length} total).
+            This will send a reminder to all departments that have not yet submitted ({toRemind.length} total).
           </p>
           <div className="space-y-4">
             <div className="space-y-2">

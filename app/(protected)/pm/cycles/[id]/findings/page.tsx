@@ -32,6 +32,7 @@ import {
   departmentsNotApproved,
 } from "@/components/pm/DepartmentAddedNotice";
 import { QUERY_KEYS } from "@/lib/constants";
+import { useAuth } from "@/contexts/AuthContext";
 import { usePMCycleDashboard } from "@/hooks/useSessions";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageLoader } from "@/components/ui/spinner";
@@ -475,6 +476,8 @@ function OpenBuilderButton({
   neverChecked: boolean;
 }) {
   const router = useRouter();
+  const { user } = useAuth();
+  const isSpark = user?.role === "spark_internal";
   const [open, setOpen] = useState(false);
   const lock = useLockDraftFindings(cycleId);
 
@@ -492,6 +495,10 @@ function OpenBuilderButton({
   // Batch cycle, findings confirmed, Draft 1 not started: start it from here
   // (user request 2026-12-10), with the same pop-up as the cycle page.
   if (locked && destination.screen === "cycle") {
+    // The server lets only Spark start it.
+    if (!isSpark) {
+      return <p className="text-sm text-muted-foreground">Spark starts Draft 1</p>;
+    }
     return (
       <>
         <Button onClick={() => setOpen(true)}>
@@ -564,7 +571,7 @@ function OpenBuilderButton({
               </span>
               {toCycle && (
                 <span className="block">
-                  Next, start Draft 1.
+                  {isSpark ? "Next, start Draft 1." : "Next, Spark starts Draft 1."}
                 </span>
               )}
             </DialogDescription>

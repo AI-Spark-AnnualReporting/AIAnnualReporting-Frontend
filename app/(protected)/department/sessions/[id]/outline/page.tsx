@@ -223,7 +223,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
               variant="outline"
               className="border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             >
-              <FileText className="mr-2 h-4 w-4" /> View Draft
+              <FileText className="mr-2 h-4 w-4" /> View submitted report
             </Button>
           </Link>
         )}
@@ -299,7 +299,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
           ))}
 
           {/* Only editable sessions get the footer; a locked one reaches the
-              draft via the header's "View Draft". This is the single forward
+              draft via the header's "View submitted report". This is the single forward
               action — it (re)builds the draft only when needed (see handleContinue)
               and otherwise just opens it. */}
           {editable && (

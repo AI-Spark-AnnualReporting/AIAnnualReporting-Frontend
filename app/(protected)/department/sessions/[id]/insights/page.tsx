@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { canEditSession, isSessionSubmitted } from "@/lib/session"
 import {
   ArrowLeft,
   Sparkles,
@@ -117,6 +118,8 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
   const [openSourceId, setOpenSourceId] = useState<string | null>(null)
 
   const session = sessionData?.session
+  // The report is already sent: a choice made now would not change it.
+  const canEdit = canEditSession(session?.status)
   const isRtl = (session?.content_language ?? "english") === "arabic"
 
   // isFetching, not just isLoading: after an upload/extraction this query is
@@ -156,7 +159,15 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
         </div>
       </div>
 
-      {hasContent && items.length > 0 && (
+      {session && !canEdit && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+          {isSessionSubmitted(session.status)
+            ? "Report already submitted. These choices can no longer change it."
+            : "These choices can't be changed right now."}
+        </div>
+      )}
+
+      {canEdit && hasContent && items.length > 0 && (
         <div className="rounded-lg bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
           <p className="font-medium text-slate-700">
             Included cards are written into your outline and draft the next time you
@@ -216,7 +227,7 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
                           ? "h-8 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
                           : "h-8 rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                       }
-                      disabled={isPending}
+                      disabled={isPending || !canEdit}
                       onClick={() =>
                         setInclusion.mutate({ insightId: item.id, included: !item.included })
                       }

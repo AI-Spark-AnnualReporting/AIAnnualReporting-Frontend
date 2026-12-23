@@ -49,14 +49,15 @@ export default function HODCuratePage() {
   const removeQ = useRemoveQuestion(id)
   const approveAll = useApproveAll(id)
   // Spark-led sessions go to the client before they can be assigned.
-  // Only Spark staff have this step; nobody else makes the call.
+  // Only Spark staff take this step, but everyone must see where it is: the
+  // server refuses every edit while the client has the questions.
   const isSpark = me?.role === "spark_internal"
   const {
     data: clientState,
     isLoading: clientLoading,
     isError: clientError,
     refetch: refetchClient,
-  } = useDeptClientShare(id, isSpark)
+  } = useDeptClientShare(id)
 
   // When every queued curation write has settled, do ONE reconciling refetch —
   // fixes the temp ids from optimistic adds and self-corrects any failed send.
@@ -98,9 +99,9 @@ export default function HODCuratePage() {
   // was already taken (so nobody assigns around an open share).
   const clientStep = !!clientState?.required || !!clientShare
   const clientApproved = clientShare?.status === "approved"
-  // For Spark, the client step isn't known until its state loads (or if that
+  // The client step isn't known until its state loads (or if that
   // failed). Until then nothing is offered: no edits, no Assign, no Send.
-  const clientUnknown = isSpark && (clientLoading || clientError)
+  const clientUnknown = clientLoading || clientError
   // Once sent, only the client changes the questions; after approval nobody does.
   const locked = !!clientShare || clientUnknown
   const canAssign = reviewDone && !clientUnknown && (!clientStep || clientApproved)
@@ -167,7 +168,7 @@ export default function HODCuratePage() {
         questions={questions}
         title={`${deptName} · ${cycleName}`}
         mine={!!me && session.user_id === me.user_id}
-        clientDocuments={clientShare?.payload.documents ?? []}
+        clientDocuments={isSpark ? clientShare?.payload.documents ?? [] : []}
         historyButton={
           isSpark ? <DepartmentHistoryButton sessionId={id} title={`${deptName} questions`} /> : null
         }
@@ -213,7 +214,7 @@ export default function HODCuratePage() {
           <span className="text-xs font-semibold text-slate-500">{counts.reviewed}/{counts.total} reviewed</span>
           {/* From the start for Spark HODs: their edits before sending are
               recorded too, not only what happens with the client. */}
-          {(clientShare || clientState?.required) && (
+          {isSpark && (clientShare || clientState?.required) && (
             <DepartmentHistoryButton sessionId={id} title={`${deptName} questions`} />
           )}
           {/* Spark only; before sending, or once the client replied (plan: hod-question-upload). */}
@@ -393,7 +394,9 @@ export default function HODCuratePage() {
               <><Clock className="h-4 w-4 text-amber-500" /><span className="text-slate-600">
                 {clientShare.status === "pending"
                   ? "Waiting on the client. You can assign once you've approved their answers."
-                  : "The client has responded. Approve their answers or send them back."}
+                  : isSpark
+                    ? "The client has responded. Approve their answers or send them back."
+                    : "The client has responded. Spark is checking their answers."}
               </span></>
             ) : counts.pending > 0 ? (
               <><Clock className="h-4 w-4 text-amber-500" /><span className="text-slate-600">{counts.pending} question{counts.pending === 1 ? "" : "s"} still pending your review</span></>
@@ -404,7 +407,7 @@ export default function HODCuratePage() {
           {/* The one place the client-step button lives: the sticky bar is
               always on screen, and two copies would mean two dialogs. */}
           {clientUnknown ? (
-            // Spark, client-step state not loaded yet (or it failed).
+            // Client-step state not loaded yet (or it failed).
             <button
               onClick={() => refetchClient()}
               disabled={!clientError}
@@ -416,7 +419,7 @@ export default function HODCuratePage() {
                 <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking…</>
               )}
             </button>
-          ) : showShareButton ? (
+          ) : showShareButton && isSpark ? (
             <DepartmentShareButton
               sessionId={id}
               departmentName={deptName}

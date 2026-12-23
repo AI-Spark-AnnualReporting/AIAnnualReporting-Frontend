@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { BTN_PRIMARY, BTN_SECONDARY, CARD, RAIL_LABEL } from "@/components/communication/review/shared"
 import { Skeleton } from "@/components/ui/skeletons"
 import { formatDateTime } from "@/lib/utils"
+import { resendWaitHours } from "@/lib/stageButtons"
 import { copyTextToClipboard } from "@/lib/copyText"
 import type { BatchVersionSummary, ReportReviewState, ReportShare, VersionSummary } from "@/lib/api/reportReview"
 import { useBatchHistory, useResendReportLink } from "@/hooks/useReportReview"
@@ -108,6 +109,10 @@ export function ClientReviewCard({
   const shareText = share ? SHARE_TEXT[share.status] : null
   const comments = latest ? latest.comments : []
   const resendsLeft = share ? MAX_RESENDS - share.reminder_count : 0
+  // Read once: this is a wait in hours, so it doesn't need a ticking clock.
+  const [openedAt] = useState(() => Date.now())
+  const waitHours = resendsLeft > 0 ? resendWaitHours(share?.last_reminded_at, openedAt) : 0
+  const canResend = resendsLeft > 0 && waitHours === 0
 
   const copyLink = async () => {
     if (!share?.url) return
@@ -229,12 +234,22 @@ export function ClientReviewCard({
           {isSpark && share?.status === "pending" && state.awaiting_client && (
             <button
               type="button"
-              style={{ ...BTN_SECONDARY, width: "100%", opacity: resendsLeft > 0 ? 1 : 0.55 }}
-              disabled={resend.isPending || resendsLeft <= 0}
+              style={{ ...BTN_SECONDARY, width: "100%", opacity: canResend ? 1 : 0.55 }}
+              disabled={resend.isPending || !canResend}
               onClick={() => resend.mutate()}
-              title={resendsLeft > 0 ? "Emails a new link; the old one stops working." : "Already resent 3 times."}
+              title={
+                resendsLeft <= 0
+                  ? "Already resent 3 times."
+                  : canResend
+                    ? "Emails a new link; the old one stops working."
+                    : "A link can be resent once every 48 hours."
+              }
             >
-              {resend.isPending ? "Resending…" : "Resend link"}
+              {resend.isPending
+                ? "Resending…"
+                : waitHours > 0
+                  ? `Resent, try again in ${waitHours} hour${waitHours === 1 ? "" : "s"}`
+                  : "Resend link"}
             </button>
           )}
           {state.versions.length > 0 && (

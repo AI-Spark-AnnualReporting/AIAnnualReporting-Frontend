@@ -207,8 +207,9 @@ export function AssembleEntry({ cycleId }: AssembleEntryProps) {
   const hasReport =
     finalReportQuery.isSuccess || stale || !!approvalQuery.data?.locked
 
-  // A report exists and nothing has changed since → nothing to do but read it.
-  if (hasReport && (!stale || sentToClient)) {
+  // Nothing has changed since it was built, or it can't be rebuilt any more
+  // (with the client, or approved) → nothing to do but read it.
+  if (hasReport && (!stale || sentToClient || approvalQuery.data?.locked)) {
     return (
       <Link href={`/pm/cycles/${cycleId}/report`} className="shrink-0">
         <Button className="bg-indigo-600 text-white hover:bg-indigo-700">

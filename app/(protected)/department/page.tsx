@@ -413,15 +413,11 @@ export default function DepartmentDashboard() {
                         <Clock className="h-4 w-4 shrink-0" />
                         Awaiting questions from PM
                       </div>
-                    ) : session.status === "submitted" ? (
-                      <Button
-                        className="w-full border-slate-200 bg-white text-slate-500"
-                        variant="outline"
-                        disabled
-                      >
-                        <Clock className="mr-2 h-4 w-4" />
-                        Awaiting Review
-                      </Button>
+                    ) : session.status === "hod_curation" ? (
+                      <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-3 text-sm italic text-slate-500">
+                        <Clock className="h-4 w-4 shrink-0" />
+                        The {deptLeadLabel(session.department_code)} is reviewing the questions
+                      </div>
                     ) : session.status === "not_started" ? (
                       <Button
                         className="w-full bg-indigo-600 text-white hover:bg-indigo-700"
@@ -445,12 +441,13 @@ export default function DepartmentDashboard() {
                         </Button>
                       </Link>
                     ) : (
-                      <Link href={`/department/sessions/${session.session_id}`} className="block">
+                      // Submitted or approved: the report as it was sent, read-only.
+                      <Link href={`/department/sessions/${session.session_id}/draft`} className="block">
                         <Button
                           className="w-full border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                           variant="outline"
                         >
-                          View Submission
+                          View submitted report
                           <Eye className="ml-2 h-4 w-4" />
                         </Button>
                       </Link>

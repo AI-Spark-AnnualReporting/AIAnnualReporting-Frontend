@@ -236,12 +236,11 @@ export function useReviewAnswers(sessionId: string) {
 
 /** Where the client step is up to. Polled every 60 s, like the kickoff shares,
  *  so a client's reply shows up without a refresh. */
-export function useDeptClientShare(sessionId: string, enabled: boolean) {
+export function useDeptClientShare(sessionId: string) {
   return useQuery({
     queryKey: QUERY_KEYS.HOD_CLIENT_SHARE(sessionId),
     queryFn: () => hodApi.clientShare(sessionId),
-    // Only Spark staff have this step, so nobody else makes (or polls) the call.
-    enabled: enabled && !!sessionId,
+    enabled: !!sessionId,
     refetchInterval: 60_000,
   })
 }
