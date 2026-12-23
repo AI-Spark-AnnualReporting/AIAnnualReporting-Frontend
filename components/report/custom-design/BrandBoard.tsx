@@ -213,11 +213,15 @@ function BoardContent({ cycleId, board, onSheet }: { cycleId: string; board: Boa
       )}
       <Notes title="Other rules" items={c.rules} style={next()} />
       {c.unsure?.length > 0 && (
-        <Section title="We weren't sure about" style={next()}>
-          <ul className="space-y-2">
+        <Section title="Questions for you" style={next()}>
+          <p className="-mt-2 mb-4 text-[13px] text-slate-500">The book doesn&apos;t settle these. Your design team will need your answer.</p>
+          <ul className="space-y-2.5">
             {c.unsure.map((u, k) => (
-              <li key={k} className="rounded-2xl bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
-                <span className="font-semibold">{u.item}:</span> {u.question} <span className="ms-1">{chips(u.sheets)}</span>
+              <li key={k} className="flex flex-col gap-2 rounded-2xl bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(15_23_42/0.06)]">
+                <p className="text-[13.5px] leading-snug text-slate-800">
+                  <span className="font-semibold text-slate-900">{u.item}: </span>{u.question}
+                </p>
+                {chips(u.sheets)}
               </li>
             ))}
           </ul>
