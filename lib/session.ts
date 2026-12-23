@@ -103,6 +103,16 @@ export function isDraftStale(session: StaleFields | undefined): boolean {
   return answersNewerThan(session, session?.draft_generated_at)
 }
 
+// ── First read of the client's files ────────────────────────────────────────
+// Session steps before any answer extraction has run (empty = never opened).
+const STEPS_BEFORE_EXTRACTION = ["", "questions_viewed", "documents_uploaded"]
+
+/** True until answers have been read from documents once. The client's files are
+ *  read automatically only while this is true. */
+export function isBeforeExtraction(session: Pick<Session, "current_step">): boolean {
+  return STEPS_BEFORE_EXTRACTION.includes(session.current_step ?? "")
+}
+
 // ── Failed answer extraction ────────────────────────────────────────────────
 // Which files an extraction reads, and how the failure banner names them.
 export type ExtractionTarget = { documentIds: string[]; fromClient: boolean; fileNames: string[] }

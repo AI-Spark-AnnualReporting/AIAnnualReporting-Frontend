@@ -50,6 +50,7 @@ import {
   MAX_CLIENT_DOCUMENTS,
   ShareResponsePayload,
 } from "@/lib/api/share"
+import { joinQuestion } from "@/lib/questionText"
 import { cn } from "@/lib/utils"
 import {
   roleSelectionComplete,
@@ -497,12 +498,12 @@ export default function ClientSharePage({
   }
 
   /** Add the client's own question to the page. Local until they submit. */
-  const addQuestion = ({ text, options }: NewQuestionInput) => {
+  const addQuestion = ({ topic, text, options }: NewQuestionInput) => {
     // A local id only. The server assigns the real one and moves the answer
     // with it, so nothing here can collide with a question of Spark's.
     setExtraQuestions((prev) => [
       ...prev,
-      { id: `own-${Date.now()}`, text, source: "manual", options },
+      { id: `own-${Date.now()}`, text: joinQuestion(topic, text), source: "manual", options },
     ])
   }
 
@@ -762,6 +763,8 @@ export default function ClientSharePage({
               showEditedBy={false}
               usedIn={view.stage === "department_questions" ? "the report" : "the brief"}
               newQuestionIds={newQuestionIds}
+              reader="client"
+              withTopics={view.stage === "department_questions"}
             />
 
             {/* Anything we didn't think to ask. They write the question and
@@ -771,6 +774,8 @@ export default function ClientSharePage({
             {canAdd && (
               <div className="mt-4">
                 <AddQuestionCard
+                  reader="client"
+                  withTopic={view.stage === "department_questions"}
                   title="Something we didn't ask about?"
                   description="Add your own question, with choices to pick from or none to answer in your own words."
                   questionPlaceholder="e.g. How should we describe the new plant?"
@@ -1250,6 +1255,7 @@ export default function ClientSharePage({
             value={answers}
             ownQuestionIds={ownQuestionIds}
             documentName={view.stage === "department_questions" ? null : docName}
+            withTopics={view.stage === "department_questions"}
             documentNames={
               view.stage === "department_questions" ? clientDocs.map((d) => d.filename) : []
             }

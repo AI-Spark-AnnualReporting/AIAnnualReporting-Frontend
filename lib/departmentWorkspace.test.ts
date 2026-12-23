@@ -9,11 +9,13 @@ import {
   departmentFilter,
   departmentHint,
   doneSteps,
+  finishedSteps,
   nextDepartment,
   nextMissingIndex,
   readStep,
   startingStep,
   visibleAnswer,
+  waitsForReview,
 } from "./departmentWorkspace.ts"
 
 function session(extra: Partial<CycleSession>): CycleSession {
@@ -21,6 +23,7 @@ function session(extra: Partial<CycleSession>): CycleSession {
     session_id: "s", department_id: "d", department_name: "HR", department_code: "HR",
     status: "in_progress", progress_percentage: 0,
     question_count: 12, pending_question_count: 0, answered_count: 10,
+    client_status: null,
     ...extra,
   }
 }
@@ -33,6 +36,21 @@ assert.equal(departmentHint(session({ status: "hod_curation", pending_question_c
 assert.equal(departmentHint(session({ status: "submitted" })), "Ready for your review")
 assert.equal(departmentHint(session({ status: "assigned", question_count: 0 })), "Questions not ready yet")
 assert.equal(departmentHint(session({ status: "approved" })), null)
+
+// The client step
+const checking = (client_status: CycleSession["client_status"]) =>
+  session({ session_id: client_status ?? "unsent", status: "hod_curation", client_status })
+assert.equal(departmentHint(checking(null)), "Questions ready to send")
+assert.equal(departmentHint(checking("pending")), "Waiting on client")
+assert.equal(departmentHint(checking("responded")), "Client replied, check the answers")
+assert.equal(departmentHint(checking("approved")), "Ready to start answering")
+
+// Waiting for the PM's review
+assert.equal(waitsForReview(checking("responded")), true)
+assert.equal(waitsForReview(checking("pending")), false)
+assert.equal(waitsForReview(session({ status: "submitted" })), true)
+// Answering has started: nothing to review yet.
+assert.equal(waitsForReview(session({ client_status: "approved" })), false)
 
 // Filters
 assert.equal(departmentFilter("hod_curation"), "not_started")
@@ -50,11 +68,24 @@ const missing = session({ session_id: "missing" })
 assert.equal(nextDepartment([waiting, missing])?.session_id, "missing")
 assert.equal(nextDepartment([session({ status: "approved" })]), null)
 
+// A department waiting on the client is never the next one to open.
+assert.equal(nextDepartment([checking("pending")]), null)
+assert.equal(nextDepartment([checking("pending"), checking(null)])?.session_id, "unsent")
+assert.equal(nextDepartment([checking(null), checking("responded")])?.session_id, "responded")
+
 // Steps
 assert.equal(startingStep("hod_curation"), "questions")
 assert.equal(startingStep("reopened"), "answers")
 assert.equal(readStep("draft"), "draft")
 assert.equal(readStep("other"), null)
+
+// Timeline ticks: only for work that is really finished
+assert.deepEqual(finishedSteps("hod_curation", 0, 12, false), [])
+assert.deepEqual(finishedSteps("in_progress", 2, 12, false), ["questions"])
+assert.deepEqual(finishedSteps("in_progress", 0, 12, false), ["questions", "answers"])
+assert.deepEqual(finishedSteps("submitted", 2, 12, false), ["questions", "draft"])
+assert.deepEqual(finishedSteps("approved", 0, 12, false), ["questions", "answers", "draft"])
+assert.deepEqual(finishedSteps("approved", 0, 12, true), ["questions", "answers", "draft", "facts"])
 
 // Answers
 assert.equal(visibleAnswer("Information not found in uploaded documents."), "")

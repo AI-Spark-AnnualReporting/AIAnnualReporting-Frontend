@@ -4,7 +4,7 @@
  */
 
 import assert from "node:assert/strict"
-import { joinQuestion, splitGuidance, splitQuestion } from "./questionText.ts"
+import { editedQuestion, joinQuestion, splitGuidance, splitQuestion } from "./questionText.ts"
 
 assert.deepEqual(
   splitQuestion("Workforce Demographics — What is the breakdown of employees?"),
@@ -57,3 +57,15 @@ assert.deepEqual(splitGuidance("What changed?\n\nDescribe it.\nGive one figure."
   guidance: "Describe it.\nGive one figure.",
 })
 assert.deepEqual(splitGuidance("What changed?\n \n"), { question: "What changed?", guidance: null })
+
+// Editing in separate Topic and Question boxes.
+const LONG = "Training – How many joined?\n\nGive one figure."
+// Saved without a change: the original comes back, dash and all.
+assert.equal(editedQuestion(LONG, "Training", "How many joined?\n\nGive one figure."), LONG)
+assert.equal(editedQuestion("How many joined?", "", "How many joined?"), "How many joined?")
+// A changed topic or question is put together again, and the guidance stays below.
+assert.equal(
+  editedQuestion(LONG, "Courses", "How many joined?\n\nGive one figure."),
+  "Courses — How many joined?\n\nGive one figure.",
+)
+assert.equal(editedQuestion(LONG, "", "How many joined?"), "How many joined?")

@@ -1,33 +1,35 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Copy, FileText, FileUp, Loader2, Sparkles } from "lucide-react"
 import { toast } from "sonner"
 import { ExtractionLoader, type ExtractionResult } from "@/components/department/extraction-loader"
 import { WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
 import { useAiStep } from "@/hooks/useAiStep"
 import { useRefreshDepartment, useSessionDocuments } from "@/hooks/useDepartmentWorkspace"
-import { useExtractAnswers, useUploadSessionDocument } from "@/hooks/useSessions"
+import { useClientDocuments, useExtractAnswers, useUploadSessionDocument } from "@/hooks/useSessions"
 import { useUploadLimit } from "@/hooks/useUploadLimit"
 import { fileTooBigMessage } from "@/lib/clientUpload"
 import { copyTextToClipboard } from "@/lib/copyText"
-import { EXTRACTION_SYSTEM_ISSUE_MESSAGE, forgetFailedExtraction } from "@/lib/session"
-import type { Question } from "@/types"
+import { EXTRACTION_SYSTEM_ISSUE_MESSAGE, forgetFailedExtraction, isBeforeExtraction } from "@/lib/session"
+import type { Question, Session } from "@/types"
 
 // How long the loader keeps showing how many answers were found.
 const RESULT_SHOWN_MS = 2200
 
 /** The department's files, and the buttons that work with them. */
 export function DocumentsCard({
-  sessionId, questions, canEdit, saveAnswers,
+  session, questions, canEdit, saveAnswers,
 }: {
-  sessionId: string
+  session: Session
   questions: Question[]
   canEdit: boolean
   /** Saves typed answers first, so filling can't overwrite them. */
   saveAnswers: () => Promise<boolean>
 }) {
+  const sessionId = session.session_id
   const { data } = useSessionDocuments(sessionId)
+  const { data: clientDocuments = [] } = useClientDocuments(sessionId)
   const upload = useUploadSessionDocument()
   const extract = useExtractAnswers()
   const refresh = useRefreshDepartment(sessionId)
@@ -36,9 +38,13 @@ export function DocumentsCard({
   const extractCredits = useAiStep("annual.extract_answers")
   const fileInput = useRef<HTMLInputElement>(null)
   const [filling, setFilling] = useState(false)
+  // True while the loader reads the client's files (its wording changes).
+  const [fromClient, setFromClient] = useState(false)
+  const autoFillStarted = useRef(false)
   const [result, setResult] = useState<ExtractionResult | null>(null)
 
   const documents = data?.documents ?? []
+  const creditsReason = uploadCredits.reason ?? extractCredits.reason
 
   const uploadFiles = async (files: File[]) => {
     for (const file of files) {
@@ -60,13 +66,14 @@ export function DocumentsCard({
     }
   }
 
-  const fillFromDocuments = async () => {
+  /** Write the missing answers from these documents, or from all of them. */
+  const fillAnswers = async (documentIds?: string[]) => {
     const saved = await saveAnswers()
     if (!saved) return
     setResult(null)
     setFilling(true)
     try {
-      const found = await extract.mutateAsync({ sessionId })
+      const found = await extract.mutateAsync({ sessionId, documentIds })
       const kept = found.extracted_answers.filter((a) => a.status === "already_answered").length
       forgetFailedExtraction(sessionId)
       setResult({
@@ -84,6 +91,23 @@ export function DocumentsCard({
     }
   }
 
+  // The first time this opens after the client sent files, read them without a
+  // click: the same rule as the department's own answer page. A failed run
+  // leaves the session's step where it was, so it tries again next time.
+  useEffect(() => {
+    if (autoFillStarted.current || clientDocuments.length === 0) return
+    if (!canEdit || questions.length === 0 || creditsReason || !isBeforeExtraction(session)) return
+    autoFillStarted.current = true
+    const readClientFiles = async () => {
+      setFromClient(true)
+      await fillAnswers(clientDocuments.map((document) => document.id))
+      setFromClient(false)
+    }
+    void readClientFiles()
+    // fillAnswers is recreated on every render; the inputs that matter are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, clientDocuments.length, questions.length, canEdit, creditsReason])
+
   const copyQuestions = async () => {
     const lines = questions.map((question, index) => `${index + 1}. ${question.question}`)
     const copied = await copyTextToClipboard(lines.join("\n\n"))
@@ -91,9 +115,8 @@ export function DocumentsCard({
     else toast.error("Couldn't copy the questions.")
   }
 
-  if (filling) return <ExtractionLoader result={result} hasNewFiles={false} />
+  if (filling) return <ExtractionLoader result={result} hasNewFiles={false} fromClient={fromClient} />
 
-  const creditsReason = uploadCredits.reason ?? extractCredits.reason
   return (
     <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
       <div className="min-w-0 flex-1 basis-60">
@@ -135,7 +158,7 @@ export function DocumentsCard({
               Upload
             </WorkspaceButton>
             <WorkspaceButton
-              onClick={fillFromDocuments}
+              onClick={() => void fillAnswers()}
               disabled={documents.length === 0 || upload.isPending || !!creditsReason}
               title="Writes an answer for every question that has none"
             >

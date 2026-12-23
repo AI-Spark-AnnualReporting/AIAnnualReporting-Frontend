@@ -211,6 +211,8 @@ export function cleanChoices(options: string[]): string[] | null {
 /** One question being edited: the draft wording, choices, and whatever is
  *  still typed in its "+ Add choice" box. Nothing is saved until Save. */
 export interface QuestionDraft {
+  /** Only when the topic is edited in its own box; `text` is then the rest. */
+  topic?: string
   text: string
   options: string[]
   newOption: string

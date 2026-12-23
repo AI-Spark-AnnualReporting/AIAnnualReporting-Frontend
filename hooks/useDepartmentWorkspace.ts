@@ -51,6 +51,19 @@ export function useRefreshDepartment(sessionId: string): () => Promise<void> {
   }
 }
 
+/** Moves the open page on when the client has replied. The server opens the
+ *  department for answering by itself, so load the department again each time
+ *  the client step is checked and is no longer waiting. */
+export function useFollowClientReply(sessionId: string, hasReplied: boolean, checkedAt: number): void {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!hasReplied) return
+    // exact: the client step's own key sits under this one and must not reload,
+    // or this would run again for ever.
+    void qc.invalidateQueries({ queryKey: QUERY_KEYS.HOD_SESSION(sessionId), exact: true })
+  }, [qc, sessionId, hasReplied, checkedAt])
+}
+
 /** When every queued question edit has settled, reload once. The same rule as
  *  the department lead's page: it swaps the temporary ids for the real ones. */
 export function useReloadAfterQuestionEdits(sessionId: string): void {

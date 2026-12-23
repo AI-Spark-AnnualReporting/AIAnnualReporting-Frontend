@@ -6,12 +6,13 @@ import { useAuth } from "@/contexts/AuthContext"
 import {
   useAddQuestion,
   useApproveAll,
+  useApproveClientShare,
   useAssignSession,
   useDeptClientShare,
   useRemoveQuestion,
   useReviewQuestion,
 } from "@/hooks/useHod"
-import { useReloadAfterQuestionEdits } from "@/hooks/useDepartmentWorkspace"
+import { useFollowClientReply, useRefreshDepartment, useReloadAfterQuestionEdits } from "@/hooks/useDepartmentWorkspace"
 import { DepartmentShareBanner, DepartmentShareButton } from "@/components/hod/DepartmentClientShare"
 import { AddQuestionAfterAssign } from "@/components/hod/AddQuestionAfterAssign"
 import { UploadQuestions } from "@/components/hod/UploadQuestions"
@@ -71,8 +72,8 @@ function StepHeading({ header, children }: { header: React.ReactNode; children?:
 /** What the bottom bar says while the questions are being checked. */
 function reviewMessage(pending: number, approved: number, share: DepartmentShare | null): string {
   if (share?.status === "pending") return "Waiting for the client's answers."
-  if (share?.status === "responded") return "The client has replied. Approve their answers or send them back."
-  if (share?.status === "approved") return "The client's answers are approved. You can start answering."
+  if (share && approved === 0) return "The client rejected every question. Send it back to them, or add a question."
+  if (share) return "The client has replied. Continue to see their answers."
   if (pending > 0) return `${pending} ${pending === 1 ? "question is" : "questions are"} not approved yet.`
   if (approved === 0) return "Approve at least one question."
   return "All questions are checked. Send them to the client."
@@ -92,6 +93,9 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
   const addQuestion = useAddQuestion(id)
   const assign = useAssignSession(id)
   const client = useDeptClientShare(id)
+  const acceptAnswers = useApproveClientShare(id)
+  const refresh = useRefreshDepartment(id)
+  const isStarting = acceptAnswers.isPending || assign.isPending
   useReloadAfterQuestionEdits(id)
 
   const share = client.data?.share ?? null
@@ -104,12 +108,25 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
   const locked = unknown || !!share
   const clientReplied = share?.status === "responded"
   const clientDone = share?.status === "approved"
-  const needsClient = !unknown && (!!client.data?.required || !!share) && !clientDone
+  const needsClient = !unknown && (!!client.data?.required || !!share) && !clientReplied && !clientDone
   const canStart = !unknown && !needsClient && pending === 0 && approved > 0
+  // Normally the server opens the answers when the client replies. These are
+  // for the times it can't: nothing left to answer, or the move failed.
+  const nothingToAnswer = clientReplied && approved === 0
+  useFollowClientReply(id, clientReplied || clientDone, client.dataUpdatedAt)
 
-  const startAnswering = () => {
+  /** Accept the client's answers if they are still waiting, then start answering. */
+  const startAnswering = async () => {
     if (!user) return
-    assign.mutate({ user_id: user.user_id }, { onSuccess: onAnswering })
+    try {
+      if (clientReplied) await acceptAnswers.mutateAsync()
+      await assign.mutateAsync({ user_id: user.user_id })
+      onAnswering()
+    } catch {
+      // The message is already on screen. The server may have opened the
+      // answers in the meantime, so load where the department is now.
+      await refresh()
+    }
   }
   const add = ({ topic, text }: NewQuestionInput) => {
     addQuestion.mutate(joinQuestion(topic, text))
@@ -119,17 +136,17 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
     <>
       <StepHeading header={header}>
         <DepartmentHistoryButton sessionId={id} title={`${departmentName} questions`} />
-        {needsClient && (
+        {(needsClient || nothingToAnswer) && (
           <DepartmentShareButton
             sessionId={id}
             departmentName={departmentName}
             share={share}
             suggestedEmail={client.data?.suggested_email}
-            nothingToApprove={clientReplied && approved === 0}
+            nothingToApprove={nothingToAnswer}
             blockedReason={share ? undefined : sendBlockedReason(pending, approved)}
           />
         )}
-        {(!locked || clientReplied) && (
+        {(!locked || nothingToAnswer) && (
           <UploadQuestions
             sessionId={id}
             questions={questions}
@@ -156,7 +173,7 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
         ))}
       </ul>
 
-      {(!locked || clientReplied) && (
+      {(!locked || nothingToAnswer) && (
         <div className="mt-3">
           <AddQuestionCard
             title="Add a question"
@@ -191,10 +208,10 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
           <WorkspaceButton
             tone="primary"
             onClick={startAnswering}
-            disabled={!canStart || assign.isPending}
-            title={needsClient ? "The client's answers must be approved first" : undefined}
+            disabled={!canStart || isStarting}
+            title={needsClient ? "The client has to answer first" : undefined}
           >
-            {assign.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isStarting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Continue to answers
           </WorkspaceButton>
         )}

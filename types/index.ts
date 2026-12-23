@@ -440,6 +440,8 @@ export interface CycleSession extends SessionSummary {
   question_count: number
   pending_question_count: number
   answered_count: number
+  /** The client step; null when the questions were never sent to the client. */
+  client_status: "pending" | "responded" | "approved" | null
 }
 
 export interface Question {

@@ -1,7 +1,7 @@
 "use client"
 
 import { isGrouped, messagesOfArea } from "@/lib/conceptMessages"
-import { QuestionBody } from "@/components/ui/question-text"
+import { QuestionBody, QuestionText } from "@/components/ui/question-text"
 import { Ban, Check, Circle, FileText, MessageSquareQuote, Star } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ProsePreview } from "@/components/ui/prose-preview"
@@ -59,6 +59,7 @@ export function QuestionnaireReview({
   ownQuestionIds,
   documentName,
   documentNames = [],
+  withTopics = false,
   reader = "client",
 }: {
   questions: SurveyQuestion[]
@@ -68,6 +69,8 @@ export function QuestionnaireReview({
   documentName: string | null
   /** Department links: every supporting document, one per line. */
   documentNames?: string[]
+  /** Department links: show each question's topic as a tag. */
+  withTopics?: boolean
   /** Who is reading: the client ("your question") or the team reviewing the
    *  client's reply ("the client's question"). */
   reader?: "client" | "team"
@@ -121,7 +124,7 @@ export function QuestionnaireReview({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-foreground">
-                    <QuestionBody text={q.text} />
+                    {withTopics ? <QuestionText text={q.text} stacked /> : <QuestionBody text={q.text} />}
                     {own.has(q.id) && (
                       <span className="ml-1.5 text-xs font-normal text-indigo-600">{ownTag}</span>
                     )}

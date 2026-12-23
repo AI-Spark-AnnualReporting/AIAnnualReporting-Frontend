@@ -14,11 +14,13 @@ import { DraftStep } from "@/components/pm/departments/DraftStep"
 import { FactsStep } from "@/components/pm/departments/FactsStep"
 import { QuestionsStep } from "@/components/pm/departments/QuestionsStep"
 import { SparkOnly } from "@/components/pm/departments/SparkOnly"
+import { StepTimeline } from "@/components/pm/departments/StepTimeline"
 import { WorkspaceBar, WorkspaceButton, WorkspaceTop } from "@/components/pm/departments/WorkspaceBar"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageLoader } from "@/components/ui/spinner"
 import type { HODSession } from "@/lib/api/hod"
 import {
+  finishedSteps,
   isNotApplicable,
   nextMissingIndex,
   readStep,
@@ -26,7 +28,6 @@ import {
   type WorkspaceStep,
 } from "@/lib/departmentWorkspace"
 import { canEditSession } from "@/lib/session"
-import { cn } from "@/lib/utils"
 import type { Session } from "@/types"
 
 export default function DepartmentPage() {
@@ -159,17 +160,16 @@ function Department({
         </div>
       </div>
 
-      <StepPills
-        step={step}
-        onSelect={goTo}
-        labels={{
-          questions: `Questions ${approvedCount}/${leadQuestions.length}`,
-          answers: isReviewing ? "Answers" : `Answers ${questions.length - missing}/${questions.length}`,
-          draft: "Draft",
-          facts: "Facts",
-        }}
+      <StepTimeline
+        current={showQuestions ? "questions" : step}
+        done={finishedSteps(leadSession.status, missing, questions.length, !!leadSession.department_claims_extracted_at)}
         // The questions must be settled before anything after them can start.
-        lockedAfterQuestions={isReviewing}
+        locked={isReviewing ? ["answers", "draft", "facts"] : []}
+        counts={{
+          questions: `${approvedCount}/${leadQuestions.length}`,
+          answers: isReviewing ? undefined : `${questions.length - missing}/${questions.length}`,
+        }}
+        onSelect={goTo}
       />
     </>
   )
@@ -230,38 +230,6 @@ function Department({
           )}
         </WorkspaceBar>
       )}
-    </div>
-  )
-}
-
-function StepPills({
-  step, labels, lockedAfterQuestions, onSelect,
-}: {
-  step: WorkspaceStep
-  labels: Record<WorkspaceStep, string>
-  lockedAfterQuestions: boolean
-  onSelect: (step: WorkspaceStep) => void
-}) {
-  const shown = lockedAfterQuestions ? "questions" : step
-  return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Steps">
-      {(Object.keys(labels) as WorkspaceStep[]).map((name) => (
-        <button
-          key={name}
-          type="button"
-          aria-current={shown === name ? "step" : undefined}
-          disabled={lockedAfterQuestions && name !== "questions"}
-          onClick={() => onSelect(name)}
-          className={cn(
-            "rounded-full border px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-            shown === name
-              ? "border-[#4040c8] bg-[#4040c8] text-white"
-              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
-          )}
-        >
-          {labels[name]}
-        </button>
-      ))}
     </div>
   )
 }

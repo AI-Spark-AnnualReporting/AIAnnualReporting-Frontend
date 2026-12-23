@@ -40,7 +40,7 @@ export function DepartmentRow({ session, href }: { session: CycleSession; href: 
         <p className="mt-1.5 text-xs text-slate-500">
           {session.question_count === 0
             ? "No questions yet"
-            : `${session.answered_count} of ${session.question_count} questions done`}
+            : `${session.answered_count} of ${session.question_count} questions answered`}
         </p>
       </div>
       <Link

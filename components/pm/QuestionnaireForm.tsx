@@ -2,7 +2,7 @@
 
 import { EventTime } from "@/components/ui/event-time"
 import { useState } from "react"
-import { QuestionBody } from "@/components/ui/question-text"
+import { QuestionBody, QuestionTag } from "@/components/ui/question-text"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { SurveyQuestion } from "@/lib/api/pm"
@@ -39,6 +39,7 @@ export type {
   QuestionDrafts,
   QuestionnaireValue,
 } from "@/lib/questionnaireAnswers"
+import { TOPIC_PLACEHOLDER, editedQuestion, splitQuestion } from "@/lib/questionText"
 import { cn } from "@/lib/utils"
 import { Ban, Check, Loader2, Pencil, RotateCcw, Trash2, X } from "lucide-react"
 
@@ -94,6 +95,8 @@ export function QuestionnaireForm({
   onUndoEdit,
   showEditedBy = true,
   usedIn = "the brief",
+  reader = "team",
+  withTopics = false,
   drafts: draftsFromPage,
   onDraftsChange,
   unsavedRejectionIds,
@@ -142,6 +145,11 @@ export function QuestionnaireForm({
    *  "the brief" on the kickoff questionnaire; a department's link says
    *  "the report". */
   usedIn?: string
+  /** Who reads the form. The client's own rejections say "you" on their link. */
+  reader?: "team" | "client"
+  /** Department questions start with a topic ("Topic — question"): show it as a
+   *  tag and edit it in its own box. Kickoff questions have no topic. */
+  withTopics?: boolean
   /** Persist a rejection as it happens. The form still flips it on screen at
    *  once; this records it, so it survives a refresh and says who made it.
    *  Omitted on the client's page, which sends its rejections with the reply. */
@@ -168,10 +176,19 @@ export function QuestionnaireForm({
   const [savingDraft, setSavingDraft] = useState(false)
 
   const startEdit = (q: SurveyQuestion) => {
-    setDrafts({
-      ...drafts,
-      [q.id]: { text: q.text, options: [...(q.options ?? [])], newOption: "" },
-    })
+    const draft: QuestionDraft = { text: q.text, options: [...(q.options ?? [])], newOption: "" }
+    if (withTopics) {
+      const { topic, question } = splitQuestion(q.text)
+      draft.topic = topic ?? ""
+      draft.text = question
+    }
+    setDrafts({ ...drafts, [q.id]: draft })
+  }
+
+  /** Who rejected or edited a question, in the reader's words. */
+  const personLabel = (person: string) => {
+    if (reader === "client" && person === "client") return "you"
+    return REJECTED_BY_LABEL[person] ?? person
   }
 
   /** Change part of one open draft. */
@@ -204,8 +221,10 @@ export function QuestionnaireForm({
     const q = questions[index]
     const current = q ? drafts[q.id] : undefined
     if (!q || !current || !onEditQuestion) return
-    const { text, options } = finishDraft(current)
-    if (!text) return
+    const { text: typed, options } = finishDraft(current)
+    if (!typed) return
+    const text =
+      current.topic === undefined ? typed : editedQuestion(q.text, current.topic, typed)
 
     const answer = answers[index]
     if (answer) {
@@ -308,6 +327,9 @@ export function QuestionnaireForm({
         const longForm = isLongForm(q)
         const draft = drafts[q.id]
         const isEditing = !!draft
+        const { topic, question } = withTopics
+          ? splitQuestion(q.text)
+          : { topic: null, question: q.text }
         // One remove button per question, never both. Your own question, while
         // it can still be deleted, shows Delete; every other question (and
         // your own once it can't be deleted) shows Reject. A rejected one
@@ -342,7 +364,34 @@ export function QuestionnaireForm({
                 {i + 1}
               </span>
               <div className="min-w-0 flex-1">
-                {isEditing && draft ? (
+                {isEditing && draft && withTopics ? (
+                  // Department questions run longer and can carry guidance
+                  // below a blank line, so they need more than one line.
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={draft.topic ?? ""}
+                      aria-label={`Topic of question ${i + 1}`}
+                      placeholder={TOPIC_PLACEHOLDER}
+                      onChange={(e) => updateDraft(q.id, { topic: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") cancelDraft(q.id)
+                      }}
+                      className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground outline-none transition-colors focus:border-indigo-400"
+                    />
+                    <textarea
+                      rows={5}
+                      value={draft.text}
+                      autoFocus
+                      aria-label={`Edit question ${i + 1}`}
+                      onChange={(e) => updateDraft(q.id, { text: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") cancelDraft(q.id)
+                      }}
+                      className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-sm leading-relaxed text-foreground outline-none transition-colors focus:border-indigo-400"
+                    />
+                  </div>
+                ) : isEditing && draft ? (
                   // Saved on Save, not on blur: wording and choices go
                   // together, and Cancel has to be able to drop both.
                   <input
@@ -369,13 +418,18 @@ export function QuestionnaireForm({
                         New
                       </span>
                     )}
+                    {topic && (
+                      <div className="mb-1">
+                        <QuestionTag topic={topic} />
+                      </div>
+                    )}
                     <p
                       className={cn(
                         "font-semibold leading-snug",
                         isRejected ? "text-muted-foreground line-through" : "text-foreground",
                       )}
                     >
-                      <QuestionBody text={q.text} />
+                      <QuestionBody text={question} />
                     </p>
                   </>
                 )}
@@ -388,7 +442,7 @@ export function QuestionnaireForm({
                       : q.rejected_by
                       ? (
                         <>
-                          Rejected by {REJECTED_BY_LABEL[q.rejected_by] ?? q.rejected_by}
+                          Rejected by {personLabel(q.rejected_by)}
                           {q.rejected_at && <> <EventTime value={q.rejected_at} inSentence /></>}
                           {` — this question won't be used in ${usedIn}.`}
                         </>
@@ -412,7 +466,7 @@ export function QuestionnaireForm({
                 )}
                 {!isRejected && !isEditing && !undoable.has(q.id) && showEditedBy && q.edited_by && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Edited by {REJECTED_BY_LABEL[q.edited_by] ?? q.edited_by}
+                    Edited by {personLabel(q.edited_by)}
                     {q.edited_at && <> <EventTime value={q.edited_at} inSentence /></>}
                   </p>
                 )}

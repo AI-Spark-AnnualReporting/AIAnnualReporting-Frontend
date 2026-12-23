@@ -20,6 +20,7 @@ import {
 } from "@/lib/lang"
 import {
   canEditSession,
+  isBeforeExtraction,
   isSessionSubmitted,
   readFailedExtraction,
   rememberFailedExtraction,
@@ -77,9 +78,6 @@ const isNAAnswer = (text: string | undefined) => !!text && text.startsWith("N/A"
 const NOT_FOUND_PREFIX = "information not found in uploaded documents"
 const isNotFoundAnswer = (text: string | undefined) =>
   !!text && text.trim().toLowerCase().startsWith(NOT_FOUND_PREFIX)
-
-// Session steps before any answer extraction has run (empty = never opened).
-const STEPS_BEFORE_EXTRACTION = ["", "questions_viewed", "documents_uploaded"]
 
 // Centriyon status pill — coloured dot + label, keyed by session status.
 const SESSION_PILL: Record<string, { label: string; dot: string; text: string; bg: string }> = {
@@ -560,7 +558,7 @@ export default function SessionWorkspacePage({
   useEffect(() => {
     if (!session || autoExtractStarted.current) return
     if (clientDocuments.length === 0 || questions.length === 0 || !canEdit) return
-    if (!STEPS_BEFORE_EXTRACTION.includes(session.current_step ?? "")) return
+    if (!isBeforeExtraction(session)) return
     autoExtractStarted.current = true
     const runForClientFiles = async () => {
       setHasNewFiles(false)

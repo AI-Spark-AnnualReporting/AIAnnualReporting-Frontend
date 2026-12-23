@@ -7,6 +7,7 @@ import { InsightsCard } from "@/components/pm/departments/InsightsCard"
 import { WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
 import { QuestionBody } from "@/components/ui/question-text"
 import { useSessionDocuments, type AnswerEdits } from "@/hooks/useDepartmentWorkspace"
+import { useDeptClientShare } from "@/hooks/useHod"
 import type { HODSession } from "@/lib/api/hod"
 import { NA_ANSWER, isNotApplicable } from "@/lib/departmentWorkspace"
 import { dirOf, languageMismatchWarning } from "@/lib/lang"
@@ -42,7 +43,7 @@ export function AnswersStep({
   return (
     <>
       <DocumentsCard
-        sessionId={session.session_id}
+        session={session}
         questions={questions}
         canEdit={canEdit}
         saveAnswers={edits.commitAll}
@@ -112,6 +113,7 @@ function AnswerCard({
   session, hodSession, questions, edits, index, canEdit, onIndexChange,
 }: AnswersStepProps & { canEdit: boolean }) {
   const { data: documents } = useSessionDocuments(session.session_id)
+  const client = useDeptClientShare(session.session_id)
   const question = questions[index]
   const questionId = question.question_id
   const { topic, question: text } = splitQuestion(question.question)
@@ -126,6 +128,10 @@ function AnswerCard({
   const fromDocuments =
     stored?.extraction_status === "found" && !!answer.trim() && !edits.isDirty(questionId)
   const files = documents?.answer_sources[questionId] ?? []
+
+  // Still word for word what the client typed on their link.
+  const clientAnswer = client.data?.share?.response?.answers?.find((a) => a.question_id === questionId)
+  const fromClient = !!answer.trim() && clientAnswer?.answer.trim() === answer.trim()
 
   // At least half the questions need a real answer, as on the department's page.
   const markedCount = questions.filter((q) => isNotApplicable(edits.answerOf(q.question_id))).length
@@ -147,7 +153,12 @@ function AnswerCard({
         <QuestionBody text={text} />
       </h2>
 
-      {fromDocuments && (
+      {fromClient && (
+        <p className="mt-3 rounded-lg bg-[#4040c8]/5 px-3 py-2 text-xs font-medium text-[#4040c8]">
+          From the client. Check it before you approve.
+        </p>
+      )}
+      {fromDocuments && !fromClient && (
         <p className="mt-3 rounded-lg bg-[#4040c8]/5 px-3 py-2 text-xs font-medium text-[#4040c8]">
           Found in {files.length > 0 ? files.join(", ") : "your documents"}. Check it before you approve.
         </p>

@@ -25,7 +25,23 @@ export interface NewQuestionInput {
   options: string[] | null
 }
 
+/** The card's words. The client reads "you"; the team reads about the client. */
+const WORDS = {
+  team: {
+    howAnswered: "How will the client answer?",
+    written: "In their own words",
+    preview: "The client will see",
+  },
+  client: {
+    howAnswered: "How do you want to answer?",
+    written: "In your own words",
+    preview: "Your answer box will look like this",
+  },
+}
+
 interface AddQuestionCardProps {
+  /** Who is adding the question: our team (default), or the client on their link. */
+  reader?: "team" | "client"
   /** Called with the cleaned question. Return false to keep the card open
    *  (the save failed); anything else closes and clears it. */
   onAdd: (question: NewQuestionInput) => boolean | void | Promise<boolean | void>
@@ -60,6 +76,7 @@ interface AddQuestionCardProps {
  * message instead, so the button never looks broken.
  */
 export function AddQuestionCard({
+  reader = "team",
   onAdd,
   saveHint,
   nextNumber,
@@ -71,6 +88,7 @@ export function AddQuestionCard({
   questionPlaceholder = "e.g. Which three achievements should lead this year's report?",
   confirmMessage,
 }: AddQuestionCardProps) {
+  const words = WORDS[reader]
   const [open, setOpen] = useState(false)
   const [topic, setTopic] = useState("")
   const [text, setText] = useState("")
@@ -238,10 +256,10 @@ export function AddQuestionCard({
 
       {withChoices && (
         <div className="flex flex-col gap-2">
-          <p className="text-sm font-semibold text-foreground">How will the client answer?</p>
+          <p className="text-sm font-semibold text-foreground">{words.howAnswered}</p>
           <div className="flex flex-wrap gap-2.5">
             <AnswerTypeButton
-              label="In their own words"
+              label={words.written}
               selected={answerType === "written"}
               onClick={() => setAnswerType("written")}
             />
@@ -256,7 +274,7 @@ export function AddQuestionCard({
 
       {withChoices && answerType === "written" && (
         <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/40 p-3.5">
-          <p className="text-xs font-semibold text-muted-foreground">The client will see</p>
+          <p className="text-xs font-semibold text-muted-foreground">{words.preview}</p>
           <div className="h-14 rounded-md border border-input bg-background px-3 py-2.5 text-sm text-muted-foreground">
             Type your answer…
           </div>

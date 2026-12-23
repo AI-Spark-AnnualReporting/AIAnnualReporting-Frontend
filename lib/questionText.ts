@@ -15,6 +15,16 @@ export function joinQuestion(topic: string, question: string): string {
   return t ? `${t} — ${question.trim()}` : question.trim()
 }
 
+/** A question after an edit in separate Topic and Question boxes. When nothing
+ *  was changed it gives the original back as it was, whatever dash it used, so
+ *  Save without a change never counts as an edit. */
+export function editedQuestion(original: string, topic: string, question: string): string {
+  const before = splitQuestion(original)
+  const sameTopic = topic.trim() === (before.topic ?? "")
+  const sameQuestion = question.trim() === before.question.trim()
+  return sameTopic && sameQuestion ? original : joinQuestion(topic, question)
+}
+
 export const TOPIC_PLACEHOLDER = "Topic, e.g. Workforce Demographics"
 export const QUESTION_PLACEHOLDER = "The question itself, e.g. What is the current headcount by department?"
 

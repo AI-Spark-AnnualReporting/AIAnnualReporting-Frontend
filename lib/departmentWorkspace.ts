@@ -24,6 +24,13 @@ export function departmentFilter(status: SessionStatus): Exclude<DepartmentFilte
   return "not_started"
 }
 
+/** True when something is waiting for the PM's yes or no: a submitted draft, or
+ *  the client's reply to the questions. */
+export function waitsForReview(session: CycleSession): boolean {
+  if (session.status === "submitted") return true
+  return session.status === "hod_curation" && session.client_status === "responded"
+}
+
 /** How many of a department's questions still have no answer. */
 export function missingCount(session: CycleSession): number {
   return Math.max(0, session.question_count - session.answered_count)
@@ -34,14 +41,20 @@ export function missingText(missing: number): string {
   return `${missing} ${missing === 1 ? "answer" : "answers"} missing`
 }
 
+/** What is next while the questions are being checked and sent to the client. */
+function questionsHint(session: CycleSession): string {
+  if (session.client_status === "pending") return "Waiting on client"
+  if (session.client_status === "responded") return "Client replied, check the answers"
+  if (session.client_status === "approved") return "Ready to start answering"
+  return session.pending_question_count > 0 ? "Questions to review" : "Questions ready to send"
+}
+
 /** What the department needs next, or null when it is finished. */
 export function departmentHint(session: CycleSession): string | null {
   if (session.status === "approved") return null
   if (session.status === "submitted") return "Ready for your review"
   if (session.question_count === 0) return "Questions not ready yet"
-  if (session.status === "hod_curation") {
-    return session.pending_question_count > 0 ? "Questions to review" : "Questions ready to send"
-  }
+  if (session.status === "hod_curation") return questionsHint(session)
   const missing = missingCount(session)
   if (missing > 0) return missingText(missing)
   return "Ready to write the draft"
@@ -55,16 +68,21 @@ export function doneSteps(session: CycleSession): number {
   return missingCount(session) === 0 && session.question_count > 0 ? 2 : 1
 }
 
-/** Lower is more urgent: missing answers, then a review, then questions. */
+/** Lower is more urgent: missing answers, then a review, then questions.
+ *  8 and 9 mean there is nothing for the PM to do now. */
 function urgency(session: CycleSession): number {
   if (session.status === "approved") return 9
   if (session.status === "submitted") return 1
   if (session.question_count === 0) return 8
-  if (session.status === "hod_curation") return 2
+  if (session.status === "hod_curation") {
+    if (session.client_status === "pending") return 8
+    return session.client_status === "responded" ? 1 : 2
+  }
   return missingCount(session) > 0 ? 0 : 3
 }
 
-/** The department the bottom bar points to, or null when all are finished. */
+/** The department the bottom bar points to, or null when none needs
+ *  the PM now: finished, or waiting on the client. */
 export function nextDepartment(sessions: CycleSession[]): CycleSession | null {
   let next: CycleSession | null = null
   for (const session of sessions) {
@@ -80,6 +98,19 @@ export function startingStep(status: string): WorkspaceStep {
   if (status === "submitted") return "draft"
   if (status === "assigned" || status === "hod_curation") return "questions"
   return "answers"
+}
+
+/** The steps that get a tick on the timeline. A step counts only when its work
+ *  is finished: Answers needs every question answered, even after the draft. */
+export function finishedSteps(
+  status: string, missing: number, questionCount: number, factsAreRead: boolean,
+): WorkspaceStep[] {
+  if (status === "assigned" || status === "hod_curation") return []
+  const done: WorkspaceStep[] = ["questions"]
+  if (questionCount > 0 && missing === 0) done.push("answers")
+  if (status === "submitted" || status === "approved") done.push("draft")
+  if (status === "approved" && factsAreRead) done.push("facts")
+  return done
 }
 
 /** The step named in the address, or null when it names none. */

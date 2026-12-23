@@ -16,6 +16,7 @@ import {
   departmentFilter,
   departmentHint,
   nextDepartment,
+  waitsForReview,
   type DepartmentFilter,
 } from "@/lib/departmentWorkspace"
 import { cn } from "@/lib/utils"
@@ -97,7 +98,7 @@ function Departments({ cycleId }: { cycleId: string }) {
         <StatCard label="Done by you" value={doneByYou} />
         <StatCard
           label="Waiting for your review"
-          value={filterSessions(sessions, "submitted").length}
+          value={sessions.filter(waitsForReview).length}
           highlight
         />
         <StatCard label="Approved" value={filterSessions(sessions, "approved").length} />
