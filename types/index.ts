@@ -435,6 +435,13 @@ export interface SessionSummary {
   submitted_at?: string
 }
 
+/** One row of GET /pm/cycles/{id}/sessions. */
+export interface CycleSession extends SessionSummary {
+  question_count: number
+  pending_question_count: number
+  answered_count: number
+}
+
 export interface Question {
   question_id: string
   question: string
@@ -448,6 +455,8 @@ export interface Answer {
   question: string
   answer: string
   ai_suggestion?: string | null
+  /** "found" while the answer is still the one read from the documents. */
+  extraction_status?: string | null
   answered_at?: string
 }
 

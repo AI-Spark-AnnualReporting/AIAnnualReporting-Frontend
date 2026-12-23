@@ -53,7 +53,7 @@ import {
   ArrowLeft, Bell, FileText, Eye, Loader2, Download,
   AlertTriangle, BookOpen, CheckCircle2, Clock, RefreshCw, Sparkles,
   FileUp, Zap, AlertOctagon, BellRing, Trophy, ShieldAlert,
-  ListChecks, ClipboardCheck, Hammer, ArrowRight, Calendar, X, Target, ListTree, ScanSearch,
+  ListChecks, ClipboardCheck, Hammer, ArrowRight, Calendar, X, Target, ListTree, ScanSearch, Building2,
 } from "lucide-react"
 import Link from "next/link"
 import { deptLeadLabel } from "@/lib/utils"
@@ -891,6 +891,16 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                   <Button variant="outline">
                     <ListChecks className="mr-2 h-4 w-4" />
                     View Questions
+                  </Button>
+                </Link>
+              )}
+              {/* Spark's own PM does the department and lead work from here. A
+                  client PM keeps the page as it was. */}
+              {isSparkUser && questionsGenerated && (
+                <Link href={`/pm/cycles/${id}/departments`}>
+                  <Button variant="outline">
+                    <Building2 className="mr-2 h-4 w-4" />
+                    View Departments
                   </Button>
                 </Link>
               )}

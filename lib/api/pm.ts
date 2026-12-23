@@ -5,7 +5,7 @@ import {
   BuildReadiness, CycleReportSection,
   PlanResponse, ReportTheme, AvailableOptionalSection,
   AssemblyReadiness, FinalReport, ReportApproval, SectionMode,
-  ContentLanguage, WritingStyle, DeliveryMode, BaseTextSource,
+  ContentLanguage, WritingStyle, DeliveryMode, BaseTextSource, CycleSession,
 } from "@/types"
 
 /** Batch 1: what one "Drafted for you" section starts from. */
@@ -1315,6 +1315,12 @@ export const pmApi = {
    */
   getSession: async (sessionId: string): Promise<{ success: boolean; session: Session }> => {
     const { data } = await apiClient.get(`/pm/sessions/${sessionId}`)
+    return data
+  },
+
+  /** Every department of a cycle, with its question and answer counts. */
+  cycleSessions: async (cycleId: string): Promise<{ sessions: CycleSession[]; total: number }> => {
+    const { data } = await apiClient.get(`/pm/cycles/${cycleId}/sessions`)
     return data
   },
 

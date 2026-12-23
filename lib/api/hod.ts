@@ -61,6 +61,8 @@ export interface HODSession {
   // response: GET /hod/sessions/{id} selects the whole session row.
   department_claims?: DepartmentClaim[] | null
   department_claims_extracted_at?: string | null
+  /** Insight cards, the PM's own text included (id "manual"). */
+  additional_insights?: { items?: { id: string; summary: string }[] } | null
   hod_user_id?: string | null
   user_id?: string | null
   /** When the HOD sent the questions on (Assign & send); null while still in review. */
