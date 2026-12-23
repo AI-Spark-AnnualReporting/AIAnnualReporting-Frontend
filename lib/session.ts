@@ -59,6 +59,17 @@ export function hasDraft(session: DraftFields | undefined): boolean {
   return draftContent(session).trim().length > 0
 }
 
+// ── Forward action on the Headings page ─────────────────────────────────────
+export type DraftAction = "generate" | "open" | "rebuild"
+
+/** What the Headings page button does: write the first draft, open the
+ *  existing one, or rewrite it because a heading was renamed. */
+export function draftAction(draftExists: boolean, outlineEdited: boolean): DraftAction {
+  if (!draftExists) return "generate"
+  if (outlineEdited) return "rebuild"
+  return "open"
+}
+
 // ── Staleness ───────────────────────────────────────────────────────────────
 // The flow is non-linear, so "I edited my answers after this was built" is a
 // normal thing to do rather than an error — but nothing downstream rebuilds

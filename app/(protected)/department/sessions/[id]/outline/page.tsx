@@ -18,6 +18,8 @@ import {
   isSessionSubmitted,
   hasDraft,
   isOutlineStale,
+  draftAction,
+  type DraftAction,
 } from "@/lib/session"
 import { OutlineHeadingCard } from "./OutlineHeadingCard"
 import { OutlineBuildLoader } from "@/components/department/outline-build-loader"
@@ -36,6 +38,12 @@ import {
   FileText,
 } from "lucide-react"
 import { toast } from "sonner"
+
+const DRAFT_ACTION_LABELS: Record<DraftAction, string> = {
+  generate: "Generate draft",
+  open: "Open draft",
+  rebuild: "Rebuild draft",
+}
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -60,10 +68,16 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
     savingRef.current = savingCount
   }, [savingCount])
 
-  // Set once the user renames any heading/subheading this visit. Continue uses
-  // it to decide whether the draft needs rebuilding: a rename changes what the
-  // draft should say, an untouched outline doesn't. Reset after a rebuild.
+  // Set once the user renames any heading/subheading this visit: a rename
+  // changes what the draft should say, an untouched outline doesn't. Reset after
+  // a rebuild. The state updates the button label; the ref lets handleContinue
+  // read the latest value after it has waited for saves.
   const outlineEditedRef = useRef(false)
+  const [outlineEdited, setOutlineEdited] = useState(false)
+  const markOutlineEdited = (edited: boolean) => {
+    outlineEditedRef.current = edited
+    setOutlineEdited(edited)
+  }
 
   const [regenOpen, setRegenOpen] = useState(false)
   // Only shown when generation failed and there is no outline yet.
@@ -77,6 +91,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
   const editable = canEditSession(session?.status) && (outlineData?.editable ?? true)
   const hasAnswers = (session?.answers ?? []).some((a) => a.answer && a.answer.trim().length > 0)
   const draftExists = hasDraft(session)
+  const shownAction = draftAction(draftExists, outlineEdited)
 
   const runGenerate = async () => {
     setGenError(false)
@@ -123,7 +138,14 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
     // or the user renamed a heading/subheading since it was built. An untouched
     // outline just opens the existing draft — no needless LLM regeneration, and
     // no clobbering of the user's draft edits.
-    const needsDraft = !draftExists || outlineEditedRef.current
+    const action = draftAction(draftExists, outlineEditedRef.current)
+    // A rename was still saving when "Open draft" was clicked. Stay here so the
+    // user sees "Rebuild draft" before anything rewrites their draft.
+    if (shownAction === "open" && action === "rebuild") {
+      toast.info("Heading saved. Your draft needs a rebuild to match it.")
+      return
+    }
+    const needsDraft = action !== "open"
     if (needsDraft && draftCredits.reason) {
       toast.error("Not enough AI credits", { description: draftCredits.reason })
       return
@@ -132,7 +154,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
     try {
       if (needsDraft) {
         await generateDraft.mutateAsync(id)
-        outlineEditedRef.current = false
+        markOutlineEdited(false)
       }
       router.push(`/department/sessions/${id}/draft`)
     } catch (err) {
@@ -168,7 +190,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       {showLoader && <OutlineBuildLoader />}
-      {/* Continue can (re)build the draft before routing to it — cover the screen
+      {/* The footer button can (re)build the draft before routing to it — cover the screen
           with the draft loader for that wait, same as the outline build. */}
       {generateDraft.isPending && <DraftBuildLoader />}
 
@@ -193,7 +215,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
             </p>
           </div>
         </div>
-        {/* Editable users reach the draft via Continue below; a locked (submitted)
+        {/* Editable users reach the draft via the button below; a locked (submitted)
             viewer has no footer, so this is their only way through to it. */}
         {draftExists && !editable && (
           <Link href={`/department/sessions/${id}/draft`} className="shrink-0">
@@ -272,12 +294,12 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
               isRtl={isRtl}
               readOnly={!editable}
               onLocked={() => refetchOutline()}
-              onEdited={() => (outlineEditedRef.current = true)}
+              onEdited={() => markOutlineEdited(true)}
             />
           ))}
 
           {/* Only editable sessions get the footer; a locked one reaches the
-              draft via the header's "View Draft". Continue is the single forward
+              draft via the header's "View Draft". This is the single forward
               action — it (re)builds the draft only when needed (see handleContinue)
               and otherwise just opens it. */}
           {editable && (
@@ -303,7 +325,7 @@ export default function OutlinePage({ params }: { params: Promise<{ id: string }
                 ) : (
                   <ArrowRight className="mr-2 h-4 w-4" />
                 )}
-                Continue
+                {DRAFT_ACTION_LABELS[shownAction]}
               </Button>
             </div>
           )}

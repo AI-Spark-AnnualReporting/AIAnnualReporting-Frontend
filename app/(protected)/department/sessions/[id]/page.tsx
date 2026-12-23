@@ -913,8 +913,8 @@ export default function SessionWorkspacePage({
             <LayoutGrid className="mr-2 h-4 w-4" /> Overview
           </Button>
 
-          {/* One forward action for the whole flow: Continue → the headings step,
-              which then continues to the draft. Gated on having a real answer to
+          {/* One forward action for the whole flow: this → the headings step,
+              which then leads to the draft. Gated on having a real answer to
               build from, not on canEdit — a submitted user may still walk through
               and view what they sent. */}
           <Button
@@ -928,7 +928,8 @@ export default function SessionWorkspacePage({
             }
           >
             <ListTree className="mr-2 h-4 w-4" />
-            Continue
+            {/* The headings page builds the headings on arrival if there are none. */}
+            {canEdit && !session.content_outline ? "Build headings" : "Open headings"}
           </Button>
         </div>
 

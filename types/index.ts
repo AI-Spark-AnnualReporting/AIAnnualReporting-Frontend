@@ -486,6 +486,8 @@ export interface Session {
   answers_updated_at?: string | null
   outline_generated_at?: string | null
   draft_generated_at?: string | null
+  // The headings built from the answers; null until they are generated.
+  content_outline?: SessionOutline | null
   // Position in the department flow. Informational only: editing is gated on
   // session status (see lib/session.ts), never on this.
   step?: string
