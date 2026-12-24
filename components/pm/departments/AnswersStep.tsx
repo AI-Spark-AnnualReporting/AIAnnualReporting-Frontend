@@ -1,15 +1,19 @@
 "use client"
 
-import { ChevronLeft, ChevronRight } from "lucide-react"
-import { AskDepartment } from "@/components/pm/departments/AskDepartment"
-import { DocumentsCard } from "@/components/pm/departments/DocumentsCard"
-import { InsightsCard } from "@/components/pm/departments/InsightsCard"
+import {
+  ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Info, Wand2,
+} from "lucide-react"
+import { toast } from "sonner"
+import {
+  ImproveWithAi, questionLabel, useImproveRequests, type ImproveRequests,
+} from "@/components/pm/departments/ImproveWithAi"
 import { WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
+import { ProsePreview } from "@/components/ui/prose-preview"
 import { QuestionBody } from "@/components/ui/question-text"
 import { useSessionDocuments, type AnswerEdits } from "@/hooks/useDepartmentWorkspace"
 import { useDeptClientShare } from "@/hooks/useHod"
-import type { HODSession } from "@/lib/api/hod"
-import { NA_ANSWER, isNotApplicable } from "@/lib/departmentWorkspace"
+import { copyTextToClipboard } from "@/lib/copyText"
+import { NA_ANSWER, isNotApplicable, isNotFoundAnswer } from "@/lib/departmentWorkspace"
 import { dirOf, languageMismatchWarning } from "@/lib/lang"
 import { splitQuestion } from "@/lib/questionText"
 import { canEditSession } from "@/lib/session"
@@ -18,7 +22,6 @@ import type { Question, Session } from "@/types"
 
 interface AnswersStepProps {
   session: Session
-  hodSession: HODSession
   questions: Question[]
   edits: AnswerEdits
   index: number
@@ -26,11 +29,11 @@ interface AnswersStepProps {
 }
 
 /** Step 2. The question list on the left, one answer at a time on the right. */
-export function AnswersStep({
-  session, hodSession, questions, edits, index, onIndexChange,
-}: AnswersStepProps) {
+export function AnswersStep({ session, questions, edits, index, onIndexChange }: AnswersStepProps) {
   const canEdit = canEditSession(session.status)
   const current = questions[index]
+  // Kept here, above the answer cards, so an AI reply outlives its card.
+  const improveRequests = useImproveRequests(session.session_id)
 
   if (!current) {
     return (
@@ -42,32 +45,29 @@ export function AnswersStep({
 
   return (
     <>
-      <DocumentsCard
-        session={session}
-        questions={questions}
-        canEdit={canEdit}
-        saveAnswers={edits.commitAll}
-      />
-      <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-        <QuestionList questions={questions} edits={edits} index={index} onSelect={onIndexChange} />
-        <div className="min-w-0">
-          <AnswerCard
-            key={current.question_id}
-            session={session}
-            hodSession={hodSession}
-            questions={questions}
-            edits={edits}
-            index={index}
-            canEdit={canEdit}
-            onIndexChange={onIndexChange}
-          />
-          <InsightsCard session={hodSession} canEdit={canEdit} />
+
+      <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
+          <QuestionList questions={questions} edits={edits} index={index} onSelect={onIndexChange} />
+          <div className="min-w-0">
+            <AnswerCard
+              key={current.question_id}
+              session={session}
+              questions={questions}
+              edits={edits}
+              index={index}
+              canEdit={canEdit}
+              onIndexChange={onIndexChange}
+              improveRequests={improveRequests}
+            />
+          </div>
         </div>
-      </div>
     </>
   )
 }
 
+/** The questions on the left. On wide screens it stays beside the answer card
+ *  while the page scrolls, and fits between the pinned header (title, steps and
+ *  toolbar, about 10.5rem) and the bottom of the window. */
 function QuestionList({
   questions, edits, index, onSelect,
 }: {
@@ -77,7 +77,10 @@ function QuestionList({
   onSelect: (index: number) => void
 }) {
   return (
-    <nav aria-label="Questions" className="max-h-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 lg:max-h-[36rem]">
+    <nav
+      aria-label="Questions"
+      className="max-h-80 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 lg:sticky lg:top-[10.5rem] lg:max-h-[calc(100vh-12rem)]"
+    >
       {questions.map((question, position) => {
         const done = !!edits.answerOf(question.question_id).trim()
         const { topic, question: text } = splitQuestion(question.question)
@@ -89,19 +92,13 @@ function QuestionList({
             aria-current={selected ? "true" : undefined}
             onClick={() => onSelect(position)}
             className={cn(
-              "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-start text-sm transition-colors",
-              selected ? "bg-[#4040c8]/10 font-bold text-[#4040c8]" : "text-slate-700 hover:bg-slate-50",
+              "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13px] leading-snug transition-colors",
+              selected ? "bg-[#4040c8]/10 font-semibold text-[#4040c8]" : "text-slate-700 hover:bg-slate-50",
             )}
           >
-            <span className="min-w-0 truncate" dir="auto">{position + 1}. {topic ?? text}</span>
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                done ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700",
-              )}
-            >
-              {done ? "Done" : "Missing"}
-            </span>
+            <span className="mt-px w-5 shrink-0 text-end text-xs tabular-nums text-slate-400">{position + 1}</span>
+            <span className="line-clamp-2 min-w-0 flex-1" dir="auto">{topic ?? text}</span>
+            <StatusMark done={done} />
           </button>
         )
       })}
@@ -109,9 +106,32 @@ function QuestionList({
   )
 }
 
+/** A small green tick for an answered question, an amber dot for a missing one. */
+function StatusMark({ done }: { done: boolean }) {
+  if (done) {
+    return (
+      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+        <Check className="h-2.5 w-2.5" strokeWidth={3} aria-label="Done" />
+      </span>
+    )
+  }
+  return (
+    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-label="Missing">
+      <span className="h-2 w-2 rounded-full bg-amber-400" />
+    </span>
+  )
+}
+
+/** Copy a text and say whether it worked. */
+async function copyAnswerText(text: string): Promise<void> {
+  const copied = await copyTextToClipboard(text)
+  if (copied) toast.success("Copied")
+  else toast.error("Couldn't copy. Select the text and copy it by hand.")
+}
+
 function AnswerCard({
-  session, hodSession, questions, edits, index, canEdit, onIndexChange,
-}: AnswersStepProps & { canEdit: boolean }) {
+  session, questions, edits, index, canEdit, onIndexChange, improveRequests,
+}: AnswersStepProps & { canEdit: boolean; improveRequests: ImproveRequests }) {
   const { data: documents } = useSessionDocuments(session.session_id)
   const client = useDeptClientShare(session.session_id)
   const question = questions[index]
@@ -123,10 +143,10 @@ function AnswerCard({
     ? null
     : languageMismatchWarning(answer, session.content_language ?? "english")
 
-  // Still exactly what was read from the documents: nobody has checked it yet.
+  // What reading the documents wrote for this question, before anyone edited it.
   const stored = session.answers.find((a) => a.question_id === questionId)
-  const fromDocuments =
-    stored?.extraction_status === "found" && !!answer.trim() && !edits.isDirty(questionId)
+  const fromDocuments = stored?.extraction_status === "found" && !!stored.answer?.trim() && !isNotFoundAnswer(stored.answer)
+  const notFound = isNotFoundAnswer(stored?.answer) && !answer.trim()
   const files = documents?.answer_sources[questionId] ?? []
 
   // Still word for word what the client typed on their link.
@@ -136,6 +156,13 @@ function AnswerCard({
   // At least half the questions need a real answer, as on the department's page.
   const markedCount = questions.filter((q) => isNotApplicable(edits.answerOf(q.question_id))).length
   const canMarkNotApplicable = markedCount < Math.floor(questions.length / 2)
+
+  /** Put a text in the answer box and save it. */
+  const applyAsAnswer = async (value: string) => {
+    if (!value.trim()) return
+    const saved = await edits.commit(questionId, value)
+    if (saved) toast.success("Applied to your answer below")
+  }
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -158,11 +185,13 @@ function AnswerCard({
           From the client. Check it before you approve.
         </p>
       )}
-      {fromDocuments && !fromClient && (
-        <p className="mt-3 rounded-lg bg-[#4040c8]/5 px-3 py-2 text-xs font-medium text-[#4040c8]">
-          Found in {files.length > 0 ? files.join(", ") : "your documents"}. Check it before you approve.
-        </p>
-      )}
+      <SourceCard
+        documentAnswer={fromDocuments && !fromClient ? stored?.answer ?? "" : null}
+        files={files}
+        notFound={notFound}
+        canEdit={canEdit}
+        onUse={(value) => void applyAsAnswer(value)}
+      />
 
       <label htmlFor={`answer-${questionId}`} className="mt-4 block text-xs font-bold text-slate-600">
         Answer
@@ -182,11 +211,6 @@ function AnswerCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
-          <AskDepartment
-            session={hodSession}
-            departmentName={session.department_name}
-            question={question.question}
-          />
           {canEdit && notApplicable && (
             <WorkspaceButton onClick={() => void edits.commit(questionId, "")}>
               Undo not applicable
@@ -203,6 +227,15 @@ function AnswerCard({
           )}
         </div>
         <div className="flex gap-2">
+          {canEdit && (
+            <ImproveWithAi
+              questionId={questionId}
+              requests={improveRequests}
+              questionLabel={questionLabel(question, index)}
+              currentAnswer={answer}
+              onUse={(value) => edits.commit(questionId, value)}
+            />
+          )}
           <WorkspaceButton onClick={() => onIndexChange(index - 1)} disabled={index === 0}>
             <ChevronLeft className="h-3.5 w-3.5" /> Previous
           </WorkspaceButton>
@@ -216,6 +249,75 @@ function AnswerCard({
         </div>
       </div>
     </section>
+  )
+}
+
+/**
+ * The card above the answer box, as on the department's page: the answer read
+ * from the documents, else "Information not found". Nothing when neither applies.
+ * The AI's "improve" reply shows in the floating Improve with AI panel instead.
+ */
+function SourceCard({
+  documentAnswer, files, notFound, canEdit, onUse,
+}: {
+  documentAnswer: string | null
+  files: string[]
+  notFound: boolean
+  canEdit: boolean
+  onUse: (value: string) => void
+}) {
+  if (documentAnswer) {
+    const where = files.length > 0 ? files.join(", ") : "your documents"
+    return (
+      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
+        <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <Wand2 className="h-3.5 w-3.5 text-[#4040c8]" /> Answer from your documents
+          <span className="truncate font-normal normal-case tracking-normal">· {where}</span>
+        </p>
+        <ProsePreview content={documentAnswer} className="text-sm leading-relaxed text-slate-700" />
+        {canEdit && (
+          <div className="mt-2.5 flex items-center gap-4 border-t border-slate-200 pt-2">
+            <CardLink tone="primary" onClick={() => onUse(documentAnswer)}>
+              <ArrowUpRight className="h-3.5 w-3.5" /> Use as answer
+            </CardLink>
+            <CardLink onClick={() => void copyAnswerText(documentAnswer)}>
+              <Copy className="h-3 w-3" /> Copy
+            </CardLink>
+          </div>
+        )}
+      </div>
+    )
+  }
+  if (notFound) {
+    return (
+      <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <div>
+          <p className="text-sm font-semibold text-amber-900">Information not found in this document</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-amber-700">
+            The AI couldn&apos;t find an answer to this question in the uploaded documents. Please answer it manually below.
+          </p>
+        </div>
+      </div>
+    )
+  }
+  return null
+}
+
+/** A small text button inside a source card. */
+function CardLink({
+  tone = "plain", className, ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "primary" | "plain" }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex items-center gap-1.5 text-xs",
+        tone === "primary" ? "font-semibold text-[#4040c8] hover:underline" : "text-slate-500 hover:text-slate-700",
+        className,
+      )}
+      {...props}
+    />
   )
 }
 

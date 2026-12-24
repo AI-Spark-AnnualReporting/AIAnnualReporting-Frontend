@@ -81,23 +81,6 @@ export function useReloadAfterQuestionEdits(sessionId: string): void {
   }, [writing, sessionId, qc])
 }
 
-const INSIGHT_SAVE_KEY = (sessionId: string) => ["session", sessionId, "save-insight"]
-
-/** Save the PM's own insight text. */
-export function useSaveManualInsight(sessionId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (text: string) => departmentApi.saveManualInsight(sessionId, text),
-    mutationKey: INSIGHT_SAVE_KEY(sessionId),
-    // One at a time, so an older save can't land after a newer one.
-    scope: { id: `manual-insight-${sessionId}` },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: QUERY_KEYS.HOD_SESSION(sessionId) })
-      qc.invalidateQueries({ queryKey: ["session", sessionId, "additional-insights"] })
-    },
-  })
-}
-
 function useSaveAnswer(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -264,10 +247,6 @@ export function useDraftWriter(
     try {
       const saved = await saveAnswers()
       if (!saved) return
-      // Insight text typed just before the click must be in the draft too.
-      while (qc.isMutating({ mutationKey: INSIGHT_SAVE_KEY(id) }) > 0) {
-        await new Promise((done) => setTimeout(done, 60))
-      }
       const hasOutline = await buildOutlineIfNeeded()
       if (hasOutline) await writeDraft.mutateAsync(id)
     } catch {

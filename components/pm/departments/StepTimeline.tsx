@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 const LABELS: Record<WorkspaceStep, string> = {
   questions: "Questions",
   answers: "Answers",
+  headings: "Headings",
   draft: "Draft",
   facts: "Facts",
 }
@@ -87,8 +88,10 @@ function TimelineStep({
       <span className={cn("flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] text-[11px] font-semibold transition-colors", circle)}>
         {isDone ? <Check className="h-3 w-3" strokeWidth={3} aria-label="Done" /> : number}
       </span>
-      <span className={cn("whitespace-nowrap text-[11px] leading-tight", name)}>{label}</span>
-      {count && <span className="text-[10px] leading-tight text-[#6b7189]">{count}</span>}
+      <span className={cn("whitespace-nowrap text-[11px] leading-tight", name)}>
+        {label}
+        {count && <span className="ms-1 font-normal text-[#6b7189]">{count}</span>}
+      </span>
     </button>
   )
 }

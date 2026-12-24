@@ -11,9 +11,9 @@ export type DepartmentFilter =
   | "needs_changes"
   | "approved"
 
-export type WorkspaceStep = "questions" | "answers" | "draft" | "facts"
+export type WorkspaceStep = "questions" | "answers" | "headings" | "draft" | "facts"
 
-export const WORKSPACE_STEPS: readonly WorkspaceStep[] = ["questions", "answers", "draft", "facts"]
+export const WORKSPACE_STEPS: readonly WorkspaceStep[] = ["questions", "answers", "headings", "draft", "facts"]
 
 /** The filter pill a department belongs under. */
 export function departmentFilter(status: SessionStatus): Exclude<DepartmentFilter, "all"> {
@@ -101,14 +101,19 @@ export function startingStep(status: string): WorkspaceStep {
 }
 
 /** The steps that get a tick on the timeline. A step counts only when its work
- *  is finished: Answers needs every question answered, even after the draft. */
+ *  is finished: Answers needs every question answered, even after the draft;
+ *  Headings needs headings built from the latest answers (`headingsReady`), or
+ *  a submitted / approved department, whose headings are locked and were used. */
 export function finishedSteps(
   status: string, missing: number, questionCount: number, factsAreRead: boolean,
+  headingsReady = false,
 ): WorkspaceStep[] {
   if (status === "assigned" || status === "hod_curation") return []
   const done: WorkspaceStep[] = ["questions"]
   if (questionCount > 0 && missing === 0) done.push("answers")
-  if (status === "submitted" || status === "approved") done.push("draft")
+  const draftIsIn = status === "submitted" || status === "approved"
+  if (headingsReady || draftIsIn) done.push("headings")
+  if (draftIsIn) done.push("draft")
   if (status === "approved" && factsAreRead) done.push("facts")
   return done
 }
@@ -128,6 +133,12 @@ const NOT_FOUND_PREFIX = "information not found in uploaded documents"
 /** True for a "Not applicable" answer. */
 export function isNotApplicable(answer: string): boolean {
   return answer.startsWith("N/A")
+}
+
+/** True when reading the documents found nothing for this question. */
+export function isNotFoundAnswer(answer: string | null | undefined): boolean {
+  if (!answer) return false
+  return answer.trim().toLowerCase().startsWith(NOT_FOUND_PREFIX)
 }
 
 /** The answer to show: the "not found" marker from extraction counts as empty. */

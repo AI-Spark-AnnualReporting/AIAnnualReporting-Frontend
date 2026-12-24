@@ -5,17 +5,24 @@ import { cn } from "@/lib/utils"
  *  PM page's own padding (AppShell), so nothing shows beside or above it. */
 export function WorkspaceTop({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky top-0 z-30 -mx-8 -mt-8 mb-2 bg-[#f2f3fa] px-8 pb-3 pt-6">{children}</div>
+    <div className="sticky top-0 z-30 -mx-8 -mt-8 mb-4 border-b border-slate-200/70 bg-[#f2f3fa] px-8 pb-3 pt-4">
+      {children}
+    </div>
   )
 }
 
-/** The bar that stays at the bottom: what is left to do, and the next buttons. */
+/** The bar that stays at the bottom: what is left to do, and the next buttons.
+ *  The empty block after it lets the page scroll its last lines above the bar,
+ *  so the bar never hides them. */
 export function WorkspaceBar({ message, children }: { message: ReactNode; children?: ReactNode }) {
   return (
-    <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-lg">
-      <p className="min-w-0 flex-1 basis-60 text-sm font-semibold text-slate-700">{message}</p>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
-    </div>
+    <>
+      <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur">
+        <p className="min-w-0 flex-1 basis-60 text-sm font-semibold text-slate-700">{message}</p>
+        <div className="flex flex-wrap items-center gap-2">{children}</div>
+      </div>
+      <div aria-hidden className="h-4" />
+    </>
   )
 }
 

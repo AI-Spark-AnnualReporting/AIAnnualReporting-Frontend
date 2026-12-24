@@ -4,13 +4,15 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, ArrowRight } from "lucide-react"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAnswerEdits, useDraftWriter } from "@/hooks/useDepartmentWorkspace"
 import { useHODSession } from "@/hooks/useHod"
 import { useSession } from "@/hooks/useSessions"
 import { AnswersStep } from "@/components/pm/departments/AnswersStep"
+import { AnswersToolbar } from "@/components/pm/departments/AnswersToolbar"
 import { DraftStep } from "@/components/pm/departments/DraftStep"
+import { HeadingsStep } from "@/components/pm/departments/HeadingsStep"
 import { FactsStep } from "@/components/pm/departments/FactsStep"
 import { QuestionsStep } from "@/components/pm/departments/QuestionsStep"
 import { SparkOnly } from "@/components/pm/departments/SparkOnly"
@@ -27,7 +29,7 @@ import {
   startingStep,
   type WorkspaceStep,
 } from "@/lib/departmentWorkspace"
-import { canEditSession } from "@/lib/session"
+import { canEditSession, isOutlineStale } from "@/lib/session"
 import type { Session } from "@/types"
 
 export default function DepartmentPage() {
@@ -104,6 +106,8 @@ function Department({
   const { user } = useAuth()
   const edits = useAnswerEdits(session.session_id, session)
   const [index, setIndex] = useState(0)
+  // The spot in the pinned header where the Draft step puts its buttons.
+  const [draftActionsSlot, setDraftActionsSlot] = useState<HTMLDivElement | null>(null)
 
   const leadQuestions = useMemo(() => inOrder(leadSession.questions), [leadSession.questions])
   const questions = useMemo(() => inOrder(session.questions), [session.questions])
@@ -129,42 +133,48 @@ function Department({
     if (next !== null) setIndex(next)
     goTo("answers")
   }
-  const openDraft = () => {
-    goTo("draft")
-    if (!writer.draftExists && writer.canWrite) void writer.write()
+  // Every way forward from the answers goes through the headings, as on the
+  // department's own page. Answers are saved first, so the headings use them.
+  const openHeadings = async () => {
+    const saved = await edits.commitAll()
+    if (saved) goTo("headings")
   }
 
   const departmentName = session.department_name
   const assignee = leadSession.users?.full_name
   const someoneElse = !!assignee && !!leadSession.user_id && leadSession.user_id !== user?.user_id
-  const showAnswerBar =
-    canEditSession(session.status) && (step === "questions" || step === "answers")
+  // On the Answers step these buttons sit in the pinned toolbar instead.
+  const showAnswerBar = canEditSession(session.status) && step === "questions"
 
   const showQuestions = step === "questions" || isReviewing
+  // The Answers step's buttons sit in the pinned area, so they stay in view.
+  const showToolbar = !isReviewing && step === "answers" && questions.length > 0
+  const canEdit = canEditSession(session.status)
   const header = (
     <>
-      <div className="mb-4 flex items-start gap-3">
+      <div className="mb-3 flex items-center gap-2">
         <Link
           href={`/pm/cycles/${cycleId}/departments`}
           aria-label="Back to departments"
-          className="mt-0.5 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+          className="rounded-lg p-1 text-slate-500 hover:bg-slate-200/60"
         >
-          <ArrowLeft className="h-5 w-5" />
+          <ArrowLeft className="h-4 w-4" />
         </Link>
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-extrabold text-[#1A1D2E]">{departmentName}</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {leadSession.reporting_cycles?.cycle_name}
-            {someoneElse && ` · Assigned to ${assignee}`}
-          </p>
-        </div>
+        <h1 className="min-w-0 truncate text-lg font-extrabold text-[#1A1D2E]">{departmentName}</h1>
+        <p className="min-w-0 truncate text-sm text-slate-500">
+          · {leadSession.reporting_cycles?.cycle_name}
+          {someoneElse && ` · Assigned to ${assignee}`}
+        </p>
       </div>
 
       <StepTimeline
         current={showQuestions ? "questions" : step}
-        done={finishedSteps(leadSession.status, missing, questions.length, !!leadSession.department_claims_extracted_at)}
+        done={finishedSteps(
+          leadSession.status, missing, questions.length, !!leadSession.department_claims_extracted_at,
+          !!session.outline_generated_at && !isOutlineStale(session),
+        )}
         // The questions must be settled before anything after them can start.
-        locked={isReviewing ? ["answers", "draft", "facts"] : []}
+        locked={isReviewing ? ["answers", "headings", "draft", "facts"] : []}
         counts={{
           questions: `${approvedCount}/${leadQuestions.length}`,
           answers: isReviewing ? undefined : `${questions.length - missing}/${questions.length}`,
@@ -176,7 +186,30 @@ function Department({
 
   return (
     <div className="pb-6">
-      {!showQuestions && <WorkspaceTop>{header}</WorkspaceTop>}
+      {!showQuestions && (
+        <WorkspaceTop>
+          {header}
+          {showToolbar && (
+            <AnswersToolbar
+              session={session}
+              questions={questions}
+              canEdit={canEdit}
+              saveAnswers={edits.commitAll}
+              draftButtons={
+                <DraftButtons
+                  missing={missing}
+                  hasAnswers={hasAnswers}
+                  onOpenHeadings={() => void openHeadings()}
+                  onNextMissing={goToNextMissing}
+                />
+              }
+            />
+          )}
+          {!isReviewing && step === "draft" && (
+            <div ref={setDraftActionsSlot} className="mt-3 flex flex-wrap items-center justify-end gap-2" />
+          )}
+        </WorkspaceTop>
+      )}
 
       {showQuestions && (
         <QuestionsStep
@@ -190,18 +223,23 @@ function Department({
       {!isReviewing && step === "answers" && (
         <AnswersStep
           session={session}
-          hodSession={leadSession}
           questions={questions}
           edits={edits}
           index={shownIndex}
           onIndexChange={setIndex}
         />
       )}
+      {!isReviewing && step === "headings" && (
+        <HeadingsStep session={session} hasAnswers={hasAnswers} onOpenDraft={() => goTo("draft")} />
+      )}
       {!isReviewing && step === "draft" && (
         <DraftStep
+          actionsSlot={draftActionsSlot}
+          assignedToSomeoneElse={someoneElse}
           session={session}
           hasAnswers={hasAnswers}
           writer={writer}
+          onOpenHeadings={() => goTo("headings")}
           onApproved={() => goTo("facts")}
         />
       )}
@@ -217,7 +255,7 @@ function Department({
         >
           <WorkspaceButton
             tone={missing === 0 ? "primary" : "plain"}
-            onClick={openDraft}
+            onClick={() => void openHeadings()}
             disabled={!hasAnswers}
             title={hasAnswers ? undefined : "Answer at least one question first"}
           >
@@ -231,5 +269,34 @@ function Department({
         </WorkspaceBar>
       )}
     </div>
+  )
+}
+
+/** The toolbar's end on the Answers step: "Go to next missing" (only when some
+ *  are missing) and "Next: Headings", which saves every answer first. */
+function DraftButtons({
+  missing, hasAnswers, onOpenHeadings, onNextMissing,
+}: {
+  missing: number
+  hasAnswers: boolean
+  onOpenHeadings: () => void
+  onNextMissing: () => void
+}) {
+  return (
+    <>
+      {missing > 0 && (
+        <WorkspaceButton onClick={onNextMissing} title="Go to next missing answer">
+          {missing} missing · Go to next
+        </WorkspaceButton>
+      )}
+      <WorkspaceButton
+        tone="primary"
+        onClick={onOpenHeadings}
+        disabled={!hasAnswers}
+        title={hasAnswers ? undefined : "Answer at least one question first"}
+      >
+        Next: Headings <ArrowRight className="h-3.5 w-3.5" />
+      </WorkspaceButton>
+    </>
   )
 }

@@ -237,18 +237,6 @@ export const departmentApi = {
     return data
   },
 
-  // Save the Spark PM's own insight text (Spark only). Blank removes it.
-  saveManualInsight: async (
-    sessionId: string,
-    text: string
-  ): Promise<AdditionalInsightsResponse> => {
-    const { data } = await apiClient.put(
-      `/department/sessions/${sessionId}/additional-insights/manual`,
-      { text }
-    )
-    return data
-  },
-
   getSessionDocuments: async (sessionId: string): Promise<SessionDocumentsResponse> => {
     const { data } = await apiClient.get(`/department/sessions/${sessionId}/documents`)
     return data
