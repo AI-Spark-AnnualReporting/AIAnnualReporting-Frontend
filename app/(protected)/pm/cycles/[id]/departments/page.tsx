@@ -3,10 +3,9 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, Loader2 } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { useAuth } from "@/contexts/AuthContext"
 import { useCycleSessions } from "@/hooks/useDepartmentWorkspace"
-import { usePMCycleDashboard, useSetQuestionsDeadline } from "@/hooks/useSessions"
 import { DepartmentRow } from "@/components/pm/departments/DepartmentRow"
 import { SparkOnly } from "@/components/pm/departments/SparkOnly"
 import { WorkspaceBar, WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
@@ -90,7 +89,6 @@ function Departments({ cycleId }: { cycleId: string }) {
             </p>
           </div>
         </div>
-        <AnswersDue cycleId={cycleId} />
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -152,44 +150,6 @@ function StatCard({ label, value, highlight }: { label: string; value: number; h
     <div className={cn("rounded-2xl border p-4", amber ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white")}>
       <p className={cn("text-xs font-semibold", amber ? "text-amber-700" : "text-slate-500")}>{label}</p>
       <p className={cn("mt-1 text-2xl font-extrabold", amber ? "text-amber-700" : "text-[#1A1D2E]")}>{value}</p>
-    </div>
-  )
-}
-
-/** The date answers are due. Saved with a button, not on every change: each
- *  save notifies the departments. */
-function AnswersDue({ cycleId }: { cycleId: string }) {
-  const { data } = usePMCycleDashboard(cycleId)
-  const setDeadline = useSetQuestionsDeadline(cycleId)
-  const [picked, setPicked] = useState<string | null>(null)
-
-  const cycle = (data as { cycle?: { questions_deadline?: string | null } } | undefined)?.cycle
-  const saved = cycle?.questions_deadline?.slice(0, 10) ?? ""
-  const value = picked ?? saved
-  const changed = value !== "" && value !== saved
-
-  return (
-    <div className="flex items-center gap-2">
-      <label htmlFor="answers-due" className="text-xs font-semibold text-slate-500">
-        Answers due
-      </label>
-      <input
-        id="answers-due"
-        type="date"
-        value={value}
-        onChange={(event) => setPicked(event.target.value)}
-        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#1A1D2E] outline-none focus:border-[#4040c8] focus:ring-2 focus:ring-[#4040c8]/20"
-      />
-      {changed && (
-        <WorkspaceButton
-          tone="primary"
-          disabled={setDeadline.isPending}
-          onClick={() => setDeadline.mutate(value)}
-        >
-          {setDeadline.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save
-        </WorkspaceButton>
-      )}
     </div>
   )
 }

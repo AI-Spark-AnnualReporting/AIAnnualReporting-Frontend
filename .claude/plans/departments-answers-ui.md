@@ -95,3 +95,6 @@ Backend: `app/api/routes/department.py`, `app/schemas/session.py`, `app/services
 
 ## Update 2026-12-24: no "Answers approved" toast in the workspace
 - `useReviewAnswers(sessionId, { quietApproval })` (hooks/useHod.ts). The workspace's Draft step passes it, since the Facts loader shows the approval worked. The HOD review page and "Sent back for changes" toast are unchanged.
+
+## Update 2026-12-24: "Answers due" box removed from the Departments page
+- It was a third copy of the cycle's questions deadline (added on this branch in `1425e4d`). The deadline stays on the cycle page (Questions Deadline card, Update) and the kickoff screen. Same endpoint, nothing else changes.
