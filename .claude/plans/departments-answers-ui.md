@@ -88,3 +88,10 @@ Backend: `app/api/routes/department.py`, `app/schemas/session.py`, `app/services
 
 ## Update 2026-12-24: "Extracting facts" loader on the Facts step
 - While the facts are read after approval, `FactsStep` shows the app's `AiLoadingOverlay` (same as "Extracting your answers"): title "Extracting facts", 4 steps, ~30 s. When read, it briefly shows "Your facts are ready" / "No facts found", then the list. Polling (4 s), the 3-minute stop and "Read them again" are unchanged; already-read departments show no loader.
+
+## Update 2026-12-24: facts count as read only after the latest approval
+- The server keeps the old `department_claims_extracted_at` on a re-approval until new facts are written. `factsReadSinceApproval` (FactsStep.tsx) treats facts as read only when that time is on or after `reviewed_at`; used by the Facts step (loader, no stale list) and the Facts tick in the timeline.
+- Test data: Operations (`session_d816289318bac76c`, cycle test1) reset to submitted with facts cleared, to test the loader.
+
+## Update 2026-12-24: no "Answers approved" toast in the workspace
+- `useReviewAnswers(sessionId, { quietApproval })` (hooks/useHod.ts). The workspace's Draft step passes it, since the Facts loader shows the approval worked. The HOD review page and "Sent back for changes" toast are unchanged.

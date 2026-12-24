@@ -218,7 +218,12 @@ export function useApplyQuestionUpload(sessionId: string, afterAssign: boolean) 
   })
 }
 
-export function useReviewAnswers(sessionId: string) {
+/**
+ * Approve a submitted session, or send it back.
+ * `quietApproval`: skip the "Answers approved" toast, for screens that show
+ * their own sign (the PM workspace opens the "Extracting facts" loader).
+ */
+export function useReviewAnswers(sessionId: string, options: { quietApproval?: boolean } = {}) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: { action: "approved" | "reopened"; review_notes?: string }) =>
@@ -226,7 +231,11 @@ export function useReviewAnswers(sessionId: string) {
     onSuccess: (session, vars) => {
       qc.setQueryData(QUERY_KEYS.HOD_SESSION(sessionId), session)
       qc.invalidateQueries({ queryKey: ["hod", "sessions"] })
-      toast.success(vars.action === "approved" ? "Answers approved" : "Sent back for changes")
+      if (vars.action === "approved") {
+        if (!options.quietApproval) toast.success("Answers approved")
+      } else {
+        toast.success("Sent back for changes")
+      }
     },
     onError: (err: { message?: string }) => toast.error(err?.message || "Failed to submit review"),
   })

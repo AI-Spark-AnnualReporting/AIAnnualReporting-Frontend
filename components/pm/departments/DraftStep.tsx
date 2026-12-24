@@ -126,7 +126,8 @@ function DraftEditor({
   const saveDraft = useSaveDraft()
   const finalize = useFinalizeSession()
   const adjustTone = useAdjustTone()
-  const review = useReviewAnswers(id)
+  // No "approved" toast: the Facts step's loader shows it worked.
+  const review = useReviewAnswers(id, { quietApproval: true })
   // Approving runs an AI step on the server.
   const approveCredits = useAiStep("annual.documents")
   // The PM did the work themselves: one "Approve draft" instead of Submit then Approve.
@@ -354,7 +355,7 @@ function ReviewActions({
   assignedToSomeoneElse: boolean
   onApproved: () => void
 }) {
-  const review = useReviewAnswers(sessionId)
+  const review = useReviewAnswers(sessionId, { quietApproval: true })
   const refresh = useRefreshDepartment(sessionId)
   // Both actions run an AI step on the server.
   const credits = useAiStep("annual.documents")

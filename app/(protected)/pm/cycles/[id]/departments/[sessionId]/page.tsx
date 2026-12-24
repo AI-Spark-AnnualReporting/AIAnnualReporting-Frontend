@@ -13,7 +13,7 @@ import { AnswersStep } from "@/components/pm/departments/AnswersStep"
 import { AnswersToolbar } from "@/components/pm/departments/AnswersToolbar"
 import { DraftStep } from "@/components/pm/departments/DraftStep"
 import { HeadingsStep } from "@/components/pm/departments/HeadingsStep"
-import { FactsStep } from "@/components/pm/departments/FactsStep"
+import { FactsStep, factsReadSinceApproval } from "@/components/pm/departments/FactsStep"
 import { QuestionsStep } from "@/components/pm/departments/QuestionsStep"
 import { SparkOnly } from "@/components/pm/departments/SparkOnly"
 import { StepTimeline } from "@/components/pm/departments/StepTimeline"
@@ -170,7 +170,7 @@ function Department({
       <StepTimeline
         current={showQuestions ? "questions" : step}
         done={finishedSteps(
-          leadSession.status, missing, questions.length, !!leadSession.department_claims_extracted_at,
+          leadSession.status, missing, questions.length, factsReadSinceApproval(leadSession),
           !!session.outline_generated_at && !isOutlineStale(session),
         )}
         // The questions must be settled before anything after them can start.

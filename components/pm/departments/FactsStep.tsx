@@ -23,10 +23,23 @@ const LOADER_STEPS = [
   "Checking the facts",
 ]
 
+/**
+ * True when the facts were read after the latest approval. On a re-approval
+ * the server keeps the old "read at" time until the new facts are written, so
+ * a time before the approval means the new facts are still being read.
+ */
+export function factsReadSinceApproval(session: HODSession): boolean {
+  const readAt = session.department_claims_extracted_at
+  if (!readAt) return false
+  if (!session.reviewed_at) return true
+  return new Date(readAt).getTime() >= new Date(session.reviewed_at).getTime()
+}
+
 /** Step 4. The facts read from the answers once the department is approved. */
 export function FactsStep({ session, onRefetch }: { session: HODSession; onRefetch: () => void }) {
-  const facts = session.department_claims ?? []
-  const isRead = !!session.department_claims_extracted_at
+  const isRead = factsReadSinceApproval(session)
+  // Facts from before the latest approval are old: wait for the new ones.
+  const facts = isRead ? session.department_claims ?? [] : []
   const isWaiting = session.status === "approved" && !isRead
   const [stopped, setStopped] = useState(false)
   // The full-screen loader shows while the facts are read, then briefly says
