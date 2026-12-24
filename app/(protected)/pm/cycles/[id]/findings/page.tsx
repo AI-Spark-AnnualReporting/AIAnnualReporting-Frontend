@@ -9,8 +9,8 @@ import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
-  ChevronRight,
   Loader2,
   Lock,
   ScanSearch,
@@ -35,7 +35,7 @@ import {
 import { QUERY_KEYS } from "@/lib/constants";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePMCycleDashboard } from "@/hooks/useSessions";
-import { PageHeader } from "@/components/ui/page-header";
+import { WorkspaceTop } from "@/components/pm/departments/WorkspaceBar";
 import { PageLoader } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
@@ -154,12 +154,16 @@ export default function CycleFindingsPage({
           ? "everything has been handled"
           : "no problems found";
 
+  // "Last analyzed" sits on the same line, so the header stays one block.
+  const lastAnalyzed = !locked && data?.checked_at ? (
+    <> · Last analyzed <EventTime value={data.checked_at} inSentence withTime /></>
+  ) : null;
   const description = cycleName ? (
-    `${cycleName} — ${suffix}`
+    <>{cycleName} — {suffix}{lastAnalyzed}</>
   ) : (
     <span className="flex items-center gap-2">
       <Skeleton className="h-3.5 w-28" />
-      <span>— {suffix}</span>
+      <span>— {suffix}{lastAnalyzed}</span>
     </span>
   );
 
@@ -167,64 +171,63 @@ export default function CycleFindingsPage({
     <div className="space-y-6">
       {check.isPending && <DraftCheckLoader />}
 
-      <div className="flex items-start gap-3">
-        <Link href={`/pm/cycles/${id}`}>
-          <Button variant="outline" size="icon" className="mt-0.5 shrink-0">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-        </Link>
-        <PageHeader
-          className="flex-1"
-          title="Draft Findings"
-          description={description}
-          action={
-            <>
-              {!locked && (
-                <Button
-                  variant="outline"
-                  onClick={() => check.mutate()}
-                  disabled={check.isPending || saving || mustHandleFirst || checkCredits.blocked}
-                  title={
-                    mustHandleFirst
-                      ? `Handle the ${tally.open} open finding${tally.open === 1 ? "" : "s"} before analyzing again.`
-                      : checkCredits.reason ?? undefined
-                  }
-                >
-                  {check.isPending || saving ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : mustHandleFirst ? (
-                    <Lock className="mr-2 h-4 w-4" />
-                  ) : (
-                    <ScanSearch className="mr-2 h-4 w-4" />
-                  )}
-                  {check.isPending
-                    ? "Analyzing…"
-                    : saving
-                      ? "Saving your changes…"
-                      : neverChecked
-                        ? "Analyze"
-                        : "Analyze again"}
-                </Button>
-              )}
-              <OpenBuilderButton
-                cycleId={id}
-                canBuild={!!readiness?.can_build}
-                destination={
-                  readiness ? pickReportBuilderDestination(id, readiness) : null
+      {/* Pinned while the page scrolls: the title, the buttons and how far
+          the PM is, so Open Report Builder and what is left stay in view. */}
+      <WorkspaceTop>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href={`/pm/cycles/${id}`} aria-label="Back to the cycle">
+            <Button variant="outline" size="icon" className="shrink-0">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <div className="min-w-0 flex-[999_1_320px]">
+            <h1 className="text-2xl font-extrabold text-[#1A1D2E]">Draft Findings</h1>
+            <div className="mt-0.5 text-sm text-slate-500">{description}</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!locked && findings.length > 0 && <SaveStatus saving={saving} />}
+            {!locked && (
+              <Button
+                variant="outline"
+                onClick={() => check.mutate()}
+                disabled={check.isPending || saving || mustHandleFirst || checkCredits.blocked}
+                title={
+                  mustHandleFirst
+                    ? `Handle the ${tally.open} open finding${tally.open === 1 ? "" : "s"} before analyzing again.`
+                    : checkCredits.reason ?? undefined
                 }
-                // From the screen, not the server's open_count, which lags
-                // until saves finish: locking while a click is still saving
-                // made the server refuse that save.
-                openCount={tally.open}
-                saving={saving}
-                neverChecked={neverChecked}
-                locked={locked}
-                findingCount={findings.length}
-              />
-            </>
-          }
-        />
-      </div>
+              >
+                {check.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : mustHandleFirst ? (
+                  <Lock className="mr-2 h-4 w-4" />
+                ) : (
+                  <ScanSearch className="mr-2 h-4 w-4" />
+                )}
+                {check.isPending ? "Analyzing…" : neverChecked ? "Analyze" : "Analyze again"}
+              </Button>
+            )}
+            <OpenBuilderButton
+              cycleId={id}
+              canBuild={!!readiness?.can_build}
+              destination={
+                readiness ? pickReportBuilderDestination(id, readiness) : null
+              }
+              // From the screen, not the server's open_count, which lags
+              // until saves finish: locking while a click is still saving
+              // made the server refuse that save.
+              openCount={tally.open}
+              saving={saving}
+              neverChecked={neverChecked}
+              locked={locked}
+              findingCount={findings.length}
+            />
+          </div>
+        </div>
+        {!locked && findings.length > 0 && (
+          <FindingsProgress done={doneCount} total={findings.length} tally={tally} />
+        )}
+      </WorkspaceTop>
 
       {addedLater.length > 0 && (
         <DepartmentAddedBanner
@@ -244,13 +247,7 @@ export default function CycleFindingsPage({
             record — the report has been built from this text.
           </p>
         </div>
-      ) : (
-        data?.checked_at && (
-          <p className="text-xs text-muted-foreground">
-            Last analyzed <EventTime value={data.checked_at} inSentence withTime />.
-          </p>
-        )
-      )}
+      ) : null}
 
       {!locked && shortFacts.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
@@ -269,15 +266,6 @@ export default function CycleFindingsPage({
             </Button>
           </Link>
         </div>
-      )}
-
-      {!locked && findings.length > 0 && tally.open > 0 && (
-        <FindingsProgress
-          done={doneCount}
-          total={findings.length}
-          tally={tally}
-          saving={saving}
-        />
       )}
 
       {findings.length === 0 ? (
@@ -327,9 +315,8 @@ export default function CycleFindingsPage({
         // away - 72 struck-through cards read as work still to do.
         <AllHandled
           total={findings.length}
-          tally={tally}
           saving={saving}
-          list={<DraftFindingsPanel cycleId={id} findings={findings} scroll={false} />}
+          list={<DraftFindingsPanel cycleId={id} findings={findings} />}
         />
       ) : (
         <DraftFindingsPanel cycleId={id} findings={findings} locked={locked} />
@@ -338,21 +325,20 @@ export default function CycleFindingsPage({
   );
 }
 
-/* Every finding handled: a green "ready to build" summary, the counts, and
-   the handled findings folded away (still there to look back at or undo). */
+/* Every finding handled: a green "ready to build" line, then the list, whose
+   handled findings are folded under "Done" (still there to look back or undo).
+   The counts are in the header's progress. */
 function AllHandled({
   total,
-  tally,
   saving,
   list,
 }: {
   total: number;
-  tally: { corrected: number; removed: number; accepted: number };
   saving: boolean;
   list: React.ReactNode;
 }) {
   return (
-    <div className="space-y-4 pb-10">
+    <div className="space-y-4">
       <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-5 py-4">
         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
         <div className="min-w-0">
@@ -366,81 +352,65 @@ function AllHandled({
           </p>
         </div>
       </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Count n={tally.corrected} label="Corrected" className="text-blue-600" />
-        <Count n={tally.removed} label="Removed" className="text-rose-600" />
-        <Count n={tally.accepted} label="Looks right" className="text-emerald-600" />
-      </div>
-
-      <details open className="group rounded-2xl border border-slate-200 bg-white">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3.5 text-sm font-semibold text-[#1A1D2E]">
-          <span className="flex items-center gap-2">
-            <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-90" />
-            Show the {total} handled finding{total === 1 ? "" : "s"}
-          </span>
-          <span className="text-xs font-medium text-slate-500">look back or undo</span>
-        </summary>
-        <div className="border-t border-slate-100 p-4">{list}</div>
-      </details>
+      {list}
     </div>
   );
 }
 
-function Count({ n, label, className }: { n: number; label: string; className: string }) {
+/* One status for every click on the page: saves are queued, so the PM sees
+   when the last one has landed. */
+function SaveStatus({ saving }: { saving: boolean }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <p className={`text-2xl font-extrabold tabular-nums ${className}`}>{n}</p>
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-    </div>
+    <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500">
+      {saving ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Check className="h-3.5 w-3.5 text-emerald-600" />
+      )}
+      {saving ? "Saving your changes…" : "All changes saved"}
+    </span>
   );
 }
 
-/* How far the PM is through the findings, in the Validation page's blue box.
-   Analyze again unlocks when every one is handled. */
+/* How far the PM is through the findings, inside the pinned header.
+   Analyze again and the Report Builder unlock when every one is handled. */
 function FindingsProgress({
   done,
   total,
   tally,
-  saving,
 }: {
   done: number;
   total: number;
   tally: { open: number; corrected: number; removed: number; accepted: number };
-  saving: boolean;
 }) {
-  const parts = [
-    `${tally.corrected} corrected`,
-    `${tally.removed} removed`,
-    `${tally.accepted} looks right`,
-  ];
-  if (tally.open > 0) parts.push(`${tally.open} still open`);
+  const hint =
+    tally.open > 0
+      ? `Analyze again and the Report Builder unlock when all ${total} are done`
+      : "You can analyze again to confirm your fixes, or open the Report Builder";
   return (
-    <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-4">
-      <div className="min-w-0 flex-[999_1_320px]">
-        <p className="text-sm font-bold text-blue-900">
-          {tally.open === 0 ? "All findings dealt with" : "Work through the findings"}
-          <span className="font-semibold tabular-nums text-blue-800">
-            {" "}· {done} of {total} done
-          </span>
-        </p>
-        <div className="mb-1.5 mt-2 h-1.5 max-w-[520px] overflow-hidden rounded-full bg-blue-100">
-          <div
-            className="h-full rounded-full bg-blue-600 transition-[width]"
-            style={{ width: `${Math.round((done / total) * 100)}%` }}
-          />
-        </div>
-        <p className="text-xs tabular-nums text-blue-800">{parts.join(" · ")}</p>
-        <p className="mt-0.5 text-sm text-blue-800">
-          {saving
-            ? "Saving your changes…"
-            : tally.open > 0
-              ? `Edit, remove or mark each one "Looks right". Analyze again unlocks when all ${total} are done.`
-              : "You can analyze again to confirm your fixes, or open the Report Builder."}
-        </p>
+    <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <p className="text-sm font-bold">
+        <span className="tabular-nums text-[#4040c8]">{done} of {total} done</span>
+        <span className="font-medium text-slate-500"> · {hint}</span>
+      </p>
+      <div className="h-1.5 min-w-[160px] flex-1 overflow-hidden rounded-full bg-[#4040c8]/10">
+        <div
+          className="h-full rounded-full bg-[#4040c8] transition-[width]"
+          style={{ width: `${Math.round((done / total) * 100)}%` }}
+        />
+      </div>
+      <div className="flex flex-wrap gap-2 text-xs font-semibold tabular-nums">
+        {tally.open > 0 && <CountPill n={tally.open} label="open" className="bg-amber-50 text-amber-800" />}
+        <CountPill n={tally.corrected} label="corrected" className="bg-[#4040c8]/10 text-[#3434a8]" />
+        <CountPill n={tally.removed} label="removed" className="bg-rose-50 text-rose-700" />
+        <CountPill n={tally.accepted} label="looks right" className="bg-emerald-50 text-emerald-800" />
       </div>
     </div>
   );
+}
+
+function CountPill({ n, label, className }: { n: number; label: string; className: string }) {
+  return <span className={`rounded-full px-2.5 py-1 ${className}`}>{n} {label}</span>;
 }
 
 /* Three states, in order of the PM's journey.
