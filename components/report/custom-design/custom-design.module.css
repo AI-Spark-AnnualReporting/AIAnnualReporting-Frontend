@@ -235,6 +235,50 @@
   transform: translateX(28px);
   transition: opacity 130ms ease, transform 170ms var(--cd-leave), visibility 0s 170ms;
 }
+/* The board's links sit in the top bar, centred between the way back and the kit. The kit floats over
+   the bar, so its width is kept free here. In a narrow centre they drop to a row of their own. */
+.centre {
+  container: centre / inline-size;
+}
+.linksPlace {
+  padding-inline-end: 244px;
+  transition: padding 280ms var(--cd-settle);
+}
+.topBar:has(~ .kitLive) .linksPlace { padding-inline-end: 292px; }
+.topBar:has(~ .kitOpen) .linksPlace { padding-inline-end: 376px; }
+.boardScroll {
+  --cd-under-bar: 84px;
+  padding-top: var(--cd-under-bar);
+}
+.boardPart {
+  scroll-margin-top: var(--cd-under-bar);
+}
+@container centre (max-width: 860px) {
+  .topBar .linksPlace.linksPlace {
+    position: absolute;
+    inset: 54px 0 auto;
+    padding: 0;
+  }
+  .boardScroll { --cd-under-bar: 136px; }
+}
+
+/* Soft ends, only where there is more to slide to. */
+@property --cd-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --cd-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  .linksRow {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--cd-start), #000 calc(100% - var(--cd-end)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--cd-start), #000 calc(100% - var(--cd-end)), transparent);
+    animation: cd-ends linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes cd-ends {
+  0% { --cd-start: 0px; --cd-end: 32px; }
+  12%, 88% { --cd-start: 32px; --cd-end: 32px; }
+  100% { --cd-start: 32px; --cd-end: 0px; }
+}
+
 .links {
   background: rgb(255 255 255 / 0.82);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -617,7 +661,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .kit, .kitGrow, .kitBody, .kitOpen .kitBody, .face, .board, .boardLeaving, .pages, .progressFill, .ringFill, .swatch,
-  .stripe, .turn, .soft {
+  .stripe, .turn, .soft, .linksPlace {
     transition: opacity 160ms ease, color 160ms ease;
   }
   .kitBody, .faceAway, .boardLeaving, .pagesBehind { transform: none; filter: none; }

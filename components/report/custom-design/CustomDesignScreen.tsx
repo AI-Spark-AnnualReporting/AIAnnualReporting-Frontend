@@ -55,6 +55,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const [chatOpen, setChatOpen] = useState(true)
   const [kitOpen, setKitOpen] = useState(true)
   const pagesRef = useRef<HTMLDivElement | null>(null)
+  const [linksPlace, setLinksPlace] = useState<HTMLElement | null>(null)
   const brandReady = brandRowOf(useDesignKit(cycleId).data)?.state === "ready"
   const talk = useDesignTalk(cycleId, brandReady, () => setChatOpen(true))
   const board = useBoardView(
@@ -95,7 +96,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
         <DesignChatPanel cycleId={cycleId} talk={talk} files={files} onChooseQuestion={chooseQuestion} open={chatOpen} onHide={() => showChat(false)} />
 
-        <main className="relative min-w-0 flex-1" aria-label="Design concept">
+        <main className={cn(kitStyles.centre, "relative min-w-0 flex-1")} aria-label="Design concept">
           <div
             ref={pagesRef}
             tabIndex={-1}
@@ -127,15 +128,15 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
           {/* Made ready unseen once the guideline is, and kept, so opening it is instant. */}
           {(board.open || boardWaiting) && (
             <div inert={!board.open} className={cn(kitStyles.board, !board.open && kitStyles.boardLeaving, "absolute inset-0")}>
-              <BrandBoard cycleId={cycleId} target={board.target} talk={talk} />
+              <BrandBoard cycleId={cycleId} target={board.target} talk={talk} linksPlace={board.open ? linksPlace : null} />
             </div>
           )}
 
           <div aria-hidden className={styles.edgeTop} />
 
-          {/* Top row: the way back (it names where it goes), where am I, and the chat when hidden. The kit island sits top right. */}
-          <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2">
-            <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
+          {/* Top row: the way back (it names where it goes), where am I, the chat when hidden, and the board's links in the middle of what's left. The kit island sits top right. */}
+          <div className={cn(kitStyles.topBar, "pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2")}>
+            <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 shrink-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
               <button
                 type="button"
                 onClick={goBack}
@@ -177,6 +178,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
               </button>
             )}
 
+            <div ref={setLinksPlace} className={cn(kitStyles.linksPlace, "flex min-w-0 flex-1 justify-center")} />
           </div>
 
           <DesignKitPanel

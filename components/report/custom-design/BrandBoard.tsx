@@ -14,6 +14,7 @@
  */
 
 import { Check, ChevronDown, CornerUpLeft, Pipette, X } from "lucide-react"
+import { createPortal } from "react-dom"
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
@@ -64,6 +65,8 @@ interface BrandBoardProps {
   cycleId: string
   target: BoardTarget
   talk: DesignTalk
+  /** The place in the top bar for the links to the board's parts; none while the board is away. */
+  linksPlace: HTMLElement | null
 }
 
 /**
@@ -71,7 +74,7 @@ interface BrandBoardProps {
  *
  * @param props see BrandBoardProps
  */
-export function BrandBoard({ cycleId, target, talk }: BrandBoardProps) {
+export function BrandBoard({ cycleId, target, talk, linksPlace }: BrandBoardProps) {
   const board = useBrandBoard(cycleId, true)
   const [sheet, setSheet] = useState<number | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
@@ -89,9 +92,9 @@ export function BrandBoard({ cycleId, target, talk }: BrandBoardProps) {
 
   return (
     <div ref={scroller} tabIndex={-1} aria-label="Brand board"
-      className="absolute inset-0 overflow-auto overscroll-contain bg-[#e8eaef] px-5 pb-24 pt-[84px] outline-none sm:px-8">
+      className={cn(styles.boardScroll, "absolute inset-0 overflow-auto overscroll-contain bg-[#e8eaef] px-5 pb-24 outline-none sm:px-8")}>
       <div className="mx-auto w-full max-w-[980px]">
-        {ready && <SectionLinks scroller={scroller} />}
+        {ready && <SectionLinks scroller={scroller} place={linksPlace} />}
         {board.isLoading && <p className="text-[13px] text-slate-500">Laying out your brand…</p>}
         {board.isError && (
           <p role="alert" className="text-[13px] text-red-600">
@@ -134,8 +137,8 @@ function goTo(box: HTMLElement, target: BoardTarget, glide: boolean): void {
   else box.scrollTo({ top: 0, behavior })
 }
 
-/** The floating row of links to the board's parts; the one in view is marked. */
-function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
+/** The row of links to the board's parts, drawn in the top bar; the one in view is marked. */
+function SectionLinks({ scroller, place }: { scroller: RefObject<HTMLDivElement | null>; place: HTMLElement | null }) {
   const [present, setPresent] = useState<BoardSection[]>([])
   const [current, setCurrent] = useState<BoardSection | null>(null)
   const row = useRef<HTMLDivElement | null>(null)
@@ -144,9 +147,11 @@ function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null>
     const box = scroller.current
     if (!box) return
     const parts = Array.from(box.querySelectorAll<HTMLElement>("[data-board]"))
-    /** The last part whose top has passed under the links; the final one once the end is reached. */
+    /** The last part whose top has passed under the top bar; the final one once the end is reached. */
     const look = () => {
-      const line = box.getBoundingClientRect().top + 170
+      // Where a clicked part comes to rest (its scroll margin, which depends on the width), and a little more.
+      const rest = parts[0] ? parseFloat(getComputedStyle(parts[0]).scrollMarginTop) : 0
+      const line = box.getBoundingClientRect().top + rest + 34
       const passed = parts.filter((part) => part.getBoundingClientRect().top <= line)
       const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4
       const part = atEnd ? parts[parts.length - 1] : passed[passed.length - 1]
@@ -165,24 +170,26 @@ function SectionLinks({ scroller }: { scroller: RefObject<HTMLDivElement | null>
   useEffect(() => {
     const link = row.current?.querySelector<HTMLElement>("[aria-current]")
     if (link && row.current) row.current.scrollTo({ left: link.offsetLeft - row.current.clientWidth / 2 + link.clientWidth / 2, behavior: "smooth" })
-  }, [current])
+  }, [current, place])
 
   const go = (key: BoardSection) => {
     if (scroller.current) goTo(scroller.current, { section: key }, true)
   }
 
-  return (
-    <nav aria-label="Parts of the Brand board" className={cn(styles.links, "sticky top-0 z-20 -mt-1 mb-9 w-fit max-w-full rounded-full")}>
-      <div ref={row} className={cn(styles.strip, "relative flex gap-0.5 overflow-x-auto rounded-full p-1")}>
+  if (!place) return null
+  return createPortal(
+    <nav aria-label="Parts of the Brand board" className={cn(styles.links, styles.centreIn, "pointer-events-auto min-w-0 max-w-full rounded-full")}>
+      <div ref={row} className={cn(styles.strip, styles.linksRow, "relative flex h-[46px] gap-0.5 overflow-x-auto rounded-full p-1")}>
         {BOARD_SECTIONS.filter((section) => present.includes(section.key)).map((section) => (
           <button key={section.key} type="button" onClick={() => go(section.key)} aria-current={current === section.key ? "true" : undefined}
-            className={cn(styles.press, "shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50",
+            className={cn(styles.press, "shrink-0 rounded-full px-2 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50",
               current === section.key ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-900")}>
             {section.name}
           </button>
         ))}
       </div>
-    </nav>
+    </nav>,
+    place,
   )
 }
 
@@ -510,7 +517,7 @@ function LogoGroup({ title, hint, count, startOpen, children }: {
 
 function Section({ at, title, style, children }: { at: BoardSection; title: string; style: CSSProperties; children: ReactNode }) {
   return (
-    <section data-board={at} className={cn(styles.rise, "scroll-mt-[136px]")} style={style}>
+    <section data-board={at} className={cn(styles.rise, styles.boardPart)} style={style}>
       <h3 className="mb-4 text-[20px] font-semibold tracking-[-0.016em] text-slate-900">{title}</h3>
       {children}
     </section>
