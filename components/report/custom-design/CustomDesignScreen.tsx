@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils"
 
 import { brandRowOf, useDesignKit } from "@/hooks/useDesignKit"
 import { useDesignTalk } from "@/hooks/useDesignTalk"
+import { useKitFiles } from "@/hooks/useKitMaterials"
 import { BrandBoard, type BoardTarget, type OpenBoard } from "./BrandBoard"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
@@ -40,6 +41,9 @@ const SPREADS: { pages: string; name: string; left: string; right: string }[] = 
   { pages: "9 | 10", name: "Infographics", left: "Key figures", right: "Key figures" },
   { pages: "11 | 12", name: "Financials", left: "Financial statements", right: "Financial statements" },
 ]
+
+/** Under this width (px) the open kit lies over the widened chat. */
+const KIT_COVERS_CHAT_BELOW = 900
 
 /**
  * The whole screen.
@@ -59,6 +63,8 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
     () => { talk.stopChoosing(); setKitOpen(true); pagesRef.current?.focus({ preventScroll: true }) },
   )
 
+  // Here, above both: a font can be added from the kit and from the chat.
+  const files = useKitFiles(cycleId)
   const boardWaiting = useWhenIdle(brandReady)
 
   useQuietNextBadge()
@@ -67,6 +73,12 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   const chooseQuestion = () => {
     talk.startChoosing()
     board.show("questions")
+  }
+
+  /** From the kit, which would cover the chat in a small window. */
+  const chooseFonts = (from: HTMLElement) => {
+    talk.answerFonts(from)
+    if (window.innerWidth < KIT_COVERS_CHAT_BELOW) setKitOpen(false)
   }
 
   const goBack = () => (board.open ? board.hide() : router.push(`/pm/cycles/${cycleId}/create-design`))
@@ -81,7 +93,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   return (
     <div className={cn(styles.preview, kitStyles.root, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
-        <DesignChatPanel cycleId={cycleId} talk={talk} onChooseQuestion={chooseQuestion} open={chatOpen} onHide={() => showChat(false)} />
+        <DesignChatPanel cycleId={cycleId} talk={talk} files={files} onChooseQuestion={chooseQuestion} open={chatOpen} onHide={() => showChat(false)} />
 
         <main className="relative min-w-0 flex-1" aria-label="Design concept">
           <div
@@ -173,6 +185,8 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
             onOpen={() => setKitOpen(true)}
             onHide={() => setKitOpen(false)}
             onOpenBoard={board.show}
+            files={files}
+            onChooseFonts={chooseFonts}
           />
         </main>
       </div>

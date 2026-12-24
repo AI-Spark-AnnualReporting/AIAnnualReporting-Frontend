@@ -1,16 +1,21 @@
 /**
  * Pure helpers for answering in the design team's chat. No React here, so it is
- * easy to test. Only the brand guideline's questions use it now; the same reply
- * can later be about anything on the board.
- * Plan: Centriton/.claude/plans/design/answer-in-chat.md
+ * easy to test. A reply is about one of the brand guideline's questions, or about
+ * which font does which job.
+ * Plans: Centriton/.claude/plans/design/answer-in-chat.md and fonts-in-chat.md
  */
 
-export type AnswerKind = "text" | "option" | "decide" | "colour"
+export type AnswerKind = "text" | "option" | "decide" | "colour" | "font"
+
+/** The jobs a font is chosen for. */
+export type FontRole = "headings" | "body"
 
 export interface QuestionAnswer {
   text: string
   kind: AnswerKind
   answered_at: string
+  /** The chosen font, when one was picked from its card. */
+  family?: string | null
   /** What A, B… stood for on screen when this was written. */
   letters?: LetterMeaning[]
 }
@@ -54,6 +59,8 @@ export interface OpenQuestion {
   options?: string[]
   sheets?: number[]
   answer?: QuestionAnswer | null
+  /** Set when this asks which font does a job, not one of the guideline's questions. */
+  role?: FontRole
 }
 
 export const YOU_DECIDE = "You decide"
@@ -171,4 +178,19 @@ export function letterSpots(regions: Box[], width: number, height: number): { x:
     placed.push(spot)
   }
   return placed
+}
+
+export type FontQuestion = OpenQuestion & { role: FontRole }
+
+/** The two font questions, with the answers saved for this report. */
+export function fontQuestions(choice: Partial<Record<FontRole, QuestionAnswer | null>> | undefined): FontQuestion[] {
+  return [
+    // A colon never appears in the guideline's own keys, so these can't clash with them.
+    { key: "font:headings", role: "headings", item: "Headings", question: "Which font is for headings?", answer: choice?.headings ?? null },
+    { key: "font:body", role: "body", item: "Body text", question: "Which font is for body text?", answer: choice?.body ?? null },
+  ]
+}
+
+export function isFontQuestion(question: OpenQuestion): question is FontQuestion {
+  return question.role !== undefined
 }

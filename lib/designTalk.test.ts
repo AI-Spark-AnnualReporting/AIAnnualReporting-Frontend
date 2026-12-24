@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { answeredInOrder, coloursAskedAbout, createLiveText, lettersMentioned, letterSpots, type Box, mainColour, meaningWords, quickOptions, unanswered, usableBox } from "./designTalk.ts"
+import { answeredInOrder, coloursAskedAbout, createLiveText, fontQuestions, isFontQuestion, lettersMentioned, letterSpots, type Box, mainColour, meaningWords, quickOptions, unanswered, usableBox } from "./designTalk.ts"
 
 const answer = (answered_at: string) => ({ text: "x", kind: "text" as const, answered_at })
 
@@ -73,4 +73,11 @@ test("letters never pile up, even on regions inside each other", () => {
   const strips: Box[] = [[0.194, 0.135, 0.281, 0.932], [0.281, 0.135, 0.369, 0.932]]
   assert.ok(apart(letterSpots(strips, 447, 252)) && letterSpots(strips, 447, 252)[0].y > 200)
   assert.deepEqual(letterSpots([], 447, 252), [])
+})
+
+test("the two font questions carry their saved answers", () => {
+  const [headings, body] = fontQuestions({ headings: { text: "Manifa", kind: "font", family: "Manifa", answered_at: "1" }, body: null })
+  assert.deepEqual([headings.key, headings.answer?.family, body.role, body.answer], ["font:headings", "Manifa", "body", null])
+  assert.deepEqual(unanswered(fontQuestions(undefined)).length, 2)
+  assert.deepEqual([isFontQuestion(body), isFontQuestion({ key: "font", item: "", question: "" })], [true, false])
 })

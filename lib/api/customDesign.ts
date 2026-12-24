@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from "@/lib/api/client"
-import type { AnswerKind, LetterMeaning, OpenQuestion } from "@/lib/designTalk"
+import type { AnswerKind, FontRole, LetterMeaning, OpenQuestion, QuestionAnswer } from "@/lib/designTalk"
 import type { FileKind, FontFacts, ReportFacts } from "@/lib/kitMaterials"
 
 export type KitRowKey =
@@ -130,6 +130,8 @@ export interface KitFile {
 export interface KitMaterials {
   files: KitFile[]
   brief: { text: string; updated_at: string | null }
+  /** Which font does which job on this report. */
+  font_choice?: Partial<Record<FontRole, QuestionAnswer | null>>
   kickoff_brief: string
   report: ReportFacts
 }
@@ -227,6 +229,12 @@ export const customDesignApi = {
 
   restoreFile: async (cycleId: string, id: string) => {
     await apiClient.post(`${kitPath(cycleId)}/files/${encodeURIComponent(id)}/restore`)
+  },
+
+  /** Save which font does one job: a font of the kit (`family`), typed words, or left to the directors. */
+  saveFontChoice: async (cycleId: string, role: FontRole, answer: Pick<QuestionAnswer, "text" | "kind" | "family">) => {
+    const { data } = await apiClient.put(`${kitPath(cycleId)}/font-choice/${role}`, { kind: answer.kind, text: answer.text, family: answer.family })
+    return data as QuestionAnswer
   },
 
   saveBrief: async (cycleId: string, text: string) => {

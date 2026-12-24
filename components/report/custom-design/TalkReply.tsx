@@ -5,7 +5,7 @@
  * box (it flies in from where it was picked up), its quick answers, and the sent
  * answers as messages.
  *
- * Plan: Centriton/.claude/plans/design/answer-in-chat.md
+ * Plans: Centriton/.claude/plans/design/answer-in-chat.md and fonts-in-chat.md
  */
 
 import { ArrowRight, Check, ChevronLeft, CornerUpLeft, Pipette, RotateCcw, Sparkles, X } from "lucide-react"
@@ -20,6 +20,9 @@ import {
   answeredInOrder, lettersMentioned, meaningWords, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion, type QuestionAnswer,
 } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
+
+import { useLiveFont } from "@/hooks/useKitMaterials"
+import { bestSample, type FontFamily } from "@/lib/kitMaterials"
 
 import { colourPages } from "./BrandBoard"
 import { ColourPicker } from "./ColourPicker"
@@ -204,8 +207,8 @@ export function LetterNotes({ answer, className }: { answer: QuestionAnswer; cla
 
 /** The sent answers, oldest first, each with the question it answers. */
 export function TalkMessages({ talk }: { talk: DesignTalk }) {
-  const messages = answeredInOrder(talk.questions)
-  const allDone = messages.length > 0 && unanswered(talk.questions).length === 0 && Object.keys(talk.problems).length === 0
+  const messages = answeredInOrder<OpenQuestion>([...talk.questions, ...talk.fonts.questions])
+  const allDone = talk.questions.length > 0 && unanswered(talk.questions).length === 0 && Object.keys(talk.problems).length === 0
   return (
     <ol className="space-y-5 py-5" aria-label="Your answers" aria-live="polite">
       {messages.map((question) => {
@@ -220,7 +223,9 @@ export function TalkMessages({ talk }: { talk: DesignTalk }) {
               </p>
               <p dir="auto" className="flex items-center gap-2 whitespace-pre-wrap px-3 pb-1.5 pt-2 text-[14px] leading-[1.45] [overflow-wrap:anywhere]">
                 {hex && <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[0_0_0_2px_rgb(255_255_255/0.85)]" style={{ background: hex }} />}
-                {question.answer.text}
+                {question.answer.kind === "font"
+                  ? <FontWords name={question.answer.text} family={talk.fonts.families.find((family) => family.name === question.answer.family)} />
+                  : question.answer.text}
               </p>
               <LetterNotes answer={question.answer} className="px-3 pb-2 text-white/75" />
             </div>
@@ -248,6 +253,12 @@ export function TalkMessages({ talk }: { talk: DesignTalk }) {
       )}
     </ol>
   )
+}
+
+/** A chosen font's name, in its own letters when we have its file. */
+function FontWords({ name, family }: { name: string; family: FontFamily | undefined }) {
+  const live = useLiveFont(family && bestSample(family.files))
+  return <span className={live ? "text-[19px] leading-tight" : undefined} style={live ? { fontFamily: `"${live}", inherit`, fontWeight: "normal" } : undefined}>{name}</span>
 }
 
 function TextButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {

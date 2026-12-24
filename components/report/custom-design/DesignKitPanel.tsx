@@ -16,7 +16,7 @@ import { useEffect, useState } from "react"
 
 import previewStyles from "@/components/report/create-design/preview.module.css"
 import { brandRowOf, useBrandBoard, useBrandEvents, useDesignKit } from "@/hooks/useDesignKit"
-import { useKitFiles, useKitMaterials, type Upload } from "@/hooks/useKitMaterials"
+import { useKitMaterials, type KitFiles, type Upload } from "@/hooks/useKitMaterials"
 import type { BrandEvent, KitMaterials, KitRow, KitRowKey } from "@/lib/api/customDesign"
 import { isWorking, kitDotTone } from "@/lib/designKit"
 import { fontsTone, type RowTone } from "@/lib/kitMaterials"
@@ -58,16 +58,18 @@ interface DesignKitPanelProps {
   onOpen: () => void
   onHide: () => void
   onOpenBoard: OpenBoard
+  files: KitFiles
+  /** Asks in the chat which font does which job. */
+  onChooseFonts: (from: HTMLElement) => void
 }
 
 /** The kit island. */
-export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard }: DesignKitPanelProps) {
+export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard, files, onChooseFonts }: DesignKitPanelProps) {
   const kit = useDesignKit(cycleId)
   const brand = brandRowOf(kit.data)
   const events = useBrandEvents(cycleId, brand?.document_id, isWorking(brand?.state))
   const board = useBrandBoard(cycleId, brand?.state === "ready").data
   const materials = useKitMaterials(cycleId)
-  const files = useKitFiles(cycleId)
   const [sending, setSending] = useState<number | null>(null)
   const [openRow, setOpenRow] = useState<KitRowKey | null>(null)
 
@@ -135,7 +137,7 @@ export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard }: D
                 <BrandGuidelineItem cycleId={cycleId} row={brand} open={openRow === "brand_guideline"}
                   onToggle={() => setOpenRow(openRow === "brand_guideline" ? null : "brand_guideline")}
                   events={events} board={brand.state === "ready" ? board : undefined} sending={sending} onSending={setSending} onOpenBoard={onOpenBoard} />
-                <FontsRow {...rowProps("fonts")} />
+                <FontsRow {...rowProps("fonts")} onChoose={onChooseFonts} />
                 <LastYearRow {...rowProps("last_year_report")} />
                 <ReferencesRow {...rowProps("references")} />
                 <BriefRow {...rowProps("brief")} cycleId={cycleId} />

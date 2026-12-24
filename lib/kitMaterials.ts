@@ -2,8 +2,10 @@
  * Pure helpers for the Design kit's rows (fonts, last year's report, references,
  * brief, report content): file checks, font matching and the words shown. No
  * React here, so it is easy to test.
- * Plan: Centriton/.claude/plans/design/design-kit-islands.md
+ * Plans: Centriton/.claude/plans/design/design-kit-islands.md and fonts-in-chat.md
  */
+
+import type { FontRole, QuestionAnswer } from "@/lib/designTalk"
 
 export type FileKind = "font" | "last_year_report" | "reference" | "brief"
 
@@ -54,6 +56,9 @@ export interface FontFacts {
   weight: number
   italic: boolean
   variable: boolean
+  /** Which alphabets it has. Missing on fonts added before this was read. */
+  latin?: boolean
+  arabic?: boolean
 }
 
 /** "ManifaPro2 Family" → "manifapro2": only letters and digits, without words that aren't part of the name. */
@@ -107,11 +112,64 @@ export function bestSample<F extends { font?: FontFacts | null }>(files: F[]): F
   return [...files].sort((a, b) => distance(a) - distance(b))[0]
 }
 
+/** One typeface the user can choose, whether the guideline names it, it was uploaded, or both. */
+export interface FontFamily<F = unknown> {
+  name: string
+  files: (F & { id: string; url?: string | null; font?: FontFacts | null })[]
+  /** What the guideline says it is for, and the page that says so. */
+  use?: string
+  sheet?: number
+  /** The guideline's picture of it. */
+  asset?: string | null
+}
+
+/** Every typeface to choose from: the guideline's first, then the user's own, each name once. */
+export function fontFamilies<F extends FontFamily["files"][number]>(
+  typefaces: { family?: string; role?: string; sheets?: number[]; asset?: string | null }[], files: F[],
+): FontFamily[] {
+  const named = typefaces.filter((face) => face.family?.trim())
+  const { faces, others } = matchFonts(named, files)
+  const families = new Map<string, FontFamily>()
+  for (const { face, files: found } of faces) {
+    const known = families.get(face.family!)
+    if (known) known.files.push(...found)
+    else families.set(face.family!, { name: face.family!, files: [...found], use: face.role, sheet: face.sheets?.[0], asset: face.asset })
+  }
+  for (const file of others) {
+    const name = file.font?.family
+    if (!name) continue
+    const known = families.get(name)
+    if (known) known.files.push(file)
+    else families.set(name, { name, files: [file] })
+  }
+  return [...families.values()]
+}
+
+/** "Arabic" or "Latin" when none of these files has the letters this report is written in; else null. */
+export function lacksLetters(files: { font?: FontFacts | null }[], language: string | undefined): string | null {
+  const alphabet = language === "arabic" ? "arabic" : "latin"
+  if (files.length === 0 || files.some((file) => file.font?.[alphabet] !== false)) return null
+  return alphabet === "arabic" ? "Arabic" : "Latin"
+}
+
+/** "Headings: Manifa · Body: left to your design team"; null while nothing is chosen. */
+export function fontChoiceLine(choice: Partial<Record<FontRole, QuestionAnswer | null>> | undefined): string | null {
+  const words = (answer: QuestionAnswer) => (answer.kind === "decide" ? "your design team decides" : answer.family || answer.text)
+  const parts: string[] = []
+  if (choice?.headings) parts.push(`Headings: ${words(choice.headings)}`)
+  if (choice?.body) parts.push(`Body: ${words(choice.body)}`)
+  return parts.length > 0 ? parts.join(" · ") : null
+}
+
 export interface ReportFacts {
   name?: string | null
   fiscal_year?: number | null
   headline?: string | null
   word_count?: number | null
+  /** "english" or "arabic". */
+  language?: string
+  /** Its opening words, for trying a font on; empty when it has no prose. */
+  sample?: string
   sections: string[]
   messages: { name: string; role: string }[]
   areas: { name: string; role: string }[]

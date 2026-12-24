@@ -8,13 +8,13 @@
  * Plan: Centriton/.claude/plans/design/design-kit-islands.md
  */
 
-import { FileClock, Images, ListChecks, PenLine, Trash2, Type } from "lucide-react"
+import { ArrowRight, FileClock, Images, ListChecks, PenLine, Trash2, Type } from "lucide-react"
 
 import { useBriefDraft, useLiveFont, type KitFiles } from "@/hooks/useKitMaterials"
 import type { BrandBoard, BrandItem, KitFile, KitMaterials } from "@/lib/api/customDesign"
 import { pictureUrl } from "@/lib/designKit"
 import {
-  bestSample, briefLine, fontsLine, fontsTone, fontStyleWords, matchFonts, referencesLine, reportLine, type FileKind,
+  bestSample, briefLine, fontChoiceLine, fontsLine, fontsTone, fontStyleWords, matchFonts, referencesLine, reportLine, type FileKind,
 } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
@@ -36,7 +36,12 @@ const isBusy = (files: KitFiles, kind: FileKind) => files.uploads.some((upload) 
 
 // ── Fonts ──────────────────────────────────────────────────────────────────
 
-export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard }: KitRowProps) {
+export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard, onChoose }: KitRowProps & { onChoose: (from: HTMLElement) => void }) {
+  const choice = materials?.font_choice
+  const chosenLine = fontChoiceLine(choice)
+  const jobsOf = (name: string | undefined) => [
+    name && choice?.headings?.family === name ? "Headings" : null, name && choice?.body?.family === name ? "Body" : null,
+  ].filter((job) => job !== null)
   const fonts = filesOf(materials, "font")
   const typefaces = board?.content.typefaces ?? []
   const { faces, others } = matchFonts(typefaces, fonts)
@@ -46,15 +51,25 @@ export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard 
   return (
     <KitCard icon={Type} title="Fonts" open={open} onToggle={onToggle}
       tone={busy ? "working" : fontsTone(typefaces.length, fonts.length)}
-      line={busy ? "Adding your fonts…" : fontsLine(typefaces.length, withFiles, fonts.length)}
+      line={busy ? "Adding your fonts…" : chosenLine ?? fontsLine(typefaces.length, withFiles, fonts.length)}
       peek={sample && <FontSample file={sample} className="text-[19px] text-[color:var(--k-ink)]" />}
       onDropFiles={(dropped) => files.add("font", dropped)}>
+      {(typefaces.some((face) => face.family) || fonts.length > 0) && (
+        <div>
+          <button type="button" onClick={(event) => onChoose(event.currentTarget)}
+            className={cn(styles.press, "group flex h-11 w-full items-center justify-center gap-2 rounded-[14px] bg-white text-[14px] font-semibold tracking-[-0.008em] text-[#1c1856] hover:bg-[#f1f0ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#1c1856]")}>
+            {choice?.headings && choice.body ? "Change your fonts" : "Choose your fonts"}
+            <ArrowRight aria-hidden className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none rtl:-scale-x-100" />
+          </button>
+          {chosenLine && <p dir="auto" className="mt-2 px-0.5 text-[12.5px] leading-[1.5] text-white/80 [overflow-wrap:anywhere]">{chosenLine}</p>}
+        </div>
+      )}
       {faces.length > 0 && (
         <div>
           <KitLabel>Named in your guideline</KitLabel>
           <ul className="space-y-1.5">
             {faces.map(({ face, files: found }, index) => (
-              <Typeface key={index} face={face} found={found} picture={pictureUrl(board, face.asset)}
+              <Typeface key={index} face={face} found={found} jobs={jobsOf(face.family)} picture={pictureUrl(board, face.asset)}
                 onOpen={() => onOpenBoard("typography", index)} onRemove={files.remove} />
             ))}
           </ul>
@@ -82,8 +97,8 @@ export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard 
 }
 
 /** One typeface the guideline names: how it looks there, or live once its files are here. */
-function Typeface({ face, found, picture, onOpen, onRemove }: {
-  face: BrandItem; found: KitFile[]; picture?: string; onOpen: () => void; onRemove: (file: KitFile) => void
+function Typeface({ face, found, jobs, picture, onOpen, onRemove }: {
+  face: BrandItem; found: KitFile[]; jobs: string[]; picture?: string; onOpen: () => void; onRemove: (file: KitFile) => void
 }) {
   const sample = bestSample(found)
   const name = face.family || "Typeface"
@@ -100,7 +115,8 @@ function Typeface({ face, found, picture, onOpen, onRemove }: {
         </button>
         <span className="min-w-0 flex-1">
           <span dir="auto" title={name} className="block truncate text-[13px] font-semibold tracking-[-0.004em]">{name}</span>
-          {face.role && <span title={face.role} className="block truncate text-[11.5px] text-white/55">{face.role}</span>}
+          {jobs.length > 0 ? <span className="block truncate text-[11.5px] font-semibold text-[color:var(--island-accent)]">{jobs.join(" and ")}</span>
+            : face.role && <span title={face.role} className="block truncate text-[11.5px] text-white/55">{face.role}</span>}
         </span>
         {found.length > 0 ? <Here>{found.length === 1 ? "1 file" : `${found.length} files`}</Here>
           : <span className="shrink-0 text-[11.5px] text-white/55">File needed</span>}

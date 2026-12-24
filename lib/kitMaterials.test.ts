@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  acceptList, bestSample, briefLine, fontNameKey, fontsLine, fontsTone, fontStyleWords, kitFileProblem, matchFonts,
+  acceptList, bestSample, briefLine, fontChoiceLine, fontFamilies, fontNameKey, fontsLine, fontsTone, fontStyleWords,
+  kitFileProblem, lacksLetters, matchFonts,
   referencesLine, reportLine, sizeWords,
 } from "./kitMaterials.ts"
 
@@ -54,4 +55,30 @@ test("closed rows say only what is true", () => {
   assert.equal(reportLine({ sections: ["A"], messages: [], areas: [], word_count: 4570 }), "1 section · 4,570 words")
   assert.equal(reportLine({ sections: [], messages: [], areas: [] }), "From your approved report")
   assert.deepEqual([sizeWords(100), sizeWords(4.2 * 1024 * 1024), sizeWords(null)], ["1 KB", "4.2 MB", ""])
+})
+
+test("every typeface is offered once: the guideline's first, then the user's own", () => {
+  const file = (id: string, family: string) => ({ id, ...font(family) })
+  const faces = [{ family: "Manifa", role: "Headlines", sheets: [88], asset: "a" }, { family: " " }, { family: "Manifa" }, { family: "Ghawar" }]
+  const families = fontFamilies(faces, [file("1", "Manifa"), file("2", "Comic Sans"), file("3", "Comic Sans"), { id: "4", font: null }])
+  assert.deepEqual(families.map((f) => [f.name, f.files.map((x) => x.id)]), [["Manifa", ["1"]], ["Ghawar", []], ["Comic Sans", ["2", "3"]]])
+  assert.deepEqual([families[0].use, families[0].sheet, families[2].use], ["Headlines", 88, undefined])
+  assert.deepEqual(fontFamilies([], []), [])
+})
+
+test("a font without the report's letters is named; unknown is never blamed", () => {
+  const file = (latin?: boolean, arabic?: boolean) => ({ font: { ...font("A").font, latin, arabic } })
+  assert.equal(lacksLetters([file(true, false)], "arabic"), "Arabic")
+  assert.equal(lacksLetters([file(true, false), file(false, true)], "arabic"), null)
+  assert.equal(lacksLetters([file(false, true)], "english"), "Latin")
+  assert.deepEqual([lacksLetters([file()], "arabic"), lacksLetters([], "arabic"), lacksLetters([file(true, false)], undefined)], [null, null, null])
+})
+
+test("the row says which fonts are chosen", () => {
+  const at = { answered_at: "2026" }
+  assert.equal(fontChoiceLine(undefined), null)
+  assert.equal(fontChoiceLine({ headings: null, body: null }), null)
+  assert.equal(fontChoiceLine({ headings: { ...at, text: "Manifa", kind: "font", family: "Manifa" }, body: { ...at, text: "You decide", kind: "decide" } }),
+    "Headings: Manifa · Body: your design team decides")
+  assert.equal(fontChoiceLine({ body: { ...at, text: "the light one", kind: "text" } }), "Body: the light one")
 })

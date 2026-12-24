@@ -4,7 +4,8 @@
  * The chat with the design team (creative director + art director), on the
  * left of the Custom Design screen.
  *
- * One thing works now: answering the brand guideline's questions. The question
+ * Two things work now: answering the brand guideline's questions, and choosing the
+ * fonts (TalkFonts.tsx). The question
  * docks above the text box, and Send saves the answer (TalkReply.tsx). Nothing
  * else has an assistant behind it yet: a message about anything else stays in the
  * box. When the directors are built, `sendMessage` below is where to wire them in.
@@ -18,18 +19,20 @@
  */
 
 import {
-  ArrowUp, CornerUpLeft, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, WandSparkles,
+  ArrowUp, CornerUpLeft, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, Type, WandSparkles,
   type LucideIcon,
 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
 import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
+import { useKitMaterials, type KitFiles } from "@/hooks/useKitMaterials"
 import type { BrandColour } from "@/lib/api/customDesign"
-import { coloursAskedAbout, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
+import { coloursAskedAbout, isFontQuestion, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
 import kitStyles from "./custom-design.module.css"
+import { FontPair, TalkFonts } from "./TalkFonts"
 import { TalkChoose, TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
 import { askedColours, letterMeanings, TalkStage, usePagesReady, useSeenColours } from "./TalkStage"
 
@@ -47,6 +50,8 @@ const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
 interface DesignChatPanelProps {
   cycleId: string
   talk: DesignTalk
+  /** The kit's files, to add a missing font from here. */
+  files: KitFiles
   /** Shows the open questions on the board, to pick one from. */
   onChooseQuestion: () => void
   /** Shown, or slid away to the left. */
@@ -59,14 +64,16 @@ interface DesignChatPanelProps {
  *
  * @param props see DesignChatPanelProps
  */
-export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide }: DesignChatPanelProps) {
+export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
   const answer = useLiveText(talk.draft)
   const topic = talk.topic
   const text = topic ? answer : message
   const thread = useRef<HTMLDivElement | null>(null)
   const [picking, setPicking] = useState<BrandColour | null>(null)
-  const asked = topic ? askedColours(talk.board, coloursAskedAbout(topic.item, talk.board?.content.colours)) : []
+  const fontTopic = topic && isFontQuestion(topic) ? topic : null
+  const report = useKitMaterials(cycleId).data?.report
+  const asked = topic && !fontTopic ? askedColours(talk.board, coloursAskedAbout(topic.item, talk.board?.content.colours)) : []
   const seen = useSeenColours(asked)
   usePagesReady(talk.board, unanswered(talk.questions))
   const colours: ColourChoice = {
@@ -75,6 +82,8 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
   const choosing = talk.choosing && !topic
   const openQuestions = unanswered(talk.questions)
   const answered = talk.questions.length - openQuestions.length
+  const openFonts = unanswered(talk.fonts.questions)
+  const messages = answered + talk.fonts.questions.length - openFonts.length
   const box = useRef<HTMLTextAreaElement | null>(null)
   const canSend = text.trim().length > 0
 
@@ -96,7 +105,7 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
   // A new answer scrolls into view.
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight })
-  }, [answered, talk.questions, topic])
+  }, [messages, talk.questions, talk.fonts.questions, topic])
 
   const fillBoxWithSuggestion = (text: string) => {
     setMessage(text)
@@ -137,6 +146,20 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
     </button>
   )
 
+  const fontCard = openFonts.length > 0 && (
+    <button type="button" onClick={(event) => talk.answerFonts(event.currentTarget)}
+      className={cn(styles.press, styles.rise, kitStyles.close, "flex w-full items-center gap-3 rounded-[18px] bg-white px-3.5 py-3 text-start focus-visible:outline-none")}>
+      <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-brand/[0.09] text-brand"><Type className="h-4 w-4" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-semibold tracking-[-0.006em] text-slate-900">Choose your fonts</span>
+        <span className="block truncate text-[12px] text-slate-500">
+          {openFonts.length === 2 ? "One for headings, one for body text" : `Still open: ${openFonts[0].item.toLowerCase()}`}
+        </span>
+      </span>
+    </button>
+  )
+  const cards = (askCard || fontCard) && <div className="space-y-2.5">{askCard}{fontCard}</div>
+
   return (
     <aside
       aria-label="Design team chat"
@@ -174,7 +197,12 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
       <div aria-hidden className="h-px shrink-0 bg-slate-200/80" />
 
       {/* Answering: the page in question takes all the room there is. */}
-      {topic && talk.board && (
+      {fontTopic && (
+        <div className={cn(kitStyles.stage, "min-h-0 flex-1 px-4 pt-4")}>
+          <TalkFonts talk={talk} topic={fontTopic} report={report} files={files} />
+        </div>
+      )}
+      {topic && !fontTopic && talk.board && (
         <div className={cn(kitStyles.stage, "min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-4")}>
           <TalkStage key={topic.key} board={talk.board} topic={topic} asked={asked} seen={seen} onPick={setPicking} />
         </div>
@@ -185,7 +213,7 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
       )}
 
       <div ref={thread} hidden={topic !== null || choosing} className="min-h-0 flex-1 overflow-y-auto px-5">
-        {answered > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} />{askCard && <div className="pb-4">{askCard}</div>}</div> : (
+        {messages > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} /><FontPair talk={talk} report={report} />{cards && <div className="pb-4">{cards}</div>}</div> : (
         <div className="flex min-h-full flex-col justify-center py-8">
           <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
             <Sparkles className="h-6 w-6" />
@@ -198,9 +226,9 @@ export function DesignChatPanel({ cycleId, talk, onChooseQuestion, open, onHide 
             your fonts and any references, then draft a design concept for you.
           </p>
 
-          {askCard && <div className="mt-6">{askCard}</div>}
+          {cards && <div className="mt-6">{cards}</div>}
 
-          <ul className={cn(openQuestions.length > 0 ? "mt-3" : "mt-6", "space-y-2")} aria-label="Suggestions">
+          <ul className={cn(cards ? "mt-3" : "mt-6", "space-y-2")} aria-label="Suggestions">
             {SUGGESTIONS.map((suggestion, index) => {
               const Icon = suggestion.icon
               return (

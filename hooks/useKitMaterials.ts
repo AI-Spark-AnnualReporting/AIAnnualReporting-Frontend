@@ -251,7 +251,7 @@ function readLocal(key: string): string | null {
  * Loads an uploaded font into the page and returns the name to use in CSS, or
  * null until it is ready (or if the browser can't use it).
  */
-export function useLiveFont(file: KitFile | undefined): string | null {
+export function useLiveFont(file: Pick<KitFile, "id" | "url"> | undefined): string | null {
   const name = file ? `kit-${file.id}` : null
   const url = file?.url
   const [ready, setReady] = useState<string | null>(null)
@@ -269,4 +269,36 @@ export function useLiveFont(file: KitFile | undefined): string | null {
     }
   }, [name, url])
   return ready === name ? ready : null
+}
+
+/** useLiveFont for several fonts at once: file id → CSS name, for the ones that are ready. */
+export function useLiveFonts(files: { id: string; url?: string | null }[]): Record<string, string> {
+  const [ready, setReady] = useState<Record<string, string>>({})
+  const loaded = useRef(new Map<string, FontFace>())
+  // By id only: a renewed link to the same font is no reason to load it again.
+  const wanted = files.filter((file) => file.url).map((file) => file.id).join(",")
+  const latest = useRef(files)
+  useEffect(() => { latest.current = files })
+  useEffect(() => {
+    for (const { id, url } of latest.current) {
+      if (!url || loaded.current.has(id)) continue
+      const name = `kit-${id}`
+      const face = new FontFace(name, `url("${url}")`)
+      loaded.current.set(id, face)
+      face.load().then(() => {
+        // Gone from the screen meanwhile.
+        if (loaded.current.get(id) !== face) return
+        document.fonts.add(face)
+        setReady((all) => ({ ...all, [id]: name }))
+      }, () => undefined)
+    }
+  }, [wanted])
+  useEffect(() => {
+    const faces = loaded.current
+    return () => {
+      faces.forEach((face) => document.fonts.delete(face))
+      faces.clear()
+    }
+  }, [])
+  return ready
 }
