@@ -1,18 +1,15 @@
 "use client"
 
 import {
-  ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Info, Wand2,
+  Check, ChevronLeft, ChevronRight, Info, Wand2,
 } from "lucide-react"
-import { toast } from "sonner"
 import {
   ImproveWithAi, questionLabel, useImproveRequests, type ImproveRequests,
 } from "@/components/pm/departments/ImproveWithAi"
 import { WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
-import { ProsePreview } from "@/components/ui/prose-preview"
 import { QuestionBody } from "@/components/ui/question-text"
 import { useSessionDocuments, type AnswerEdits } from "@/hooks/useDepartmentWorkspace"
 import { useDeptClientShare } from "@/hooks/useHod"
-import { copyTextToClipboard } from "@/lib/copyText"
 import { NA_ANSWER, isNotApplicable, isNotFoundAnswer } from "@/lib/departmentWorkspace"
 import { dirOf, languageMismatchWarning } from "@/lib/lang"
 import { splitQuestion } from "@/lib/questionText"
@@ -122,13 +119,6 @@ function StatusMark({ done }: { done: boolean }) {
   )
 }
 
-/** Copy a text and say whether it worked. */
-async function copyAnswerText(text: string): Promise<void> {
-  const copied = await copyTextToClipboard(text)
-  if (copied) toast.success("Copied")
-  else toast.error("Couldn't copy. Select the text and copy it by hand.")
-}
-
 function AnswerCard({
   session, questions, edits, index, canEdit, onIndexChange, improveRequests,
 }: AnswersStepProps & { canEdit: boolean; improveRequests: ImproveRequests }) {
@@ -157,13 +147,6 @@ function AnswerCard({
   const markedCount = questions.filter((q) => isNotApplicable(edits.answerOf(q.question_id))).length
   const canMarkNotApplicable = markedCount < Math.floor(questions.length / 2)
 
-  /** Put a text in the answer box and save it. */
-  const applyAsAnswer = async (value: string) => {
-    if (!value.trim()) return
-    const saved = await edits.commit(questionId, value)
-    if (saved) toast.success("Applied to your answer below")
-  }
-
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-center justify-between gap-3">
@@ -185,13 +168,7 @@ function AnswerCard({
           From the client. Check it before you approve.
         </p>
       )}
-      <SourceCard
-        documentAnswer={fromDocuments && !fromClient ? stored?.answer ?? "" : null}
-        files={files}
-        notFound={notFound}
-        canEdit={canEdit}
-        onUse={(value) => void applyAsAnswer(value)}
-      />
+      <SourceNote fromDocuments={fromDocuments && !fromClient} files={files} notFound={notFound} />
 
       <label htmlFor={`answer-${questionId}`} className="mt-4 block text-xs font-bold text-slate-600">
         Answer
@@ -253,39 +230,25 @@ function AnswerCard({
 }
 
 /**
- * The card above the answer box, as on the department's page: the answer read
- * from the documents, else "Information not found". Nothing when neither applies.
- * The AI's "improve" reply shows in the floating Improve with AI panel instead.
+ * Above the answer box. The answer read from the documents is already in the
+ * box, so only a small line says which files it came from (no second copy).
+ * When the documents had no answer: the "Information not found" card.
  */
-function SourceCard({
-  documentAnswer, files, notFound, canEdit, onUse,
+function SourceNote({
+  fromDocuments, files, notFound,
 }: {
-  documentAnswer: string | null
+  fromDocuments: boolean
   files: string[]
   notFound: boolean
-  canEdit: boolean
-  onUse: (value: string) => void
 }) {
-  if (documentAnswer) {
+  if (fromDocuments) {
     const where = files.length > 0 ? files.join(", ") : "your documents"
     return (
-      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
-        <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          <Wand2 className="h-3.5 w-3.5 text-[#4040c8]" /> Answer from your documents
-          <span className="truncate font-normal normal-case tracking-normal">· {where}</span>
-        </p>
-        <ProsePreview content={documentAnswer} className="text-sm leading-relaxed text-slate-700" />
-        {canEdit && (
-          <div className="mt-2.5 flex items-center gap-4 border-t border-slate-200 pt-2">
-            <CardLink tone="primary" onClick={() => onUse(documentAnswer)}>
-              <ArrowUpRight className="h-3.5 w-3.5" /> Use as answer
-            </CardLink>
-            <CardLink onClick={() => void copyAnswerText(documentAnswer)}>
-              <Copy className="h-3 w-3" /> Copy
-            </CardLink>
-          </div>
-        )}
-      </div>
+      <p className="mt-3 flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+        <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#4040c8]" />
+        <span className="shrink-0 font-semibold">From your documents</span>
+        <span className="truncate">· {where}</span>
+      </p>
     )
   }
   if (notFound) {
@@ -302,23 +265,6 @@ function SourceCard({
     )
   }
   return null
-}
-
-/** A small text button inside a source card. */
-function CardLink({
-  tone = "plain", className, ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "primary" | "plain" }) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        "flex items-center gap-1.5 text-xs",
-        tone === "primary" ? "font-semibold text-[#4040c8] hover:underline" : "text-slate-500 hover:text-slate-700",
-        className,
-      )}
-      {...props}
-    />
-  )
 }
 
 function SaveNote({ isSaving, isDirty, isSaved }: { isSaving: boolean; isDirty: boolean; isSaved: boolean }) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { ListTree, Loader2 } from "lucide-react"
+import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 import { ClaimLine } from "@/components/report/ClaimLine"
 import { WorkspaceButton } from "@/components/pm/departments/WorkspaceBar"
 import { useRefreshDepartment } from "@/hooks/useDepartmentWorkspace"
@@ -12,6 +13,15 @@ import type { HODSession } from "@/lib/api/hod"
 // minute. Same waiting times as the lead's review page.
 const CHECK_EVERY_MS = 4_000
 const STOP_AFTER_MS = 3 * 60_000
+// About how long reading the facts usually takes, for the loader's steps.
+const ESTIMATED_MS = 30_000
+
+const LOADER_STEPS = [
+  "Reading the approved answers",
+  "Finding the facts and figures",
+  "Linking each fact to its answer",
+  "Checking the facts",
+]
 
 /** Step 4. The facts read from the answers once the department is approved. */
 export function FactsStep({ session, onRefetch }: { session: HODSession; onRefetch: () => void }) {
@@ -19,6 +29,10 @@ export function FactsStep({ session, onRefetch }: { session: HODSession; onRefet
   const isRead = !!session.department_claims_extracted_at
   const isWaiting = session.status === "approved" && !isRead
   const [stopped, setStopped] = useState(false)
+  // The full-screen loader shows while the facts are read, then briefly says
+  // it is done (onDone hides it). Opening a department whose facts are
+  // already read shows no loader.
+  const [showLoader, setShowLoader] = useState(isWaiting)
   const retry = useRetryClaimExtraction()
   const refresh = useRefreshDepartment(session.session_id)
 
@@ -34,6 +48,10 @@ export function FactsStep({ session, onRefetch }: { session: HODSession; onRefet
       clearTimeout(stop)
     }
   }, [isWaiting, onRefetch])
+
+  if (showLoader && !stopped) {
+    return <FactsLoader done={isRead} factCount={facts.length} onDone={() => setShowLoader(false)} />
+  }
 
   if (facts.length > 0) {
     return (
@@ -65,5 +83,33 @@ export function FactsStep({ session, onRefetch }: { session: HODSession; onRefet
         </WorkspaceButton>
       )}
     </div>
+  )
+}
+
+/** The app's AI loading screen, worded for reading the facts. Same look as the
+ *  "Extracting your answers" loader on the Answers step. */
+function FactsLoader({
+  done, factCount, onDone,
+}: {
+  done: boolean
+  factCount: number
+  onDone: () => void
+}) {
+  const doneTitle = factCount > 0 ? "Your facts are ready" : "No facts found in these answers"
+  const doneSubtitle = factCount > 0
+    ? `Found ${factCount} fact${factCount === 1 ? "" : "s"} in the approved answers.`
+    : "The approved answers have no facts or figures to list."
+  return (
+    <AiLoadingOverlay
+      title="Extracting facts"
+      subtitle="Reading the approved answers for facts and figures."
+      milestones={LOADER_STEPS}
+      estimatedMs={ESTIMATED_MS}
+      showProgress={false}
+      done={done}
+      doneTitle={doneTitle}
+      doneSubtitle={doneSubtitle}
+      onDone={onDone}
+    />
   )
 }

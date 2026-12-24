@@ -82,3 +82,9 @@ Backend: `app/api/routes/department.py`, `app/schemas/session.py`, `app/services
 
 ## Update 2026-12-24: Headings tick after submit / approve
 - `finishedSteps`: Headings is ticked when the headings match the latest answers, or when the department is submitted / approved (headings locked and used). Tests updated.
+
+## Update 2026-12-24: no "Answer from your documents" card
+- In the workspace the documents' answer is already in the answer box, so the card (same text again, Use as answer, Copy) was removed. A small line "From your documents · file names" above the box keeps the source. "Information not found" card unchanged.
+
+## Update 2026-12-24: "Extracting facts" loader on the Facts step
+- While the facts are read after approval, `FactsStep` shows the app's `AiLoadingOverlay` (same as "Extracting your answers"): title "Extracting facts", 4 steps, ~30 s. When read, it briefly shows "Your facts are ready" / "No facts found", then the list. Polling (4 s), the 3-minute stop and "Read them again" are unchanged; already-read departments show no loader.
