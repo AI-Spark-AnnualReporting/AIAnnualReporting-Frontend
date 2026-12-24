@@ -19,7 +19,7 @@ export const FILE_RULES: Record<FileKind, FileRule> = {
   font: { extensions: ["ttf", "otf", "woff", "woff2"], maxMb: 10, problem: "Fonts must be TTF, OTF, WOFF or WOFF2 files." },
   last_year_report: { extensions: ["pdf"], maxMb: 50, problem: "Last year's report must be a PDF file." },
   reference: { extensions: ["pdf", "png", "jpg", "jpeg", "webp"], maxMb: 50, problem: "References must be PDF, PNG, JPG or WEBP files." },
-  brief: { extensions: ["pdf", "docx", "txt"], maxMb: 20, problem: "The brief must be a PDF, DOCX or TXT file." },
+  brief: { extensions: ["pdf", "docx", "txt"], maxMb: 20, problem: "The design brief must be a PDF, DOCX or TXT file." },
 }
 
 /** Why a file can't be added, in plain words; null when it's fine. The server checks again, more deeply. */
@@ -211,5 +211,5 @@ export function referencesLine(hasGuideline: boolean, added: number): string {
 export function briefLine(text: string, files: number): string {
   const words = text.trim().replace(/\s+/g, " ")
   if (words) return words.length > 60 ? `${words.slice(0, 60).trimEnd()}…` : words
-  return files > 0 ? `${countWords(files, "file")} added` : "Say how the report should feel"
+  return files > 0 ? `${countWords(files, "file")} added` : "What the report is for, and who reads it"
 }

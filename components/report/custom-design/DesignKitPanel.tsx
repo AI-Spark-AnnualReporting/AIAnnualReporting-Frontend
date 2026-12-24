@@ -33,7 +33,7 @@ const ITEMS: { key: KitRowKey; name: string; icon: LucideIcon }[] = [
   { key: "fonts", name: "Fonts", icon: Type },
   { key: "last_year_report", name: "Last year's report", icon: FileClock },
   { key: "references", name: "References", icon: Images },
-  { key: "brief", name: "Brief", icon: PenLine },
+  { key: "brief", name: "Design brief", icon: PenLine },
   { key: "report_content", name: "Report content", icon: ListChecks },
 ]
 

@@ -49,7 +49,7 @@ test("closed rows say only what is true", () => {
   assert.deepEqual([fontsTone(0, 0), fontsTone(7, 0), fontsTone(7, 1)], ["missing", "part", "ready"])
   assert.equal(referencesLine(false, 0), "Add designs you like")
   assert.equal(referencesLine(true, 2), "From your guideline · 2 added by you")
-  assert.equal(briefLine("  \n ", 0), "Say how the report should feel")
+  assert.equal(briefLine("  \n ", 0), "What the report is for, and who reads it")
   assert.equal(briefLine("a ".repeat(80), 0).length <= 61, true)
   assert.equal(briefLine("", 1), "1 file added")
   assert.equal(reportLine({ sections: ["A"], messages: [], areas: [], word_count: 4570 }), "1 section · 4,570 words")

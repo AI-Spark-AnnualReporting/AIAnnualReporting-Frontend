@@ -256,16 +256,45 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
 
 const SAVE_WORDS = { idle: "", saving: "Saving…", saved: "Saved", retrying: "Not saved yet. Your words are safe here, trying again…" }
 
+/** What a design brief usually covers. Neutral on purpose: it must never suggest a taste. */
+const BRIEF_PARTS: { name: string; about: string }[] = [
+  { name: "Purpose", about: "What the report has to achieve" },
+  { name: "Audience", about: "Who will read it" },
+  { name: "Message", about: "What they should remember" },
+  { name: "Look and feel", about: "How it should come across" },
+  { name: "Limits", about: "What must be in, and what to avoid" },
+]
+
+/** What a design brief is, for someone who has never written one. */
+function AboutBrief() {
+  return (
+    <div className="px-0.5">
+      <p className="text-[14px] font-medium leading-[1.45] tracking-[-0.008em] text-white [text-wrap:pretty]">
+        The page every designer starts from: what this report is for, and what great looks like to you.
+      </p>
+      <dl className="mt-2.5 divide-y divide-white/10 border-y border-white/10">
+        {BRIEF_PARTS.map((part) => (
+          <div key={part.name} className="flex items-baseline gap-3 py-[5px] text-[12.5px] leading-[1.4]">
+            <dt className="w-[92px] shrink-0 font-semibold tracking-[-0.004em] text-white">{part.name}</dt>
+            <dd className="min-w-0 text-white/70">{part.about}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
 export function BriefRow({ open, onToggle, materials, files, cycleId }: KitRowProps & { cycleId: string }) {
   const brief = useBriefDraft(cycleId, materials?.brief.text)
   const added = filesOf(materials, "brief")
   const busy = isBusy(files, "brief")
   const kickoff = materials?.kickoff_brief.trim()
   return (
-    <KitCard icon={PenLine} title="Brief" open={open} onToggle={onToggle}
+    <KitCard icon={PenLine} title="Design brief" open={open} onToggle={onToggle}
       tone={busy ? "working" : brief.text.trim() || added.length > 0 ? "ready" : "missing"}
-      line={busy ? "Adding your brief…" : briefLine(brief.text, added.length)}
+      line={busy ? "Adding your design brief…" : briefLine(brief.text, added.length)}
       onDropFiles={(dropped) => files.add("brief", dropped)}>
+      <AboutBrief />
       <div>
         <textarea
           value={brief.text}
@@ -276,7 +305,7 @@ export function BriefRow({ open, onToggle, materials, files, cycleId }: KitRowPr
           rows={5}
           dir="auto"
           aria-label="Your design brief"
-          placeholder="How should this report feel? Who is it for? What must it not look like?"
+          placeholder="Write your design brief…"
           className={cn(styles.brief, "block w-full resize-y rounded-[14px] px-3 py-2.5 text-[13px] leading-[1.55] text-white placeholder:text-white/45 focus:outline-none")}
         />
         <p aria-live="polite" className="mt-1 min-h-[17px] px-1 text-[11.5px] text-white/55">{SAVE_WORDS[brief.state]}</p>
