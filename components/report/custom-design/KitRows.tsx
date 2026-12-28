@@ -11,7 +11,7 @@
 import { ArrowRight, FileClock, FileText, Images, ListChecks, PenLine, Trash2, Type } from "lucide-react"
 
 import { useBriefDraft, useLinkLastYear, useLiveFont, type KitFiles } from "@/hooks/useKitMaterials"
-import type { BrandBoard, BrandItem, KitFile, KitMaterials, UploadedReport } from "@/lib/api/customDesign"
+import type { BrandBoard, BrandItem, KitFile, KitMaterials, KitRowKey, UploadedReport } from "@/lib/api/customDesign"
 import { pictureUrl } from "@/lib/designKit"
 import {
   bestSample, briefLine, fontChoiceLine, fontsLine, fontsTone, fontStyleWords, lastYearLine, matchFonts, periodWords, referencesLine,
@@ -50,7 +50,7 @@ export function FontsRow({ open, onToggle, materials, board, files, onOpenBoard,
   const busy = isBusy(files, "font")
   const sample = bestSample(fonts)
   return (
-    <KitCard icon={Type} title="Fonts" open={open} onToggle={onToggle}
+    <KitCard icon={Type} title="Fonts" open={open} onToggle={onToggle} point="fonts" skipped={isSkipped(materials, "fonts")}
       tone={busy ? "working" : fontsTone(typefaces.length, fonts.length)}
       line={busy ? "Adding your fonts…" : chosenLine ?? fontsLine(typefaces.length, withFiles, fonts.length)}
       peek={sample && <FontSample file={sample} className="text-[19px] text-[color:var(--k-ink)]" />}
@@ -164,7 +164,7 @@ export function LastYearRow({ open, onToggle, materials, files, cycleId }: KitRo
   const choice = useLinkLastYear(cycleId)
   const busy = isBusy(files, "last_year_report") || choice.linking !== null
   return (
-    <KitCard icon={FileClock} title="Last year's report" open={open} onToggle={onToggle}
+    <KitCard icon={FileClock} title="Last year's report" open={open} onToggle={onToggle} point="last_year_report" skipped={isSkipped(materials, "last_year_report")}
       tone={busy ? "working" : report && !report.missing ? "ready" : "missing"}
       line={busy ? "Adding it…" : lastYearLine(report, uploaded.length)}
       peek={report?.preview && <Thumb src={report.preview} />}
@@ -262,7 +262,7 @@ export function ReferencesRow({ open, onToggle, materials, board, files, onOpenB
   const hasGuideline = elements.length > 0 || notes.length > 0
   const busy = isBusy(files, "reference")
   return (
-    <KitCard icon={Images} title="References" open={open} onToggle={onToggle}
+    <KitCard icon={Images} title="References" open={open} onToggle={onToggle} point="references" skipped={isSkipped(materials, "references")}
       tone={busy ? "working" : hasGuideline || added.length > 0 ? "ready" : "missing"}
       line={busy ? "Adding your references…" : referencesLine(hasGuideline, added.length)}
       peek={elements.length > 0 && (
@@ -357,7 +357,7 @@ export function BriefRow({ open, onToggle, materials, files, cycleId }: KitRowPr
   const busy = isBusy(files, "brief")
   const kickoff = materials?.kickoff_brief.trim()
   return (
-    <KitCard icon={PenLine} title="Design brief" open={open} onToggle={onToggle}
+    <KitCard icon={PenLine} title="Design brief" open={open} onToggle={onToggle} point="brief" skipped={isSkipped(materials, "brief")}
       tone={busy ? "working" : brief.text.trim() || added.length > 0 ? "ready" : "missing"}
       line={busy ? "Adding your design brief…" : briefLine(brief.text, added.length)}
       onDropFiles={(dropped) => files.add("brief", dropped)}>
@@ -400,7 +400,7 @@ export function BriefRow({ open, onToggle, materials, files, cycleId }: KitRowPr
 export function ReportRow({ open, onToggle, materials }: KitRowProps) {
   const report = materials?.report
   return (
-    <KitCard icon={ListChecks} title="Report content" open={open} onToggle={onToggle}
+    <KitCard icon={ListChecks} title="Report content" open={open} onToggle={onToggle} point="report_content"
       tone={report ? "ready" : "missing"} line={reportLine(report)}>
       {report && (
         <>
@@ -448,4 +448,9 @@ function Chosen({ title, items }: { title: string; items: { name: string; role: 
       </ul>
     </div>
   )
+}
+
+/** True when the person skipped this row and it is still empty (an added file makes it ready instead). */
+export function isSkipped(materials: KitMaterials | undefined, row: KitRowKey): boolean {
+  return Boolean(materials?.skipped?.includes(row))
 }

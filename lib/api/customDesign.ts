@@ -3,7 +3,10 @@
  * Plan: Centriton/.claude/plans/design/design-kit-brand-guideline.md
  */
 
+import { getActingCompany } from "@/lib/actingCompany"
 import { apiClient } from "@/lib/api/client"
+import { fetchWithRefresh } from "@/lib/api/session"
+import { parseSseFrames } from "@/lib/sseFrames"
 import type { AnswerKind, FontRole, LetterMeaning, OpenQuestion, QuestionAnswer } from "@/lib/designTalk"
 import type { FileKind, FontFacts, ReportFacts } from "@/lib/kitMaterials"
 
@@ -157,21 +160,118 @@ export interface KitMaterials {
   font_choice?: Partial<Record<FontRole, QuestionAnswer | null>>
   kickoff_brief: string
   report: ReportFacts
+  /** Rows the person said they don't have (Buddy's Skip). Missing on older servers. */
+  skipped?: KitRowKey[]
 }
 
-/** One saved message of the chat with the design team (plan: design/saved-chat.md). */
+/** What a button under Design Buddy's message does (plan: design/design-buddy-welcome.md §12.4). */
+export type BuddyAction =
+  | "upload_brand_guideline" | "retry_brand_guideline" | "answer_questions" | "open_brand_board"
+  | "upload_fonts" | "choose_fonts" | "ask_brief_questions" | "upload_brief" | "save_brief"
+  | "confirm_last_year_report" | "upload_last_year_report" | "add_references" | "skip"
+  | "save_answer" | "show_around" | "open_kit" | "not_now"
+
+/** A button under Buddy's message. */
+export interface BuddyButton {
+  action: BuddyAction
+  label: string
+  /** The kit row, for Skip. */
+  row?: KitRowKey
+}
+
+/** Buddy's suggested next step: one main button, sometimes a second one. */
+export interface BuddySuggestion extends BuddyButton {
+  /** The brief draft or the answer the button saves. */
+  text?: string
+  second?: BuddyButton
+}
+
+/** Where Buddy points: a kit row or an area of the screen. */
+export type HighlightTarget = KitRowKey | "chat" | "kit" | "pages" | "top_bar"
+
+/** The open question a typed reply is about. */
+export interface MessageAbout {
+  question_key: string
+  letters?: LetterMeaning[]
+}
+
+/** One saved message of the chat (plans: design/saved-chat.md and design/design-buddy-welcome.md). */
 export interface SavedChatMessage {
   id: number
-  /** "user" now; the directors' replies come later. */
+  /** "user", or "buddy" for Design Buddy. */
   actor: string
   text: string
   /** The id the browser gave it before sending, or null. */
   client_id: string | null
   created_at: string
+  /** Buddy's rows: thinking → writing → done, or failed. */
+  status?: "thinking" | "writing" | "applying" | "done" | "failed"
+  /** The server says the AI is taking longer than usual. */
+  slow?: boolean
+  suggestion?: BuddySuggestion
+  highlight?: HighlightTarget
+  cards?: string[]
+  /** A pressed button, as the user's message. */
+  choice?: { action: BuddyAction; label: string; row?: KitRowKey }
+  about?: MessageAbout
+  /** An answer Buddy saved for the person (a clear reply to an open question). */
+  answer_saved?: { question_key: string; answer: QuestionAnswer }
+  answer_problem?: string
+  /** What a pressed button did on the server. */
+  effect?: { answer_saved?: { question_key: string; answer: QuestionAnswer }; brief_saved?: KitMaterials["brief"]; skipped?: KitRowKey }
+  expects_reply?: boolean
 }
 
+/** What Start over can erase. */
+export type Erasable = "chat" | "font_choices" | "brief" | "references" | "last_year_link" | "answers"
+
 const kitPath = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/kit`
-const chatPath = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/chat/messages`
+const chatRoot = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/chat`
+const chatPath = (cycleId: string) => `${chatRoot(cycleId)}/messages`
+
+/**
+ * The chat as it changes, from the server (Server-Sent Events, read with fetch because it needs the
+ * sign-in header). Every changed row goes to `onMessage`. Resolves when the stream ends, is stopped, or
+ * is cut off; the caller connects again. Never rejects.
+ */
+export async function streamChat(
+  cycleId: string, after: number, onMessage: (message: SavedChatMessage) => void, signal: AbortSignal,
+): Promise<"ended" | "lost" | "refused"> {
+  const base = (apiClient.defaults.baseURL ?? "").trim().replace(/\/+$/, "")
+  const url = `${base}${chatRoot(cycleId)}/stream?after=${Math.max(0, Math.floor(after))}`
+  const headers: Record<string, string> = { Accept: "text/event-stream" }
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("access_token")
+    if (token) headers.Authorization = `Bearer ${token}`
+    const company = getActingCompany()
+    if (company) headers["X-Company-Id"] = company
+  }
+  try {
+    const response = await fetchWithRefresh(url, { headers, signal, cache: "no-store" })
+    if (!response.ok || !response.body) return "refused"
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder("utf-8")
+    let buffer = ""
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return "lost"
+      buffer += decoder.decode(value, { stream: true })
+      const { frames, rest } = parseSseFrames(buffer)
+      buffer = rest
+      for (const frame of frames) {
+        if (frame.event === "bye") return "ended"
+        if (frame.event !== "message") continue
+        try {
+          onMessage(JSON.parse(frame.data) as SavedChatMessage)
+        } catch {
+          // A frame that can't be read is skipped; the next one carries the row as it is now.
+        }
+      }
+    }
+  } catch {
+    return signal.aborted ? "ended" : "lost"
+  }
+}
 
 export const customDesignApi = {
   getKit: async (cycleId: string): Promise<DesignKit> => {
@@ -289,9 +389,40 @@ export const customDesignApi = {
     return data.messages
   },
 
-  /** Save a message. The same clientId sent again is saved once (a retry is safe). */
-  sendChatMessage: async (cycleId: string, text: string, clientId: string) => {
-    const { data } = await apiClient.post<SavedChatMessage>(chatPath(cycleId), { text, client_id: clientId })
+  /** Save a message. The same clientId sent again is saved once (a retry is safe). Buddy replies on its own. */
+  sendChatMessage: async (cycleId: string, text: string, clientId: string, about?: MessageAbout) => {
+    const { data } = await apiClient.post<SavedChatMessage>(chatPath(cycleId), { text, client_id: clientId, ...(about ? { about } : {}) })
+    return data
+  },
+
+  /** The chat is on screen: Buddy welcomes, carries on a cut-off reply, or says what changed in the kit. */
+  openChat: async (cycleId: string) => {
+    const { data } = await apiClient.post<{ buddy_speaks: boolean }>(`${chatRoot(cycleId)}/open`)
+    return data
+  },
+
+  /** The kit changed on screen; the server decides whether Buddy says something. */
+  kitChanged: async (cycleId: string) => {
+    const { data } = await apiClient.post<{ buddy_speaks: boolean }>(`${chatRoot(cycleId)}/kit-changed`)
+    return data
+  },
+
+  /** A button under Buddy's message was pressed. Saved as the user's message (once per clientId). */
+  pressButton: async (cycleId: string, button: BuddyButton & { text?: string }, replyTo: number, clientId: string) => {
+    const { data } = await apiClient.post<SavedChatMessage>(`${chatRoot(cycleId)}/choices`, {
+      action: button.action, label: button.label, row: button.row ?? null, text: button.text ?? null, reply_to: replyTo, client_id: clientId,
+    })
+    return data
+  },
+
+  /** Try again on a reply of Buddy's that failed. */
+  retryReply: async (cycleId: string, messageId: number) => {
+    const { data } = await apiClient.post<SavedChatMessage>(`${chatRoot(cycleId)}/messages/${messageId}/retry`)
+    return data
+  },
+
+  startOver: async (cycleId: string, erase: Erasable[]) => {
+    const { data } = await apiClient.post<{ erased: Erasable[] }>(`${chatRoot(cycleId)}/start-over`, { erase })
     return data
   },
 }

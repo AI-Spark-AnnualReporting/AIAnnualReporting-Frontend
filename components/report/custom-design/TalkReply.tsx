@@ -15,7 +15,7 @@ import type { DesignChat } from "@/hooks/useDesignChat"
 import type { DesignTalk, PickedUp } from "@/hooks/useDesignTalk"
 import { useBrandActions } from "@/hooks/useDesignKit"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
-import type { BrandColour } from "@/lib/api/customDesign"
+import type { BrandColour, BuddyButton } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
 import { mergeByTime, type ChatMessage } from "@/lib/designChat"
 import {
@@ -27,6 +27,7 @@ import { useLiveFont } from "@/hooks/useKitMaterials"
 import { bestSample, type FontFamily } from "@/lib/kitMaterials"
 
 import { colourPages } from "./BrandBoard"
+import { BuddyMessage, BuddyThinking, PressedChip } from "./BuddyMessage"
 import { ColourPicker } from "./ColourPicker"
 import styles from "./custom-design.module.css"
 import type { AskedColour } from "./TalkStage"
@@ -208,7 +209,12 @@ export function LetterNotes({ answer, className }: { answer: QuestionAnswer; cla
 }
 
 /** The sent answers, oldest first, each with the question it answers. */
-export function TalkMessages({ talk, chat }: { talk: DesignTalk; chat: DesignChat }) {
+export function TalkMessages({ talk, chat, onAction }: {
+  talk: DesignTalk
+  chat: DesignChat
+  /** A button under one of Buddy's messages was pressed. */
+  onAction: (messageId: number, button: BuddyButton & { text?: string }) => void
+}) {
   const answers = answeredInOrder<OpenQuestion>([...talk.questions, ...talk.fonts.questions])
     .map((question) => ({ at: question.answer.answered_at, question }))
   const thread = mergeByTime<{ at: string; question: AnsweredQuestion }, ChatMessage>(answers, chat.messages)
@@ -217,7 +223,9 @@ export function TalkMessages({ talk, chat }: { talk: DesignTalk; chat: DesignCha
     <ol className="space-y-5 py-5" aria-label="Your messages" aria-live="polite">
       {thread.map((item) => ("question" in item
         ? <AnswerItem key={item.question.key + item.question.answer.text} talk={talk} question={item.question} />
-        : <MessageItem key={item.client_id ?? `saved-${item.id}`} chat={chat} message={item} />))}
+        : <ChatItem key={item.client_id ?? `saved-${item.id}`} chat={chat} message={item} onAction={onAction}
+          about={item.about ? questionName(talk, item.about.question_key) : undefined} />))}
+      {chat.thinking && <BuddyThinking />}
       {allDone && (
         <li className={cn(styles.sent, "flex items-center gap-3 rounded-[18px] bg-emerald-50 px-3.5 py-3")}>
           <span aria-hidden className={cn(styles.cheer, "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500 text-white")}><Check className="h-4 w-4" strokeWidth={3} /></span>
@@ -266,16 +274,44 @@ function AnswerItem({ talk, question }: { talk: DesignTalk; question: AnsweredQu
   )
 }
 
+/** A message of the chat: Buddy's, a pressed button, or one the user wrote. */
+function ChatItem({ chat, message, onAction, about }: {
+  chat: DesignChat
+  message: ChatMessage
+  onAction: (messageId: number, button: BuddyButton & { text?: string }) => void
+  /** The question this message replies to, by name. */
+  about?: string
+}) {
+  if (message.actor === "buddy" && message.id !== null) {
+    const id = message.id
+    return (
+      <BuddyMessage message={message} live={chat.liveId === id} animate={chat.isFresh(id)}
+        pressing={chat.pressing?.messageId === id ? chat.pressing.action : null}
+        problem={chat.pressProblem?.messageId === id ? chat.pressProblem.text : null}
+        onAction={(button) => onAction(id, button)} onRetry={() => chat.retryReply(id)} />
+    )
+  }
+  if (message.choice) return <PressedChip label={message.choice.label} />
+  return <MessageItem chat={chat} message={message} about={about} />
+}
+
+/** "Re: Logo colours": the open question a typed reply was about, by its name. */
+function questionName(talk: DesignTalk, key: string): string | undefined {
+  const question = [...talk.questions, ...talk.fonts.questions].find((item) => item.key === key)
+  return question ? `Re: ${question.item}` : undefined
+}
+
 /** One message the user wrote: saved, on its way, or not sent (with Try again and Remove). */
-function MessageItem({ chat, message }: { chat: DesignChat; message: ChatMessage }) {
+function MessageItem({ chat, message, about }: { chat: DesignChat; message: ChatMessage; about?: string }) {
   const failed = message.state === "failed"
   const clientId = message.client_id
   return (
     <li className={cn(styles.sent, "flex flex-col items-end")}>
       <div className={cn(styles.bubble, "max-w-[88%] rounded-[20px] rounded-ee-[7px] px-3.5 py-2 text-white", failed && "opacity-80")}>
+        {about && <p dir="auto" className="mb-1 truncate text-[11.5px] font-semibold text-white/75">{about}</p>}
         <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-[1.45] [overflow-wrap:anywhere]">{message.text}</p>
       </div>
-      <div className="mt-1 flex min-h-[22px] items-center gap-2 px-1 text-[11.5px]">
+      <div className="mt-1 flex min-h-[8px] items-center gap-2 px-1 text-[11.5px]">
         {failed && clientId ? (
           <>
             <span role="alert" className="text-red-600">Not sent. {message.problem}</span>
@@ -284,9 +320,7 @@ function MessageItem({ chat, message }: { chat: DesignChat; message: ChatMessage
           </>
         ) : message.state === "sending" ? (
           <span className={cn(styles.sending, "text-slate-400")}>Sending…</span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-slate-400"><Check aria-hidden className="h-3 w-3 text-emerald-600" strokeWidth={3} />Saved</span>
-        )}
+        ) : null}
       </div>
     </li>
   )

@@ -19,6 +19,7 @@ import { brandRowOf, useBrandBoard, useBrandEvents, useDesignKit } from "@/hooks
 import { useKitMaterials, type KitFiles, type Upload } from "@/hooks/useKitMaterials"
 import type { BrandEvent, KitMaterials, KitRow, KitRowKey } from "@/lib/api/customDesign"
 import { isWorking, kitDotTone } from "@/lib/designKit"
+import { isKitRow, onPoint } from "@/lib/kitHighlight"
 import { fontsTone, type RowTone } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
@@ -73,6 +74,11 @@ export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard, fil
   const [sending, setSending] = useState<number | null>(null)
   const [openRow, setOpenRow] = useState<KitRowKey | null>(null)
 
+  // Buddy's upload buttons (and the kit strip) open the row they mean.
+  useEffect(() => onPoint(({ target, expand }) => {
+    if (expand && isKitRow(target)) setOpenRow(target as KitRowKey)
+  }), [])
+
   const job = currentJob(brand, events, sending, files.uploads)
   const done = useDoneWords(job, brand?.state === "failed" || files.uploads.some((upload) => upload.state === "failed"))
   const tones = rowTones(brand, materials.data, board !== undefined, board?.content.typefaces.length ?? 0, files.uploads, sending !== null)
@@ -88,7 +94,7 @@ export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard, fil
   })
 
   return (
-    <div className={cn(previewStyles.material, styles.kit, open ? styles.kitOpen : (job || done) && styles.kitLive, "pointer-events-auto absolute end-3 top-3 z-30")}>
+    <div data-highlight="kit" className={cn(previewStyles.material, styles.kit, open ? styles.kitOpen : (job || done) && styles.kitLive, "pointer-events-auto absolute end-3 top-3 z-30")}>
       {/* Collapsed: icons, or the live island. Stays mounted so the morph has both ends. */}
       <button
         type="button"
@@ -196,8 +202,8 @@ function useDoneWords(job: Job | null, failed: boolean): string | null {
   return words
 }
 
-/** The colour of each icon in the pill. */
-function rowTones(
+/** The colour of each icon in the pill (and of the chat's kit strip). */
+export function rowTones(
   brand: KitRow | undefined, materials: KitMaterials | undefined, hasBoard: boolean, typefaces: number, uploads: Upload[], sending: boolean,
 ): Record<KitRowKey, RowTone> {
   const count = (kind: string) => materials?.files.filter((file) => file.kind === kind).length ?? 0

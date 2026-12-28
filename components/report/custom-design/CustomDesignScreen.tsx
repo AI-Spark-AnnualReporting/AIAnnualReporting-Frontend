@@ -1,9 +1,11 @@
 "use client"
 
 /**
- * The Custom Design screen: the chat with the design team on the left, and the
- * design concept's pages on the right. The chat sends nothing yet and the six
- * spreads are empty placeholders until the directors are built.
+ * The Custom Design screen: the chat with Design Buddy on the left, and the
+ * design concept's pages on the right. The six spreads are empty placeholders
+ * until the directors are built. Buddy can light up any part of the screen
+ * (lib/kitHighlight.ts): this screen opens the chat or the kit first. The quick
+ * look around (ShowAround.tsx) starts from Buddy's button or the chat's menu.
  *
  * The Brand board opens over the pages at `?view=board`, so the button top left,
  * Esc and the browser's own back button all return to the pages, which stay
@@ -13,24 +15,28 @@
  * accessibility rules, preview.module.css) but is its own page and shares no
  * data with the Templates side.
  *
- * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md and design/design-kit-islands.md
+ * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md, design/design-kit-islands.md and design/design-buddy-welcome.md
  */
 
-import { ChevronLeft, Sparkles } from "lucide-react"
+import { ChevronLeft } from "lucide-react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
+import type { HighlightTarget } from "@/lib/api/customDesign"
+import { isKitRow, onPoint, ringElement } from "@/lib/kitHighlight"
 import { cn } from "@/lib/utils"
 
 import { brandRowOf, useDesignKit } from "@/hooks/useDesignKit"
 import { useDesignTalk } from "@/hooks/useDesignTalk"
 import { useKitFiles } from "@/hooks/useKitMaterials"
 import { BrandBoard, type BoardTarget, type OpenBoard } from "./BrandBoard"
+import { BuddyMascot } from "./BuddyMascot"
 import kitStyles from "./custom-design.module.css"
 import { DesignChatPanel } from "./DesignChatPanel"
 import { DesignKitPanel } from "./DesignKitPanel"
 import { OverlayRoot } from "./Overlay"
+import { ShowAround } from "./ShowAround"
 
 /** The six two-page spreads of the design concept, in report order. */
 const SPREADS: { pages: string; name: string; left: string; right: string }[] = [
@@ -44,6 +50,8 @@ const SPREADS: { pages: string; name: string; left: string; right: string }[] = 
 
 /** Under this width (px) the open kit lies over the widened chat. */
 const KIT_COVERS_CHAT_BELOW = 900
+/** How long the chat or the kit takes to open before what was pointed at can be lit. */
+const OPENS_IN_MS = 340
 
 /**
  * The whole screen.
@@ -70,6 +78,34 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
 
   useQuietNextBadge()
 
+  const [touring, setTouring] = useState(false)
+  const state = useRef({ chatOpen, kitOpen, boardOpen: board.open, hideBoard: board.hide })
+  useEffect(() => { state.current = { chatOpen, kitOpen, boardOpen: board.open, hideBoard: board.hide } })
+
+  /** Make a part of the screen visible: open the chat or the kit, or leave the board. True when something had to open. */
+  const reveal = useCallback((target: HighlightTarget) => {
+    const now = state.current
+    if (target === "chat") {
+      if (now.chatOpen) return false
+      setChatOpen(true)
+      return true
+    }
+    const wasBoard = now.boardOpen
+    if (wasBoard) now.hideBoard()
+    if (target === "kit" || isKitRow(target)) {
+      if (now.kitOpen && !wasBoard) return false
+      setKitOpen(true)
+      return true
+    }
+    return wasBoard
+  }, [])
+
+  // Buddy (or the kit strip) points at something: show it, then light it up.
+  useEffect(() => onPoint(({ target }) => {
+    const opened = reveal(target)
+    ringElement(target, kitStyles.pointed, opened ? OPENS_IN_MS : 40)
+  }), [reveal])
+
   /** The board shows the open questions; the chat waits for one to be picked. */
   const chooseQuestion = () => {
     talk.startChoosing()
@@ -94,12 +130,14 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
   return (
     <div className={cn(styles.preview, kitStyles.root, "fixed inset-0 z-40 flex overflow-hidden bg-[#e8eaef]")}>
       <div className={cn(styles.stage, "flex min-w-0 flex-1")}>
-        <DesignChatPanel cycleId={cycleId} talk={talk} files={files} onChooseQuestion={chooseQuestion} open={chatOpen} onHide={() => showChat(false)} />
+        <DesignChatPanel cycleId={cycleId} talk={talk} files={files} onChooseQuestion={chooseQuestion} onOpenBoard={() => board.show()}
+          onShowAround={() => setTouring(true)} open={chatOpen} onHide={() => showChat(false)} />
 
         <main className={cn(kitStyles.centre, "relative min-w-0 flex-1")} aria-label="Design concept">
           <div
             ref={pagesRef}
             tabIndex={-1}
+            data-highlight="pages"
             inert={board.open}
             aria-label="Design concept pages"
             // Room at the top so the first spread clears the floating toolbar;
@@ -136,7 +174,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
 
           {/* Top row: the way back (it names where it goes), where am I, the chat when hidden, and the board's links in the middle of what's left. The kit island sits top right. */}
           <div className={cn(kitStyles.topBar, "pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start gap-2")}>
-            <div className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 shrink-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
+            <div data-highlight="top_bar" className={cn(styles.material, styles.materialize, "pointer-events-auto flex min-w-0 shrink-0 items-center gap-1 rounded-full py-1 pe-4 ps-1")}>
               <button
                 type="button"
                 onClick={goBack}
@@ -164,17 +202,15 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
               <button
                 type="button"
                 onClick={() => showChat(true)}
-                aria-label="Show the chat with your design team"
+                aria-label="Show the chat with Design Buddy"
                 className={cn(
                   styles.material, styles.materialize, styles.press,
                   "pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full pe-4 ps-2 text-[13px] font-semibold tracking-[0.005em] text-slate-800",
                   "hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
                 )}
               >
-                <span aria-hidden className={cn(styles.orb, "grid h-7 w-7 place-items-center rounded-full text-white")}>
-                  <Sparkles className="h-3.5 w-3.5" />
-                </span>
-                Design team
+                <BuddyMascot size={28} />
+                Design Buddy
               </button>
             )}
 
@@ -193,6 +229,7 @@ export function CustomDesignScreen({ cycleId }: { cycleId: string }) {
         </main>
       </div>
       <OverlayRoot />
+      <ShowAround open={touring} onClose={() => setTouring(false)} onPrepare={reveal} />
     </div>
   )
 }
@@ -301,8 +338,8 @@ function EmptyConceptNote() {
         Your design concept will appear here
       </h2>
       <p className="mt-1.5 max-w-[60ch] text-[13.5px] leading-[1.55] text-slate-500">
-        Tell your design team about the report in the chat. They&apos;ll draft six two-page spreads for you to
-        review: cover, contents, leadership, a content section, infographics and financials.
+        Once your Design kit is ready, your design team drafts six two-page spreads here for you to review:
+        cover, contents, leadership, a content section, infographics and financials.
       </p>
     </div>
   )

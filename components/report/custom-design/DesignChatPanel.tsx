@@ -1,40 +1,45 @@
 "use client"
 
 /**
- * The chat with the design team (creative director + art director), on the
- * left of the Custom Design screen.
+ * The chat on the left of the Custom Design screen: Design Buddy, the neutral
+ * guide that gets the Design kit ready with the person (the creative and art
+ * directors join later).
  *
- * Three things work now: answering the brand guideline's questions, choosing the
- * fonts (TalkFonts.tsx), and the saved chat (hooks/useDesignChat.ts). While a
- * question is open, its text docks above the box and Send saves the answer
- * (TalkReply.tsx); otherwise Send saves a message, and the whole chat comes back
- * on the next visit. Nothing replies yet: when the design team is built, its
- * replies are saved the same way (plan design/saved-chat.md).
+ * Buddy writes the welcome itself, suggests one next step at a time as a button,
+ * lights up what it talks about, notices when the kit changes, and answers
+ * whatever is typed. A typed reply to an open guideline question goes to Buddy
+ * too: a clear answer is saved, a question back gets a real reply. Taps on the
+ * book's own options stay instant saves (TalkReply.tsx). Fonts are chosen in
+ * TalkFonts.tsx. Everything is saved per report (hooks/useDesignChat.ts).
  *
  * Solid, not translucent: it holds reading and typing, and the pages must
  * never show through it. It slides out to the left and comes back the same
  * way (preview.module.css `.panelLeft`); while hidden it is inert, so Tab never
  * lands in it.
  *
- * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md, design/answer-in-chat.md and design/saved-chat.md
+ * Plans: Centriton/.claude/plans/design/answer-in-chat.md, saved-chat.md and design-buddy-welcome.md
  */
 
-import {
-  ArrowUp, CornerUpLeft, FileText, ImageIcon, Palette, PanelLeftClose, Sparkles, Type, WandSparkles,
-  type LucideIcon,
-} from "lucide-react"
+import { ArrowUp, MoreHorizontal, PanelLeftClose } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
-import { chatDraftKey, useDesignChat } from "@/hooks/useDesignChat"
+import { chatDraftKey, useDesignChat, type DesignChat } from "@/hooks/useDesignChat"
+import { brandRowOf, useDesignKit } from "@/hooks/useDesignKit"
 import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
 import { readLocal, useKitMaterials, writeLocal, type KitFiles } from "@/hooks/useKitMaterials"
-import type { BrandColour } from "@/lib/api/customDesign"
-import { MAX_MESSAGE_CHARS } from "@/lib/designChat"
+import type { BrandColour, BuddyButton, KitRowKey } from "@/lib/api/customDesign"
+import { kitFingerprint, kitProgress, MAX_MESSAGE_CHARS } from "@/lib/designChat"
 import { coloursAskedAbout, isFontQuestion, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
+import { openRowPicker, pointAt } from "@/lib/kitHighlight"
 import { cn } from "@/lib/utils"
 
+import { BuddyMascot } from "./BuddyMascot"
+import { BuddyMessage, BuddyThinking } from "./BuddyMessage"
 import kitStyles from "./custom-design.module.css"
+import { rowTones } from "./DesignKitPanel"
+import { KitStrip } from "./KitStrip"
+import { StartOverSheet } from "./StartOverSheet"
 import { FontPair, TalkFonts } from "./TalkFonts"
 import { TalkChoose, TalkMessages, TalkQuote, type ColourChoice } from "./TalkReply"
 import { askedColours, letterMeanings, TalkStage, usePagesReady, useSeenColours } from "./TalkStage"
@@ -42,13 +47,11 @@ import { askedColours, letterMeanings, TalkStage, usePagesReady, useSeenColours 
 /** The tallest the message box grows before it scrolls: about six lines. */
 const MAX_BOX_HEIGHT = 140
 
-/** Ideas shown before anything is typed. Picking one only fills the box. */
-const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
-  { icon: FileText, text: "Here is our design brief" },
-  { icon: Palette, text: "I'll upload our brand design guideline" },
-  { icon: ImageIcon, text: "Use last year's report as a reference" },
-  { icon: WandSparkles, text: "We want it to feel bold and modern" },
-]
+/** The kit row an upload button opens (its own file picker and checks do the rest). */
+const UPLOAD_ROWS: Partial<Record<BuddyButton["action"], KitRowKey>> = {
+  upload_brand_guideline: "brand_guideline", upload_fonts: "fonts", upload_brief: "brief",
+  upload_last_year_report: "last_year_report", add_references: "references",
+}
 
 interface DesignChatPanelProps {
   cycleId: string
@@ -57,6 +60,10 @@ interface DesignChatPanelProps {
   files: KitFiles
   /** Shows the open questions on the board, to pick one from. */
   onChooseQuestion: () => void
+  /** Opens the Brand board. */
+  onOpenBoard: () => void
+  /** Starts the quick look around the screen. */
+  onShowAround: () => void
   /** Shown, or slid away to the left. */
   open: boolean
   onHide: () => void
@@ -67,16 +74,22 @@ interface DesignChatPanelProps {
  *
  * @param props see DesignChatPanelProps
  */
-export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, onHide }: DesignChatPanelProps) {
+export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, onOpenBoard, onShowAround, open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
-  const chat = useDesignChat(cycleId)
   const answer = useLiveText(talk.draft)
   const topic = talk.topic
   const text = topic ? answer : message
   const thread = useRef<HTMLDivElement | null>(null)
   const [picking, setPicking] = useState<BrandColour | null>(null)
+  const [startingOver, setStartingOver] = useState(false)
   const fontTopic = topic && isFontQuestion(topic) ? topic : null
-  const report = useKitMaterials(cycleId).data?.report
+  const materials = useKitMaterials(cycleId).data
+  const report = materials?.report
+  const brand = brandRowOf(useDesignKit(cycleId).data)
+  const chat = useDesignChat(cycleId, {
+    onAnswerSaved: (questionKey, saved) => talk.took(questionKey, saved),
+    onHighlight: (target) => pointAt(target),
+  })
   const asked = topic && !fontTopic ? askedColours(talk.board, coloursAskedAbout(topic.item, talk.board?.content.colours)) : []
   const seen = useSeenColours(asked)
   usePagesReady(talk.board, unanswered(talk.questions))
@@ -84,12 +97,11 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
     asked, seen, picking, onPick: setPicking,
   }
   const choosing = talk.choosing && !topic
-  const openQuestions = unanswered(talk.questions)
-  const answered = talk.questions.length - openQuestions.length
-  const openFonts = unanswered(talk.fonts.questions)
-  const messages = answered + talk.fonts.questions.length - openFonts.length + chat.messages.length
+  const answeredCount = talk.questions.length - unanswered(talk.questions).length + talk.fonts.questions.length - unanswered(talk.fonts.questions).length
+  const lastText = chat.messages[chat.messages.length - 1]?.text.length ?? 0
   const box = useRef<HTMLTextAreaElement | null>(null)
   const canSend = text.trim().length > 0
+  const progress = kitProgress(rowTones(brand, materials, talk.board !== undefined, talk.board?.content.typefaces.length ?? 0, files.uploads, false), materials?.skipped)
 
   // Grow the box with its text, up to MAX_BOX_HEIGHT, then let it scroll.
   // A layout effect so the new height is set before the browser paints.
@@ -106,10 +118,12 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
     field?.setSelectionRange(field.value.length, field.value.length)
   }, [topic?.key, pickUp])
 
-  // A new answer or message scrolls into view.
+  // A new message, or more of Buddy's words, keeps the newest in view (unless the person scrolled up to read).
+  const nearBottom = useRef(true)
   useEffect(() => {
-    thread.current?.scrollTo({ top: thread.current.scrollHeight })
-  }, [messages, talk.questions, talk.fonts.questions, topic])
+    const element = thread.current
+    if (element && nearBottom.current) element.scrollTo({ top: element.scrollHeight })
+  }, [chat.messages.length, lastText, answeredCount, chat.thinking, topic])
 
   // Words typed but not sent on an earlier visit come back into the box. After
   // the first paint, so the server's page and the browser's first render agree.
@@ -120,29 +134,30 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
     return () => window.clearTimeout(timer)
   }, [cycleId])
 
+  useKitChanges(chat, [
+    brand?.state, talk.board ? unanswered(talk.questions).length : null,
+    ...(["font", "reference", "brief", "last_year_report"] as const).map((kind) => materials?.files.filter((file) => file.kind === kind).map((file) => file.id).join(",")),
+    Boolean(materials?.brief.text.trim()), Boolean(materials?.font_choice?.headings && materials.font_choice.body),
+    (materials?.skipped ?? []).join(","),
+  ], text.trim().length > 0, materials !== undefined && brand !== undefined)
+
   const writeMessage = (words: string) => {
     setMessage(words)
     writeLocal(chatDraftKey(cycleId), words ? words : null)
   }
 
-  const sendMessage = () => {
-    if (!chat.send(message)) return
-    writeMessage("")
-  }
-
-  const fillBoxWithSuggestion = (text: string) => {
-    writeMessage(text)
-    box.current?.focus()
+  const send = () => {
+    if (topic) {
+      // A typed reply to an open question goes to Buddy, who saves a clear answer or replies.
+      if (chat.send(answer, { question_key: topic.key, ...(asked.length ? { letters: letterMeanings(asked, seen) } : {}) })) talk.write("")
+      return
+    }
+    if (chat.send(message)) writeMessage("")
   }
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     send()
-  }
-
-  const send = () => {
-    if (topic) talk.send(answer, "text", letterMeanings(asked, seen))
-    else sendMessage()
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -154,55 +169,39 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
     }
   }
 
-  // The way into the open questions: in the welcome, and under the answers once there are some.
-  const askCard = openQuestions.length > 0 && (
-    <button type="button" onClick={onChooseQuestion}
-      className={cn(styles.press, styles.rise, kitStyles.asks, "flex w-full items-center gap-3 rounded-[18px] px-3.5 py-3 text-start text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:ring-offset-2")}>
-      <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-white/[0.15]"><CornerUpLeft className="h-4 w-4" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] font-semibold tracking-[-0.006em]">
-          {openQuestions.length === 1 ? answered > 0 ? "1 question left" : "Your guideline left 1 question"
-            : answered > 0 ? `${openQuestions.length} questions left` : `Your guideline left ${openQuestions.length} questions`}
-        </span>
-        <span dir="auto" className="block truncate text-[12px] text-white/70">{openQuestions[0].question}</span>
-      </span>
-    </button>
-  )
-
-  const fontCard = openFonts.length > 0 && (
-    <button type="button" onClick={(event) => talk.answerFonts(event.currentTarget)}
-      className={cn(styles.press, styles.rise, kitStyles.close, "flex w-full items-center gap-3 rounded-[18px] bg-white px-3.5 py-3 text-start focus-visible:outline-none")}>
-      <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-brand/[0.09] text-brand"><Type className="h-4 w-4" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] font-semibold tracking-[-0.006em] text-slate-900">Choose your fonts</span>
-        <span className="block truncate text-[12px] text-slate-500">
-          {openFonts.length === 2 ? "One for headings, one for body text" : `Still open: ${openFonts[0].item.toLowerCase()}`}
-        </span>
-      </span>
-    </button>
-  )
-  const cards = (askCard || fontCard) && <div className="space-y-2.5">{askCard}{fontCard}</div>
+  /** A button under Buddy's message: its part on the screen happens now (inside the click, so a file picker may open), then it is saved. */
+  const doAction = (messageId: number, button: BuddyButton & { text?: string }) => {
+    const uploadRow = UPLOAD_ROWS[button.action]
+    if (uploadRow) openRowPicker(uploadRow)
+    else if (button.action === "answer_questions") onChooseQuestion()
+    else if (button.action === "choose_fonts") talk.answerFonts()
+    else if (button.action === "open_brand_board") onOpenBoard()
+    else if (button.action === "open_kit") pointAt("kit")
+    else if (button.action === "show_around") onShowAround()
+    else if (button.action === "retry_brand_guideline") pointAt("brand_guideline", true)
+    chat.press(messageId, button)
+  }
 
   return (
     <aside
-      aria-label="Design team chat"
+      aria-label="Chat with Design Buddy"
       aria-hidden={!open}
       inert={!open}
+      data-highlight="chat"
       className={cn(
         styles.panel, styles.panelLeft, !open && styles.panelHidden, kitStyles.chat, (topic || choosing) && kitStyles.chatWide,
         "relative z-20 flex h-full shrink-0 flex-col border-e border-slate-200/80 bg-white",
       )}
     >
-      <header className="flex shrink-0 items-center gap-3 px-4 pb-3 pt-4">
-        <span aria-hidden className={cn(styles.orb, "grid h-9 w-9 shrink-0 place-items-center rounded-full text-white")}>
-          <Sparkles className="h-[18px] w-[18px]" />
-        </span>
+      <header className="flex shrink-0 items-center gap-3 px-4 pb-2 pt-4">
+        <BuddyMascot size={36} thinking={chat.thinking || chat.messages.some((item) => item.actor === "buddy" && item.status !== "done" && item.status !== "failed")} />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.012em] text-slate-900">Your design team</h2>
+          <h2 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.012em] text-slate-900">Design Buddy</h2>
           <p className="truncate text-[12px] font-medium leading-tight tracking-[0.005em] text-slate-500">
-            Creative director · Art director
+            {progress.done === progress.total ? "Your Design kit is ready" : "Getting your Design kit ready"}
           </p>
         </div>
+        <ChatMenu onShowAround={onShowAround} onStartOver={() => setStartingOver(true)} />
         <button
           type="button"
           onClick={onHide}
@@ -217,6 +216,7 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
           <PanelLeftClose className="h-[18px] w-[18px]" />
         </button>
       </header>
+      <KitStrip progress={progress} onOpen={(row) => pointAt(row ?? "kit", row !== null)} />
       <div aria-hidden className="h-px shrink-0 bg-slate-200/80" />
 
       {/* Answering: the page in question takes all the room there is. */}
@@ -235,58 +235,29 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6"><TalkChoose talk={talk} /></div>
       )}
 
-      <div ref={thread} hidden={topic !== null || choosing} className="min-h-0 flex-1 overflow-y-auto px-5">
-        {chat.loadFailed && (
-          <p role="status" className={cn(kitStyles.sending, "pt-4 text-center text-[12px] text-slate-500")}>
-            Couldn&apos;t load your earlier messages. Trying again…
-          </p>
-        )}
-        {messages > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} chat={chat} /><FontPair talk={talk} report={report} />{cards && <div className="pb-4">{cards}</div>}</div> : chat.loading ? null : (
-        <div className="flex min-h-full flex-col justify-center py-8">
-          <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
-            <Sparkles className="h-6 w-6" />
-          </span>
-          <h3 className={cn(styles.rise, "text-[19px] font-semibold leading-[1.2] tracking-[-0.018em] text-slate-900")}>
-            Let&apos;s design your report
-          </h3>
-          <p className={cn(styles.rise, "mt-1.5 text-[13.5px] leading-[1.5] text-slate-500")}>
-            Tell us about the report you want. We&apos;ll ask for your brief, your brand design guideline,
-            your fonts and any references, then draft a design concept for you.
-          </p>
-
-          {cards && <div className="mt-6">{cards}</div>}
-
-          <ul className={cn(cards ? "mt-3" : "mt-6", "space-y-2")} aria-label="Suggestions">
-            {SUGGESTIONS.map((suggestion, index) => {
-              const Icon = suggestion.icon
-              return (
-                <li key={suggestion.text} className={styles.rise} style={{ ["--i" as string]: index + 1 }}>
-                  <button
-                    type="button"
-                    onClick={() => fillBoxWithSuggestion(suggestion.text)}
-                    className={cn(
-                      styles.press,
-                      "group flex w-full items-center gap-3 rounded-xl border border-slate-200/90 bg-white px-3 py-2.5 text-start",
-                      "hover:border-slate-300 hover:bg-slate-50 hover:shadow-[0_6px_18px_-12px_rgb(15_23_42/0.4)]",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                    )}
-                  >
-                    <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/[0.08] text-brand">
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-slate-700 group-hover:text-slate-900">
-                      {suggestion.text}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+      <div ref={thread} hidden={topic !== null || choosing}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          nearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-5">
+        <div className="flex min-h-full flex-col justify-end">
+          {chat.loadFailed && (
+            <p role="status" className={cn(kitStyles.sending, "pt-4 text-center text-[12px] text-slate-500")}>
+              Couldn&apos;t load your earlier messages. Trying again…
+            </p>
+          )}
+          {!chat.loading && chat.messages.length === 0 && !chat.loadFailed && (
+            // The welcome is on its way (the server starts it when the chat opens).
+            <ol className="py-5"><BuddyThinking /></ol>
+          )}
+          {chat.messages.length > 0 && <TalkMessages talk={talk} chat={chat} onAction={doAction} />}
+          <FontPair talk={talk} report={report} />
         </div>
-        )}
       </div>
 
       <footer hidden={choosing} className="shrink-0 px-4 pb-4 pt-2">
+        {topic && <TopicExchange chat={chat} topicKey={topic.key} onAction={doAction} />}
         {topic && <TalkQuote key={topic.key} cycleId={cycleId} talk={talk} topic={topic} colours={colours} />}
         <form
           onSubmit={handleSubmit}
@@ -295,7 +266,7 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
             "focus-within:border-brand/50 focus-within:ring-4 focus-within:ring-brand/10",
           )}
         >
-          <label htmlFor="design-team-message" className="sr-only">{topic ? `Your answer: ${topic.question}` : "A message for your design team"}</label>
+          <label htmlFor="design-team-message" className="sr-only">{topic ? `Your answer: ${topic.question}` : "A message for Design Buddy"}</label>
           <textarea
             id="design-team-message"
             ref={box}
@@ -304,7 +275,7 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
             maxLength={topic ? MAX_ANSWER_CHARS : MAX_MESSAGE_CHARS}
             onChange={(event) => (topic ? talk.write(event.target.value) : writeMessage(event.target.value))}
             onKeyDown={handleKeyDown}
-            placeholder={topic ? "Your answer…" : "Describe the report you want…"}
+            placeholder={topic ? "Your answer, or ask about it…" : "Ask Buddy anything…"}
             dir="auto"
             aria-describedby="design-team-help"
             className="min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[13.5px] leading-[1.45] text-slate-900 placeholder:text-slate-400 focus:outline-none"
@@ -325,11 +296,92 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
           </button>
         </form>
         <p id="design-team-help" className="mt-1.5 px-1 text-[11.5px] text-slate-400">
-          {topic ? "Enter to answer · Esc to stop" : "Enter to send · Shift + Enter for a new line"}
+          {topic ? "Enter to send · Esc to stop" : "Enter to send · Shift + Enter for a new line"}
         </p>
       </footer>
+      <StartOverSheet cycleId={cycleId} open={startingOver} onClose={() => setStartingOver(false)}
+        onErased={() => { talk.cancel(); chat.reload() }} />
     </aside>
   )
+}
+
+/**
+ * While a guideline question is open the thread is hidden by the page in question,
+ * so the person's last typed reply about it and Buddy's answer show here, above the box.
+ */
+function TopicExchange({ chat, topicKey, onAction }: {
+  chat: DesignChat
+  topicKey: string
+  onAction: (messageId: number, button: BuddyButton & { text?: string }) => void
+}) {
+  const messages = chat.messages
+  const start = messages.findLastIndex((item) => item.actor === "user" && item.about?.question_key === topicKey)
+  if (start < 0) return null
+  const after = messages.slice(start + 1).filter((item) => item.actor === "buddy")
+  const reply = after[after.length - 1]
+  return (
+    <ol className="mb-2.5 max-h-[38vh] space-y-2 overflow-y-auto" aria-label="Design Buddy about this question" aria-live="polite">
+      {reply && reply.id !== null ? (
+        <BuddyMessage message={reply} live={chat.liveId === reply.id} animate={chat.isFresh(reply.id)}
+          pressing={chat.pressing?.messageId === reply.id ? chat.pressing.action : null}
+          problem={chat.pressProblem?.messageId === reply.id ? chat.pressProblem.text : null}
+          onAction={(button) => reply.id !== null && onAction(reply.id, button)} onRetry={() => reply.id !== null && chat.retryReply(reply.id)} />
+      ) : chat.thinking ? <BuddyThinking /> : null}
+    </ol>
+  )
+}
+
+/** The ⋯ menu in the chat's header: Show me around, Start over. */
+function ChatMenu({ onShowAround, onStartOver }: { onShowAround: () => void; onStartOver: () => void }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") { event.stopImmediatePropagation(); setOpen(false) } }
+    window.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey, true)
+    return () => {
+      window.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey, true)
+    }
+  }, [open])
+  const item = "flex w-full items-center rounded-[10px] px-3 py-2 text-start text-[13px] font-medium text-slate-700 hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none"
+  return (
+    <div ref={root} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More"
+        className={cn(styles.press, "grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40")}>
+        <MoreHorizontal className="h-[18px] w-[18px]" />
+      </button>
+      {open && (
+        <div role="menu" className={cn(kitStyles.sheet, "absolute end-0 top-9 z-30 w-[190px] rounded-[14px] bg-white p-1.5")}>
+          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onShowAround() }}>Show me around</button>
+          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onStartOver() }}>Start over…</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Tell the server when the kit changes (it decides whether Buddy says something). Held while the
+ * person is typing, so Buddy never talks over them; sent when the box is empty again.
+ */
+function useKitChanges(chat: DesignChat, parts: (string | number | boolean | null | undefined)[], typing: boolean, ready: boolean): void {
+  const fingerprint = kitFingerprint(parts)
+  const told = useRef<string | null>(null)
+  const { kitChanged } = chat
+  useEffect(() => {
+    if (!ready) return
+    if (told.current === null) {
+      // What it was when the screen opened; the server looks at that by itself on open.
+      told.current = fingerprint
+      return
+    }
+    if (typing || told.current === fingerprint) return
+    told.current = fingerprint
+    kitChanged()
+  }, [fingerprint, typing, kitChanged, ready])
 }
 
 /**

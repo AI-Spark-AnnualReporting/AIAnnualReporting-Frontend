@@ -50,6 +50,8 @@ export interface DesignTalk {
   /** `letters`: what A, B… stand for on screen now, so "use B" still makes sense later. */
   send: (text: string, kind: AnswerKind, letters?: LetterMeaning[]) => void
   resend: (question: OpenQuestion) => void
+  /** An answer saved elsewhere (Design Buddy saved it): shown everywhere, and the next question opens. */
+  took: (questionKey: string, answer: QuestionAnswer) => void
   skip: () => void
   cancel: () => void
 }
@@ -202,6 +204,17 @@ export function useDesignTalk(cycleId: string, brandReady: boolean, onStart: () 
       if (words) sendAnswer({ text: words, kind, ...(letters?.length ? { letters } : {}) })
     },
     resend: (question) => { if (question.answer) void save(question, question.answer) },
+    took: (questionKey, answer) => {
+      const question = everything.find((item) => item.key === questionKey)
+      if (!question) {
+        // Not on screen yet (the board is still loading): read it again so the answer shows.
+        void qc.invalidateQueries({ queryKey: boardKey(cycleId) })
+        return
+      }
+      place(question, answer)
+      writeLocal(draftKey(questionKey), null)
+      if (topic?.key === questionKey) next()
+    },
     skip: next,
   }
 }

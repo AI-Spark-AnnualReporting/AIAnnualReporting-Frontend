@@ -16,6 +16,7 @@ import { ArrowRight, BookOpen, Check, FileText, RotateCcw, Sparkles } from "luci
 import { useEffect, useState, type ReactNode } from "react"
 
 import { useBrandActions, useUploadBrandGuideline } from "@/hooks/useDesignKit"
+import { useKitMaterials } from "@/hooks/useKitMaterials"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import type { BrandBoard, BrandEvent, KitRow } from "@/lib/api/customDesign"
 import { isEmptyColour, shownColour } from "@/lib/colour"
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils"
 import type { OpenBoard } from "./BrandBoard"
 import styles from "./custom-design.module.css"
 import { AddFiles, KitCard, LiveBar } from "./KitIsland"
+import { isSkipped } from "./KitRows"
 
 interface BrandGuidelineItemProps {
   cycleId: string
@@ -54,10 +56,13 @@ export function BrandGuidelineItem({
   const busy = reading || sending !== null
   const colours = boardColours(board)
   const picker = useBrandFile(cycleId, onSending, () => setReplacing(false))
+  const materials = useKitMaterials(cycleId).data
 
   return (
     <KitCard
       icon={BookOpen}
+      point="brand_guideline"
+      skipped={row.state === "missing" && isSkipped(materials, "brand_guideline")}
       title={reading ? "Reading your brand guideline" : "Brand guideline"}
       open={open}
       onToggle={onToggle}
@@ -134,9 +139,10 @@ function BrandPreview({ board, colours, onOpenBoard }: {
 }) {
   const brand = board?.content
   const picture = (path?: string | null) => pictureUrl(board, path)
-  const logo = brand?.logos.find((item) => item.group === "main" && item.asset) ?? brand?.logos.find((item) => item.asset)
-  const face = brand?.typefaces.find((item) => item.asset)
-  const element = brand?.devices.find((item) => item.asset)
+  // A book read by an older reader may lack a list: missing means none, never a crash.
+  const logo = brand?.logos?.find((item) => item.group === "main" && item.asset) ?? brand?.logos?.find((item) => item.asset)
+  const face = brand?.typefaces?.find((item) => item.asset)
+  const element = brand?.devices?.find((item) => item.asset)
   const questions = unanswered(brand?.unsure).length
   return (
     <>
@@ -154,9 +160,9 @@ function BrandPreview({ board, colours, onOpenBoard }: {
       )}
       {brand && (
         <div className="grid grid-cols-2 gap-2">
-          {brand.logos.length > 0 && <Tile picture={picture(logo?.asset)} words={countWords(brand.logos.length, "logo")} onClick={() => onOpenBoard("logo")} />}
-          {brand.typefaces.length > 0 && <Tile picture={picture(face?.asset)} words={countWords(brand.typefaces.length, "typeface")} onClick={() => onOpenBoard("typography")} />}
-          {brand.devices.length > 0 && <Tile picture={picture(element?.asset)} words={countWords(brand.devices.length, "brand shape")} onClick={() => onOpenBoard("elements")} />}
+          {(brand.logos?.length ?? 0) > 0 && <Tile picture={picture(logo?.asset)} words={countWords(brand.logos?.length ?? 0, "logo")} onClick={() => onOpenBoard("logo")} />}
+          {(brand.typefaces?.length ?? 0) > 0 && <Tile picture={picture(face?.asset)} words={countWords(brand.typefaces?.length ?? 0, "typeface")} onClick={() => onOpenBoard("typography")} />}
+          {(brand.devices?.length ?? 0) > 0 && <Tile picture={picture(element?.asset)} words={countWords(brand.devices?.length ?? 0, "brand shape")} onClick={() => onOpenBoard("elements")} />}
           {brand.icons?.present && <Tile picture={picture(brand.icons.assets?.[0])} words={brand.icons.count ? countWords(brand.icons.count, "icon") : "Icon set"} onClick={() => onOpenBoard("icons")} />}
         </div>
       )}

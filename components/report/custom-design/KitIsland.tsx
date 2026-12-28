@@ -40,16 +40,20 @@ interface KitCardProps {
   live?: ReactNode
   /** A file dropped anywhere on the row. */
   onDropFiles?: (files: File[]) => void
+  /** Design Buddy's name for this row, so it can light it up (lib/kitHighlight.ts). */
+  point?: string
+  /** The person said they don't have this one (Buddy's Skip). */
+  skipped?: boolean
   children: ReactNode
 }
 
 /** One kit row: a white line that opens into the purple island. */
-export function KitCard({ icon: Icon, title, line, tone, open, onToggle, peek, live, onDropFiles, children }: KitCardProps) {
+export function KitCard({ icon: Icon, title, line, tone, open, onToggle, peek, live, onDropFiles, point, skipped, children }: KitCardProps) {
   const bodyId = useId()
   const drop = useDrop(onDropFiles)
   const lit = open || tone === "working"
   return (
-    <section {...drop.handlers} className={cn(styles.card, lit && styles.cardLit, drop.over && styles.cardOver)}>
+    <section {...drop.handlers} data-highlight={point} className={cn(styles.card, lit && styles.cardLit, drop.over && styles.cardOver)}>
       <button
         type="button"
         onClick={onToggle}
@@ -61,7 +65,10 @@ export function KitCard({ icon: Icon, title, line, tone, open, onToggle, peek, l
           <Icon className="h-[17px] w-[17px]" strokeWidth={2.1} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn(styles.ink, "block truncate text-[13.5px] font-semibold tracking-[-0.008em]")}>{title}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={cn(styles.ink, "truncate text-[13.5px] font-semibold tracking-[-0.008em]")}>{title}</span>
+            {skipped && !lit && <span className="shrink-0 rounded-full bg-slate-900/[0.06] px-1.5 py-px text-[10.5px] font-semibold tracking-[0.01em] text-slate-500">Skipped</span>}
+          </span>
           <span className={cn(styles.soft, "mt-px block truncate text-[12px] leading-[1.4]")}>{line}</span>
         </span>
         {peek && !open && <span className="shrink-0">{peek}</span>}

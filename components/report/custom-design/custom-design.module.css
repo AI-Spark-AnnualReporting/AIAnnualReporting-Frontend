@@ -700,3 +700,78 @@
   .card::before, .kit::before { background: #151142; }
   .links { background: #fff; box-shadow: 0 0 0 1px #0f172a; }
 }
+
+/* ── Design Buddy (plan design/design-buddy-welcome.md) ─────────────────── */
+
+/* Buddy's eyes close for a moment now and then; nothing else moves at rest. */
+.buddyEyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cd-blink 6.5s ease-in-out infinite;
+}
+@keyframes cd-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.12); }
+}
+/* Thinking: a soft bob, so a wait never looks stuck. */
+.buddyThinking {
+  animation: cd-bob 1.4s ease-in-out infinite;
+}
+@keyframes cd-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+/* The words that say Buddy is working: a light that moves across them. */
+.shimmer {
+  background: linear-gradient(90deg, rgb(100 116 139) 0%, rgb(100 116 139) 40%, rgb(203 213 225) 50%, rgb(100 116 139) 60%, rgb(100 116 139) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cd-shimmer 1.8s linear infinite;
+}
+@keyframes cd-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+.buddyBubble {
+  background: rgb(241 245 249);
+}
+/* Buddy's message arrives from where Buddy sits. */
+.buddyIn {
+  animation: cd-buddy-in 260ms var(--cd-settle) backwards;
+}
+@keyframes cd-buddy-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+/* Pointed at: a ring that breathes twice, then settles away. */
+.pointed {
+  position: relative;
+  animation: cd-pointed 1.3s ease-in-out 2;
+  border-radius: inherit;
+}
+@keyframes cd-pointed {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(81 81 214 / 0); }
+  45% { box-shadow: 0 0 0 3px rgb(81 81 214 / 0.55), 0 0 0 9px rgb(81 81 214 / 0.12); }
+}
+/* The tour: what it talks about keeps a steady ring. */
+.toured {
+  box-shadow: 0 0 0 3px rgb(81 81 214 / 0.6), 0 0 0 10px rgb(81 81 214 / 0.14) !important;
+  transition: box-shadow 240ms var(--cd-settle);
+}
+.tourCaption {
+  animation: cd-buddy-in 240ms var(--cd-settle) backwards;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.08), 0 24px 48px -24px rgb(15 23 42 / 0.45);
+}
+.stripPart {
+  transition: background-color 300ms ease;
+}
+.sheet {
+  animation: cd-buddy-in 220ms var(--cd-settle) backwards;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.08), 0 32px 64px -28px rgb(15 23 42 / 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .buddyEyes, .buddyThinking, .buddyIn, .tourCaption, .sheet { animation: none; }
+  .shimmer { animation: none; color: rgb(100 116 139); background: none; }
+  .pointed { animation: none; box-shadow: 0 0 0 3px rgb(81 81 214 / 0.55); }
+}
