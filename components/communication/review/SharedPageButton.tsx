@@ -5,8 +5,9 @@ import { SharedPageWindow } from "./SharedPageWindow"
 import { BTN_SECONDARY } from "./shared"
 import type { QuestionCommenting } from "./QuestionComments"
 
-/** The page a share thread is about. "View" shows it in a window, to read only. */
-export function SharedPageCard({
+/** Opens the page a share thread is about in a window, to read only. Sits in
+ *  the thread's bottom bar, so it is in reach without scrolling. */
+export function SharedPageButton({
   threadId,
   title,
   companyId,
@@ -23,24 +24,12 @@ export function SharedPageCard({
   const closeWindow = useCallback(() => setViewing(false), [])
 
   return (
-    <div
-      style={{
-        marginTop: 14,
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "11px 13px",
-        borderRadius: 12,
-        background: "#F6F7FC",
-        border: "1px solid #E2E4F0",
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 700, color: "#1A1D2E" }}>{title}</div>
-        <div style={{ fontSize: 12, color: "#5A6080" }}>Latest version</div>
-      </div>
+    <>
       <button type="button" style={BTN_SECONDARY} onClick={() => setViewing(true)}>
-        View
+        {/* A long page name is cut short, so the bar stays on one line. */}
+        <span dir="auto" style={{ maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {`View ${title}`}
+        </span>
       </button>
 
       {viewing && (
@@ -53,6 +42,6 @@ export function SharedPageCard({
           onClose={closeWindow}
         />
       )}
-    </div>
+    </>
   )
 }

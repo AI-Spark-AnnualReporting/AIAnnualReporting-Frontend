@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Paperclip, X } from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/AuthContext"
+import { useThreadScroll, useThreadUpdates } from "@/hooks/useThreadUpdates"
 import {
   communicationsApi,
   type CommunicationMember,
@@ -18,9 +19,10 @@ import {
 } from "@/lib/api/communications"
 import { dirOf } from "@/lib/lang"
 import { THREAD_FILE_TYPES, threadFileDownloadLink, threadFileProblem } from "@/lib/threadFiles"
+import { mergeMessages } from "@/lib/threadMessages"
 import { AttachedReportCard } from "./AttachedReportCard"
 import { AttachmentCard } from "./AttachmentCard"
-import { SharedPageCard } from "./SharedPageCard"
+import { SharedPageButton } from "./SharedPageButton"
 import { generationHref, hasSomethingToReview, opensModulePage } from "@/lib/reportRoutes"
 
 // This app deep-links a thread as …/communication?thread={id} — the URL a
@@ -299,14 +301,36 @@ export function ReviewThreadModal({
   }
 
   const reloadThread = () => {
-    communicationsApi
-      .getThread(threadId, companyId)
-      .then((detail) => {
-        setThread(detail.thread)
-        setMessages(detail.messages)
-      })
-      .catch(() => {})
+    communicationsApi.getThread(threadId, companyId).then(showLatest).catch(() => {})
   }
+
+  const { boxRef, hasNew, goToNewest, beforeNewMessages, followOwnMessage, onScroll } =
+    useThreadScroll(!loading && !error, messages, !justShared)
+
+  const addOwnMessage = (own: ThreadMessage) => {
+    followOwnMessage()
+    setMessages((prev) => mergeMessages(prev, [own]))
+  }
+
+  // A newer copy of the open thread: its people, and any new messages.
+  const showLatest = (latest: ThreadDetailResponse) => {
+    const shownIds = new Set(messages.map((m) => m.id))
+    const hasNews = latest.messages.some((m) => !m.sender.is_you && !shownIds.has(m.id))
+    if (hasNews) {
+      beforeNewMessages()
+      // Seen here, so the bell needn't list it.
+      communicationsApi.markThreadRead(threadId, companyId).catch(() => {})
+    }
+    setThread(latest.thread)
+    setMessages((prev) => mergeMessages(prev, latest.messages))
+  }
+
+  useThreadUpdates(
+    threadId,
+    !loading && !error,
+    () => communicationsApi.getThread(threadId, companyId),
+    showLatest,
+  )
 
   // On open → load thread + members in parallel, and fire read (idempotent).
   // With initialPayload the thread is already painted; we still refresh members
@@ -423,7 +447,7 @@ export function ReviewThreadModal({
   const sendFile = async (file: File): Promise<boolean> => {
     try {
       const res = await communicationsApi.uploadAttachment(threadId, file, companyId)
-      setMessages((prev) => [...prev, res.message])
+      addOwnMessage(res.message)
       setPendingFile(null)
       return true
     } catch (e) {
@@ -478,7 +502,7 @@ export function ReviewThreadModal({
         message: text,
         mentioned_user_ids: mentions.map((m) => m.id), // UUIDs, not user_id
       }, companyId)
-      setMessages((prev) => [...prev, res.message])
+      addOwnMessage(res.message)
       setMessage("")
       setMentions([])
       setSending(false)
@@ -518,7 +542,7 @@ export function ReviewThreadModal({
   const addComment = async (question: MessageQuestion, text: string) => {
     const body = { message: text, mentioned_user_ids: [], question }
     const res = await communicationsApi.sendMessage(threadId, body, companyId)
-    setMessages((prev) => [...prev, res.message])
+    addOwnMessage(res.message)
   }
 
   const report = thread?.report
@@ -611,7 +635,12 @@ export function ReviewThreadModal({
           </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 22px 4px", borderTop: "1px solid #ECEEF8" }}>
+        <div
+          ref={boxRef}
+          onScroll={onScroll}
+          data-testid="thread-scroll"
+          style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 22px 4px", borderTop: "1px solid #ECEEF8" }}
+        >
           {loading ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "56px 0" }}>
               <Spinner />
@@ -666,16 +695,6 @@ export function ReviewThreadModal({
                     onClick={assignment ? undefined : openReview}
                   />
                 </div>
-              )}
-
-              {thread?.link_path && (
-                <SharedPageCard
-                  threadId={threadId}
-                  title={thread.subject ?? "Shared page"}
-                  companyId={thread.company_id}
-                  companyName={thread.company_name}
-                  commenting={{ messages, onAdd: readOnly ? undefined : addComment }}
-                />
               )}
 
               {threadMembers.length > 0 && (
@@ -980,6 +999,18 @@ export function ReviewThreadModal({
           )}
         </div>
 
+        {hasNew && (
+          <div style={{ position: "relative", height: 0 }}>
+            <button
+              type="button"
+              style={{ ...BTN_PRIMARY, position: "absolute", bottom: 12, left: "50%", transform: "translateX(-50%)" }}
+              onClick={goToNewest}
+            >
+              New messages
+            </button>
+          </div>
+        )}
+
         {/* Footer */}
         <div
           style={{
@@ -1003,7 +1034,16 @@ export function ReviewThreadModal({
               {ICON_EXTERNAL}
             </a>
           )}
-          {/* A shared page has no report behind it; its own card opens the page. */}
+          {thread?.link_path && !loading && !error && (
+            <SharedPageButton
+              threadId={threadId}
+              title={thread.subject ?? "Shared page"}
+              companyId={thread.company_id}
+              companyName={thread.company_name}
+              commenting={{ messages, onAdd: readOnly ? undefined : addComment }}
+            />
+          )}
+          {/* A shared page has no report behind it; the button above opens the page. */}
           {!moduleHref && openReview && thread && !thread.link_path && !loading && !error && offerable && (
             <button type="button" style={{ ...BTN_PRIMARY, gap: 8 }} onClick={openReview}>
               {/* Without an assignment this thread is a conversation about the
