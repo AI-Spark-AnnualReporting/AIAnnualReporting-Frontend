@@ -392,8 +392,8 @@ function BatchOneSteps({
                 strategic brief and the concept messages; no department is needed.
               </>,
               <>
-                &quot;Draft it for me&quot; sections: choose a source. The AI drafts it from last year&apos;s
-                text, or you add a document later in the Report Builder.
+                Leadership messages and About the Company: after adding them to Batch 1, choose a source. The
+                AI drafts from last year&apos;s text, or you add a document later in the Report Builder.
               </>,
               <>Other sections need no picks: you fill them in the Report Builder.</>,
             ]}

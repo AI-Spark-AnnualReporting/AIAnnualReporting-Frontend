@@ -145,7 +145,7 @@ function ModeCard({
       onClick={onSelect}
       aria-pressed={selected}
       className={cn(
-        "rounded-2xl border-2 p-5 text-left transition-colors",
+        "flex flex-col items-start rounded-2xl border-2 p-5 text-left transition-colors",
         selected
           ? "border-indigo-600 bg-indigo-50/40"
           : "border-border bg-card hover:border-indigo-300",

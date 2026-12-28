@@ -290,7 +290,7 @@ function SectionTile({
   const inLaterBatch = !!laterBatch?.codes.includes(section.section_code)
   // Earlier batches are added to, never deleted from (user decision 2026-12-09).
   const writtenInBatch = !!section.batch_no && !!section.content?.trim()
-  // On the Batch 1 screen these show "Draft it for me" instead of their mode.
+  // On a batch screen these show no mode. In Batch 1 they get "Choose source" instead.
   const statementOnBatchScreen = onBatchScreen && isDraftedForYou(section)
   const needsSource =
     !onBatchScreen &&
@@ -309,6 +309,8 @@ function SectionTile({
   const needsStartSource = inBatchOne && !!batchOne?.needsSource?.includes(section.section_code)
   // "Document later": the AI doesn't write it in Batch 1, so it needs no writing style.
   const documentLater = statementOnBatchScreen && startSource === "later"
+  // Batch 1 drafts these from last year's text, so a writing style is never used.
+  const draftedInBatchOne = !!batchOne && isDraftedForYou(section)
   // An AI-written or analyze section with no style blocks the plan.
   const showsStyle = takesWritingStyle(effectiveMode, section.ai_allowed)
   // On the Batch 1 screen only the Batch 1 sections need one now.
@@ -316,7 +318,7 @@ function SectionTile({
     !readOnly &&
     showsStyle &&
     (!onBatchScreen ||
-      (inBatchOne && aiWritesInBatchOne(section) && !documentLater) ||
+      (inBatchOne && aiWritesInBatchOne(section) && !draftedInBatchOne) ||
       (inLaterBatch && laterKind === "new" && aiWritesInLaterBatch(section))) &&
     !(pendingStyle ?? section.writing_style)
   // Being removed: faded and not clickable until the server answers (a few
@@ -385,7 +387,7 @@ function SectionTile({
                 readOnly={readOnly || onBatchScreen}
               />
             )}
-            {showsStyle && !filledByPm && (
+            {showsStyle && !filledByPm && !draftedInBatchOne && (
               <StylePicker
                 section={section}
                 pendingStyle={pendingStyle}
@@ -397,7 +399,7 @@ function SectionTile({
             {batchOne && canBeInBatchOne(section) && (
               <BatchOnePill
                 inBatchOne={inBatchOne}
-                offLabel={statementOnBatchScreen ? "Draft it for me" : "Not in Batch 1"}
+                offLabel="Not in Batch 1"
                 onToggle={() => batchOne.onToggle(section.section_code)}
               />
             )}
@@ -480,7 +482,7 @@ function SectionTile({
 // 'analyze', 'auto' and 'attach' are not offered. Analyze is reached from the source
 // dropdown below (it is a department-feeder configuration, not a source choice), and the
 // other two are set by the system. Those render as a plain badge, as before.
-/** onLabel ("Batch 1" by default) or offLabel ("Not in Batch 1" / "Draft it for me"); click to switch. */
+/** onLabel ("Batch 1" by default) or offLabel (e.g. "Not in Batch 1"); click to switch. */
 function BatchOnePill({
   inBatchOne,
   offLabel,
