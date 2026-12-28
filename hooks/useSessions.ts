@@ -497,7 +497,7 @@ export function usePreviousBrief(cycleId: string, enabled = true) {
   })
 }
 
-// The cycle's concept messages, for the read-only Strategic Brief page. They
+// The cycle's concept messages, for the read-only Strategic Direction page. They
 // are NOT on the /pm/dashboard payload the rest of that page runs on, so this
 // is its one extra call.
 //

@@ -65,6 +65,9 @@ export function useApproveShare(cycleId: string) {
       // The gate opening changes what the cycle screens allow, so the cycle
       // itself is refetched too. On the brief gate it has also just gained
       // its areas of focus and concept messages, which live on the cycle.
+      // The messages have their own cache, and the Strategic Direction page
+      // must show the client's choices as soon as they are approved.
+      qc.invalidateQueries({ queryKey: ["pm", "concept-messages", cycleId] })
       // No success toast: every approve is followed straight away by a
       // full-screen loader, which already says it worked.
       qc.invalidateQueries({ queryKey: ["pm", "cycle", cycleId] })

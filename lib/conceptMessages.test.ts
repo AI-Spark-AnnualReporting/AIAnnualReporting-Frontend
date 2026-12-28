@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict"
-import { primaryIndexOf } from "./conceptMessages.ts"
+import { noMessageChosen, primaryIndexOf, usesEveryMessage } from "./conceptMessages.ts"
 import type { ConceptMessage } from "./api/pm.ts"
 
 const msgs = (...roles: (ConceptMessage["role"] | undefined)[]): ConceptMessage[] =>
@@ -115,3 +115,26 @@ assert.equal(demotePrimaryOutsideArea(leadInArea0, 0), leadInArea0)
 assert.equal(demotePrimaryOutsideArea(twoPrimaries, -1).filter((m) => m.role === "primary").length, 0)
 
 console.log("conceptMessages: grouped checks passed")
+
+// Nobody chose yet (Spark kicked off before the client): show every message.
+const unchosen = [0, 1, 2].map((area) => ({
+  title: `area ${area}`, description: "body", role: "none" as const, area_index: area,
+}))
+assert.equal(noMessageChosen(unchosen), true, "all none")
+assert.equal(noMessageChosen(unchosen.map((m) => ({ ...m, role: undefined }))), true, "no role saved")
+assert.equal(noMessageChosen(setMessageRole(unchosen, 1, "secondary")), false, "one is used")
+// Old cycles (no area_index) and an empty list keep their own display.
+assert.equal(noMessageChosen(msgs("none", "none")), false, "old shape")
+assert.equal(noMessageChosen([]), false, "empty")
+
+console.log("conceptMessages: nobody-chose checks passed")
+
+// The client's choices are saved when they send, but count once approved.
+const chosen = setMessageRole(unchosen, 1, "secondary")
+assert.equal(usesEveryMessage(chosen, true, false), true, "batches, sent but not approved")
+assert.equal(usesEveryMessage(chosen, true, true), false, "batches, approved")
+assert.equal(usesEveryMessage(chosen, false, false), false, "not batches: as before")
+assert.equal(usesEveryMessage(unchosen, false, false), true, "nobody chose")
+assert.equal(usesEveryMessage([], true, false), false, "no messages at all")
+
+console.log("conceptMessages: approval checks passed")

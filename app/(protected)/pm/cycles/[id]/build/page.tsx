@@ -429,6 +429,12 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
         <button
           type="button"
           onClick={() => {
+            // A batch report goes up to its cycle page. History can hold the
+            // Batch 1 screen, which sends a written batch straight back here.
+            if (batchCycle) {
+              router.push(`/pm/cycles/${cycleId}`)
+              return
+            }
             // Go back to wherever the PM actually came from. The plan page
             // mirrors its wizard step into the URL, so this returns to Themes
             // — the screen Start Building launches from — rather than to
@@ -439,7 +445,6 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
             // cycle page: the builder's predecessor is the plan, and landing a
             // step further out than the arrow promises is its own surprise.
             if (window.history.length > 1) router.back()
-            else if (batchCycle) router.push(`/pm/cycles/${cycleId}`)
             else router.push(`/pm/cycles/${cycleId}/plan?step=2`)
           }}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"

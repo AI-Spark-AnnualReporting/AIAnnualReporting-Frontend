@@ -47,12 +47,15 @@ export function ConceptMessagesUsed({
   areas,
   messages,
   clientChose,
+  awaitingApproval = false,
   isRtl,
 }: {
   areas: AreaOfFocus[]
   messages: ConceptMessage[]
   /** True once the client approved their Primary / Secondary / Not used choices. */
   clientChose: boolean
+  /** The client sent their choices, but Spark has not approved them yet. */
+  awaitingApproval?: boolean
   isRtl: boolean
 }) {
   const groups = groupMessagesByArea(areas, messages)
@@ -70,7 +73,9 @@ export function ConceptMessagesUsed({
       <p className="mt-1 text-xs text-muted-foreground">
         {clientChose
           ? "The messages the client chose, the lead one first. Messages they marked “Not used” are left out."
-          : "The client hasn't chosen yet, so every concept message is used with the same weight."}
+          : awaitingApproval
+            ? "The client has sent their choices. Until Spark approves them, every concept message is used with the same weight."
+            : "The client hasn't chosen yet, so every concept message is used with the same weight."}
       </p>
       <div className="mt-4 space-y-5">
         {groups.map((group) => {

@@ -1,6 +1,6 @@
 /**
  * Concept-message rules shared by the screen that edits them and the read-only
- * Strategic Brief page. It lived on the editing screen alone until the viewer
+ * Strategic Direction page. It lived on the editing screen alone until the viewer
  * needed the identical answer to "which one is primary" — two copies of that
  * rule would disagree the moment one of them was touched.
  */
@@ -35,6 +35,30 @@ export const MESSAGES_PER_AREA = 3
 /** True when the messages use the 3-per-area shape. */
 export const isGrouped = (list: ConceptMessage[]): boolean =>
   list.some((m) => typeof m.area_index === "number")
+
+/**
+ * True when 3-per-area messages exist but none is marked primary or used yet:
+ * the kickoff went ahead before the client chose. Until then the report is
+ * written from all of them, so a viewer must show all, not "none yet".
+ */
+export const noMessageChosen = (list: ConceptMessage[]): boolean =>
+  isGrouped(list) && list.every((m) => (m.role ?? "none") === "none")
+
+/**
+ * True when the report is written from every message with the same weight, so a
+ * viewer must list them all. On a batch report that lasts until Spark approves
+ * the client's choices, even though those are saved when the client sends them.
+ * Mirrors report_service.client_chose_messages on the backend.
+ */
+export const usesEveryMessage = (
+  list: ConceptMessage[],
+  isBatchReport: boolean,
+  choicesApproved: boolean,
+): boolean => {
+  if (list.length === 0) return false
+  if (isBatchReport && !choicesApproved) return true
+  return noMessageChosen(list)
+}
 
 /** One area's messages, each with its position in the full list. */
 export function messagesOfArea(

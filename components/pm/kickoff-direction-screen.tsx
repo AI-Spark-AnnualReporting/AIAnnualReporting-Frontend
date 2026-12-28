@@ -436,9 +436,14 @@ export function KickoffDirectionScreen({
 
   const areasVisible = !sparkFlow || briefLocked
 
+  // Kicked off already: step 3 is only for the client's reply, so the setup
+  // steps are over. No step bar, and Back leads to the cycle page.
+  const setupIsOver = step === 3 && keptGoingWithoutClient
+
   // One step back, shared by the header arrow and the footer Back button.
-  const backHref =
+  const previousStepHref =
     step === 3 ? `/pm/cycles/${id}/kickoff/review` : `/pm/cycles/${id}/kickoff`
+  const backHref = setupIsOver ? `/pm/cycles/${id}` : previousStepHref
 
   // Step 3 has nothing to show until approving the brief has written it.
   // Bounced rather than rendered empty — the message says what to do, where a
@@ -1350,7 +1355,9 @@ export function KickoffDirectionScreen({
         )}
 
         {/* ── Stepper ── */}
-        <KickoffStepper current={step} steps={splitScreens ? 3 : 2} compact={fitScreen} />
+        {!setupIsOver && (
+          <KickoffStepper current={step} steps={splitScreens ? 3 : 2} compact={fitScreen} />
+        )}
 
         {/* ── Gate status ──
             Exactly one, by priority: what needs a decision beats what is

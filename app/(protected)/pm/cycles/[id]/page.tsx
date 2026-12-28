@@ -911,7 +911,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                 <Link href={`/pm/cycles/${id}/brief`}>
                   <Button variant="outline">
                     <Target className="mr-2 h-4 w-4" />
-                    View Strategic Brief
+                    View Strategic Direction
                   </Button>
                 </Link>
               )}

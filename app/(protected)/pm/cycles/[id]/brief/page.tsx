@@ -2,7 +2,8 @@
 
 import { use } from "react"
 import Link from "next/link"
-import { usePMCycleDashboard } from "@/hooks/useSessions"
+import { useConceptMessages, usePMCycleDashboard } from "@/hooks/useSessions"
+import { useCycleShares } from "@/hooks/useShare"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageLoader } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
@@ -11,12 +12,16 @@ import {
   ConceptMessagesSummary,
   ErrorPanel,
 } from "@/components/report/ConceptMessagesSummary"
-import type { AreaOfFocus } from "@/lib/api/pm"
-import type { ContentLanguage } from "@/types"
+import { ConceptMessagesUsed } from "@/components/report/ConceptMessagesUsed"
+import { SelectedThemesCard } from "@/components/report/SelectedThemesCard"
+import { usesEveryMessage } from "@/lib/conceptMessages"
+import type { AreaOfFocus, SuggestedTheme } from "@/lib/api/pm"
+import type { ContentLanguage, DeliveryMode } from "@/types"
 import { ArrowLeft, Target } from "lucide-react"
 
-/* The strategic brief, the areas of focus and the concept messages, read-only.
-   All three are written during the kickoff wizard and then disappear: the
+/* The strategic brief, the areas of focus, the concept messages and the
+   selected suggested themes, read-only. They are written during the kickoff
+   wizard (the themes on the Plan or Batch 1 screen) and then disappear: the
    wizard screens that render them are edit screens which bounce you out once
    the cycle has moved on, so they can't double as a viewer.
 
@@ -63,8 +68,10 @@ function SectionCard({
 export default function CycleBriefPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data, isLoading } = usePMCycleDashboard(id)
+  const { data: concepts } = useConceptMessages(id)
+  const { data: shares, isLoading: sharesLoading, isError: sharesFailed } = useCycleShares(id)
 
-  if (isLoading) return <PageLoader />
+  if (isLoading || sharesLoading) return <PageLoader />
 
   // The dashboard payload is untyped at the hook, so each page narrows it here.
   const dash = data as
@@ -73,13 +80,24 @@ export default function CycleBriefPage({ params }: { params: Promise<{ id: strin
           cycle_name?: string
           kickoff_brief?: string | null
           areas_of_focus?: AreaOfFocus[] | null
+          suggested_themes?: SuggestedTheme[] | null
           content_language?: ContentLanguage
+          delivery_mode?: DeliveryMode | null
         }
       }
     | undefined
   const cycle = dash?.cycle
   const brief = cycle?.kickoff_brief?.trim() ?? ""
   const areas = cycle?.areas_of_focus ?? []
+  const messages = concepts?.concept_messages ?? []
+  const clientStatus = shares?.areas?.status
+  // If the approval couldn't be read, don't claim it is missing.
+  const choicesApproved = clientStatus === "approved" || sharesFailed
+  const showEveryMessage = usesEveryMessage(
+    messages,
+    cycle?.delivery_mode === "batches",
+    choicesApproved,
+  )
   const isRtl = (cycle?.content_language ?? "english") === "arabic"
   const dir = isRtl ? "rtl" : "ltr"
 
@@ -95,8 +113,8 @@ export default function CycleBriefPage({ params }: { params: Promise<{ id: strin
         </Link>
         <PageHeader
           className="flex-1"
-          title="Strategic Brief"
-          description={`${cycle?.cycle_name ?? "This cycle"} — the strategic direction, areas of focus, and concept messages behind this report`}
+          title="Strategic Direction"
+          description={`${cycle?.cycle_name ?? "This cycle"} — the strategic brief, areas of focus, concept messages, and suggested themes behind this report`}
         />
       </div>
 
@@ -126,9 +144,22 @@ export default function CycleBriefPage({ params }: { params: Promise<{ id: strin
 
       {/* Areas of focus and their concept messages, one card per area — the
           component draws its own heading, empty state and error state. */}
-      <div className="rounded-2xl border bg-card p-6 shadow-sm">
-        <ConceptMessagesSummary cycleId={id} areas={areas} isRtl={isRtl} />
-      </div>
+      {showEveryMessage ? (
+        // No approved choice yet: every message is in use, so list them all.
+        <ConceptMessagesUsed
+          areas={areas}
+          messages={messages}
+          clientChose={false}
+          awaitingApproval={clientStatus === "responded"}
+          isRtl={isRtl}
+        />
+      ) : (
+        <div className="rounded-2xl border bg-card p-6 shadow-sm">
+          <ConceptMessagesSummary cycleId={id} areas={areas} isRtl={isRtl} />
+        </div>
+      )}
+
+      <SelectedThemesCard themes={cycle?.suggested_themes ?? []} isRtl={isRtl} />
     </div>
   )
 }
