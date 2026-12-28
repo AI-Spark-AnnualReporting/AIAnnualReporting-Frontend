@@ -4,18 +4,19 @@
  * The chat with the design team (creative director + art director), on the
  * left of the Custom Design screen.
  *
- * Two things work now: answering the brand guideline's questions, and choosing the
- * fonts (TalkFonts.tsx). The question
- * docks above the text box, and Send saves the answer (TalkReply.tsx). Nothing
- * else has an assistant behind it yet: a message about anything else stays in the
- * box. When the directors are built, `sendMessage` below is where to wire them in.
+ * Three things work now: answering the brand guideline's questions, choosing the
+ * fonts (TalkFonts.tsx), and the saved chat (hooks/useDesignChat.ts). While a
+ * question is open, its text docks above the box and Send saves the answer
+ * (TalkReply.tsx); otherwise Send saves a message, and the whole chat comes back
+ * on the next visit. Nothing replies yet: when the design team is built, its
+ * replies are saved the same way (plan design/saved-chat.md).
  *
  * Solid, not translucent: it holds reading and typing, and the pages must
  * never show through it. It slides out to the left and comes back the same
  * way (preview.module.css `.panelLeft`); while hidden it is inert, so Tab never
  * lands in it.
  *
- * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md and design/answer-in-chat.md
+ * Plans: Centriton/.claude/plans/custom-design-entry-basic-ui.md, design/answer-in-chat.md and design/saved-chat.md
  */
 
 import {
@@ -25,9 +26,11 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
 import styles from "@/components/report/create-design/preview.module.css"
+import { chatDraftKey, useDesignChat } from "@/hooks/useDesignChat"
 import { useLiveText, type DesignTalk } from "@/hooks/useDesignTalk"
-import { useKitMaterials, type KitFiles } from "@/hooks/useKitMaterials"
+import { readLocal, useKitMaterials, writeLocal, type KitFiles } from "@/hooks/useKitMaterials"
 import type { BrandColour } from "@/lib/api/customDesign"
+import { MAX_MESSAGE_CHARS } from "@/lib/designChat"
 import { coloursAskedAbout, isFontQuestion, MAX_ANSWER_CHARS, unanswered } from "@/lib/designTalk"
 import { cn } from "@/lib/utils"
 
@@ -66,6 +69,7 @@ interface DesignChatPanelProps {
  */
 export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, onHide }: DesignChatPanelProps) {
   const [message, setMessage] = useState("")
+  const chat = useDesignChat(cycleId)
   const answer = useLiveText(talk.draft)
   const topic = talk.topic
   const text = topic ? answer : message
@@ -83,7 +87,7 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
   const openQuestions = unanswered(talk.questions)
   const answered = talk.questions.length - openQuestions.length
   const openFonts = unanswered(talk.fonts.questions)
-  const messages = answered + talk.fonts.questions.length - openFonts.length
+  const messages = answered + talk.fonts.questions.length - openFonts.length + chat.messages.length
   const box = useRef<HTMLTextAreaElement | null>(null)
   const canSend = text.trim().length > 0
 
@@ -102,13 +106,32 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
     field?.setSelectionRange(field.value.length, field.value.length)
   }, [topic?.key, pickUp])
 
-  // A new answer scrolls into view.
+  // A new answer or message scrolls into view.
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight })
   }, [messages, talk.questions, talk.fonts.questions, topic])
 
+  // Words typed but not sent on an earlier visit come back into the box. After
+  // the first paint, so the server's page and the browser's first render agree.
+  useEffect(() => {
+    const left = readLocal(chatDraftKey(cycleId))
+    if (!left) return
+    const timer = window.setTimeout(() => setMessage((now) => now || left), 0)
+    return () => window.clearTimeout(timer)
+  }, [cycleId])
+
+  const writeMessage = (words: string) => {
+    setMessage(words)
+    writeLocal(chatDraftKey(cycleId), words ? words : null)
+  }
+
+  const sendMessage = () => {
+    if (!chat.send(message)) return
+    writeMessage("")
+  }
+
   const fillBoxWithSuggestion = (text: string) => {
-    setMessage(text)
+    writeMessage(text)
     box.current?.focus()
   }
 
@@ -213,7 +236,12 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
       )}
 
       <div ref={thread} hidden={topic !== null || choosing} className="min-h-0 flex-1 overflow-y-auto px-5">
-        {messages > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} /><FontPair talk={talk} report={report} />{cards && <div className="pb-4">{cards}</div>}</div> : (
+        {chat.loadFailed && (
+          <p role="status" className={cn(kitStyles.sending, "pt-4 text-center text-[12px] text-slate-500")}>
+            Couldn&apos;t load your earlier messages. Trying again…
+          </p>
+        )}
+        {messages > 0 ? <div className="flex min-h-full flex-col justify-end"><TalkMessages talk={talk} chat={chat} /><FontPair talk={talk} report={report} />{cards && <div className="pb-4">{cards}</div>}</div> : chat.loading ? null : (
         <div className="flex min-h-full flex-col justify-center py-8">
           <span aria-hidden className={cn(styles.orb, styles.rise, "mb-5 grid h-12 w-12 place-items-center rounded-2xl text-white")}>
             <Sparkles className="h-6 w-6" />
@@ -273,8 +301,8 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
             ref={box}
             rows={1}
             value={text}
-            maxLength={topic ? MAX_ANSWER_CHARS : undefined}
-            onChange={(event) => (topic ? talk.write(event.target.value) : setMessage(event.target.value))}
+            maxLength={topic ? MAX_ANSWER_CHARS : MAX_MESSAGE_CHARS}
+            onChange={(event) => (topic ? talk.write(event.target.value) : writeMessage(event.target.value))}
             onKeyDown={handleKeyDown}
             placeholder={topic ? "Your answer…" : "Describe the report you want…"}
             dir="auto"
@@ -302,14 +330,6 @@ export function DesignChatPanel({ cycleId, talk, files, onChooseQuestion, open, 
       </footer>
     </aside>
   )
-}
-
-/**
- * Send the typed message. Nothing yet: the directors are not built, so this
- * deliberately does nothing and the text stays in the box.
- */
-function sendMessage(): void {
-  // Wire the design team in here.
 }
 
 /**

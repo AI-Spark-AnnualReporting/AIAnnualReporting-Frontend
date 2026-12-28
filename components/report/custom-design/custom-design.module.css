@@ -346,6 +346,13 @@
 @keyframes cd-sent {
   from { opacity: 0; transform: translateY(26px) scale(0.96); }
 }
+/* A message on its way: its "Sending…" breathes, so the wait never looks stuck. */
+.sending {
+  animation: cd-sending 1.2s ease-in-out infinite;
+}
+@keyframes cd-sending {
+  50% { opacity: 0.45; }
+}
 .cheer {
   animation: cd-cheer 480ms cubic-bezier(0.3, 1.6, 0.5, 1) 120ms backwards;
 }
@@ -674,6 +681,7 @@
   .find, .centreIn, .rise, .swatch, .quick, .sent, .cheer, .answered, .stagePart {
     animation: cd-fade 160ms ease backwards;
   }
+  .sending { animation: none; }
   .press:active:not(:disabled), .pill:active, .addFiles:active, .swatch:hover { transform: none; }
   @starting-style {
     .board { transform: none; }

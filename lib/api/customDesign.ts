@@ -159,7 +159,19 @@ export interface KitMaterials {
   report: ReportFacts
 }
 
+/** One saved message of the chat with the design team (plan: design/saved-chat.md). */
+export interface SavedChatMessage {
+  id: number
+  /** "user" now; the directors' replies come later. */
+  actor: string
+  text: string
+  /** The id the browser gave it before sending, or null. */
+  client_id: string | null
+  created_at: string
+}
+
 const kitPath = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/kit`
+const chatPath = (cycleId: string) => `/pm/cycles/${encodeURIComponent(cycleId)}/custom-design/chat/messages`
 
 export const customDesignApi = {
   getKit: async (cycleId: string): Promise<DesignKit> => {
@@ -269,5 +281,17 @@ export const customDesignApi = {
   saveBrief: async (cycleId: string, text: string) => {
     const { data } = await apiClient.put(`${kitPath(cycleId)}/brief`, { text })
     return data as KitMaterials["brief"]
+  },
+
+  /** The report's saved chat, oldest first. */
+  getChatMessages: async (cycleId: string) => {
+    const { data } = await apiClient.get<{ messages: SavedChatMessage[] }>(chatPath(cycleId))
+    return data.messages
+  },
+
+  /** Save a message. The same clientId sent again is saved once (a retry is safe). */
+  sendChatMessage: async (cycleId: string, text: string, clientId: string) => {
+    const { data } = await apiClient.post<SavedChatMessage>(chatPath(cycleId), { text, client_id: clientId })
+    return data
   },
 }

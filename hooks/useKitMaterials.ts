@@ -274,14 +274,15 @@ export function useBriefDraft(cycleId: string, saved: string | undefined) {
 }
 
 /** localStorage can be blocked or full; the brief still saves to the server without it. */
-function writeLocal(key: string, value: string | null): void {
+export function writeLocal(key: string, value: string | null): void {
   try {
     if (value === null) window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, value)
   } catch { /* nothing to do */ }
 }
 
-function readLocal(key: string): string | null {
+/** What the browser kept under this key, or null (also when storage is blocked). */
+export function readLocal(key: string): string | null {
   try {
     return window.localStorage.getItem(key)
   } catch {

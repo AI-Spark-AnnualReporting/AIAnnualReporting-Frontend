@@ -11,11 +11,13 @@
 import { ArrowRight, Check, ChevronLeft, CornerUpLeft, Pipette, RotateCcw, Sparkles, X } from "lucide-react"
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 
+import type { DesignChat } from "@/hooks/useDesignChat"
 import type { DesignTalk, PickedUp } from "@/hooks/useDesignTalk"
 import { useBrandActions } from "@/hooks/useDesignKit"
 import { readError, type MutationError } from "@/hooks/useReportBuilder"
 import type { BrandColour } from "@/lib/api/customDesign"
 import { shownColour } from "@/lib/colour"
+import { mergeByTime, type ChatMessage } from "@/lib/designChat"
 import {
   answeredInOrder, lettersMentioned, meaningWords, quickOptions, unanswered, YOU_DECIDE, type OpenQuestion, type QuestionAnswer,
 } from "@/lib/designTalk"
@@ -206,45 +208,16 @@ export function LetterNotes({ answer, className }: { answer: QuestionAnswer; cla
 }
 
 /** The sent answers, oldest first, each with the question it answers. */
-export function TalkMessages({ talk }: { talk: DesignTalk }) {
-  const messages = answeredInOrder<OpenQuestion>([...talk.questions, ...talk.fonts.questions])
+export function TalkMessages({ talk, chat }: { talk: DesignTalk; chat: DesignChat }) {
+  const answers = answeredInOrder<OpenQuestion>([...talk.questions, ...talk.fonts.questions])
+    .map((question) => ({ at: question.answer.answered_at, question }))
+  const thread = mergeByTime<{ at: string; question: AnsweredQuestion }, ChatMessage>(answers, chat.messages)
   const allDone = talk.questions.length > 0 && unanswered(talk.questions).length === 0 && Object.keys(talk.problems).length === 0
   return (
-    <ol className="space-y-5 py-5" aria-label="Your answers" aria-live="polite">
-      {messages.map((question) => {
-        const problem = talk.problems[question.key]
-        const hex = question.answer.kind === "colour" ? /#[0-9A-Fa-f]{6}/.exec(question.answer.text)?.[0] : undefined
-        return (
-          // Keyed by the words too, so a changed answer arrives like a new message.
-          <li key={question.key + question.answer.text} className={cn(styles.sent, "group flex flex-col items-end")}>
-            <div className={cn(styles.bubble, "max-w-[88%] rounded-[20px] rounded-ee-[7px] p-1.5 text-white", problem && "opacity-80")}>
-              <p dir="auto" title={question.question} className="line-clamp-2 rounded-[14px] bg-white/[0.13] px-3 py-1.5 text-[11.5px] leading-[1.45] text-white/80">
-                <span className="font-semibold text-white">{question.item}</span> {question.question}
-              </p>
-              <p dir="auto" className="flex items-center gap-2 whitespace-pre-wrap px-3 pb-1.5 pt-2 text-[14px] leading-[1.45] [overflow-wrap:anywhere]">
-                {hex && <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[0_0_0_2px_rgb(255_255_255/0.85)]" style={{ background: hex }} />}
-                {question.answer.kind === "font"
-                  ? <FontWords name={question.answer.text} family={talk.fonts.families.find((family) => family.name === question.answer.family)} />
-                  : question.answer.text}
-              </p>
-              <LetterNotes answer={question.answer} className="px-3 pb-2 text-white/75" />
-            </div>
-            <div className="mt-1 flex min-h-[22px] items-center gap-2 px-1 text-[11.5px]">
-              {problem ? (
-                <>
-                  <span role="alert" className="text-red-600">Not saved. {problem}</span>
-                  <TextButton onClick={() => talk.resend(question)}><RotateCcw aria-hidden className="h-3 w-3" />Try again</TextButton>
-                </>
-              ) : (
-                <>
-                  <TextButton onClick={() => talk.answer(question)}>Change</TextButton>
-                  <span className="inline-flex items-center gap-1 text-slate-400"><Check aria-hidden className="h-3 w-3 text-emerald-600" strokeWidth={3} />Saved for your design team</span>
-                </>
-              )}
-            </div>
-          </li>
-        )
-      })}
+    <ol className="space-y-5 py-5" aria-label="Your messages" aria-live="polite">
+      {thread.map((item) => ("question" in item
+        ? <AnswerItem key={item.question.key + item.question.answer.text} talk={talk} question={item.question} />
+        : <MessageItem key={item.client_id ?? `saved-${item.id}`} chat={chat} message={item} />))}
       {allDone && (
         <li className={cn(styles.sent, "flex items-center gap-3 rounded-[18px] bg-emerald-50 px-3.5 py-3")}>
           <span aria-hidden className={cn(styles.cheer, "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500 text-white")}><Check className="h-4 w-4" strokeWidth={3} /></span>
@@ -252,6 +225,70 @@ export function TalkMessages({ talk }: { talk: DesignTalk }) {
         </li>
       )}
     </ol>
+  )
+}
+
+type AnsweredQuestion = OpenQuestion & { answer: QuestionAnswer }
+
+/** One answer to a guideline question (or a font choice), with Change, or Try again when it didn't save. */
+function AnswerItem({ talk, question }: { talk: DesignTalk; question: AnsweredQuestion }) {
+  const problem = talk.problems[question.key]
+  const hex = question.answer.kind === "colour" ? /#[0-9A-Fa-f]{6}/.exec(question.answer.text)?.[0] : undefined
+  return (
+    // Keyed by the words too (by the caller), so a changed answer arrives like a new message.
+    <li className={cn(styles.sent, "group flex flex-col items-end")}>
+      <div className={cn(styles.bubble, "max-w-[88%] rounded-[20px] rounded-ee-[7px] p-1.5 text-white", problem && "opacity-80")}>
+        <p dir="auto" title={question.question} className="line-clamp-2 rounded-[14px] bg-white/[0.13] px-3 py-1.5 text-[11.5px] leading-[1.45] text-white/80">
+          <span className="font-semibold text-white">{question.item}</span> {question.question}
+        </p>
+        <p dir="auto" className="flex items-center gap-2 whitespace-pre-wrap px-3 pb-1.5 pt-2 text-[14px] leading-[1.45] [overflow-wrap:anywhere]">
+          {hex && <span aria-hidden className="h-4 w-4 shrink-0 rounded-full shadow-[0_0_0_2px_rgb(255_255_255/0.85)]" style={{ background: hex }} />}
+          {question.answer.kind === "font"
+            ? <FontWords name={question.answer.text} family={talk.fonts.families.find((family) => family.name === question.answer.family)} />
+            : question.answer.text}
+        </p>
+        <LetterNotes answer={question.answer} className="px-3 pb-2 text-white/75" />
+      </div>
+      <div className="mt-1 flex min-h-[22px] items-center gap-2 px-1 text-[11.5px]">
+        {problem ? (
+          <>
+            <span role="alert" className="text-red-600">Not saved. {problem}</span>
+            <TextButton onClick={() => talk.resend(question)}><RotateCcw aria-hidden className="h-3 w-3" />Try again</TextButton>
+          </>
+        ) : (
+          <>
+            <TextButton onClick={() => talk.answer(question)}>Change</TextButton>
+            <span className="inline-flex items-center gap-1 text-slate-400"><Check aria-hidden className="h-3 w-3 text-emerald-600" strokeWidth={3} />Saved for your design team</span>
+          </>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** One message the user wrote: saved, on its way, or not sent (with Try again and Remove). */
+function MessageItem({ chat, message }: { chat: DesignChat; message: ChatMessage }) {
+  const failed = message.state === "failed"
+  const clientId = message.client_id
+  return (
+    <li className={cn(styles.sent, "flex flex-col items-end")}>
+      <div className={cn(styles.bubble, "max-w-[88%] rounded-[20px] rounded-ee-[7px] px-3.5 py-2 text-white", failed && "opacity-80")}>
+        <p dir="auto" className="whitespace-pre-wrap text-[14px] leading-[1.45] [overflow-wrap:anywhere]">{message.text}</p>
+      </div>
+      <div className="mt-1 flex min-h-[22px] items-center gap-2 px-1 text-[11.5px]">
+        {failed && clientId ? (
+          <>
+            <span role="alert" className="text-red-600">Not sent. {message.problem}</span>
+            <TextButton onClick={() => chat.retry(clientId)}><RotateCcw aria-hidden className="h-3 w-3" />Try again</TextButton>
+            <TextButton onClick={() => chat.discard(clientId)}>Remove</TextButton>
+          </>
+        ) : message.state === "sending" ? (
+          <span className={cn(styles.sending, "text-slate-400")}>Sending…</span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-slate-400"><Check aria-hidden className="h-3 w-3 text-emerald-600" strokeWidth={3} />Saved</span>
+        )}
+      </div>
+    </li>
   )
 }
 
