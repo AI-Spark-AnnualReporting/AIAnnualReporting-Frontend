@@ -1,7 +1,7 @@
 # An open thread shows new messages by itself (BUG-05), and opens at the newest (BUG-10)
 
 **Date:** 2026-12-28
-**Status:** Built and checked in Chrome 2026-12-28 in both apps. Not committed.
+**Status:** Built and checked in Chrome 2026-12-28 in both apps. Committed (`36d7431`, `90b0439`), not pushed.
 **Repos:** AIAnnualReporting-Frontend and Centrion_Frontend
 **Backend / database:** no change
 

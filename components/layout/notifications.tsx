@@ -1,5 +1,6 @@
 "use client"
 
+import { withCycle } from "@/lib/threadNames"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { AlertTriangle, X } from "lucide-react"
@@ -582,7 +583,7 @@ export function NotificationBell({
           return {
             id: `thread:${t.thread_id}`,
             kind: "thread_message" as const,
-            title: t.report?.title ?? t.subject ?? "Conversation",
+            title: t.report?.title ?? withCycle(t.subject ?? "Conversation", t),
             body: `${sender}: ${lm.preview}`,
             meta: plural,
             timestamp: t.updated_at,

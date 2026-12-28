@@ -20,6 +20,7 @@ import {
 import { dirOf } from "@/lib/lang"
 import { THREAD_FILE_TYPES, threadFileDownloadLink, threadFileProblem } from "@/lib/threadFiles"
 import { mergeMessages } from "@/lib/threadMessages"
+import { sharedFrom } from "@/lib/threadNames"
 import { AttachedReportCard } from "./AttachedReportCard"
 import { AttachmentCard } from "./AttachmentCard"
 import { SharedPageButton } from "./SharedPageButton"
@@ -607,7 +608,7 @@ export function ReviewThreadModal({
             </div>
             <div style={{ fontSize: 12.5, color: "#8890AE", marginTop: 1 }}>
               {thread?.link_path
-                ? `${thread.company_name ? `${thread.company_name} · ` : ""}Private thread`
+                ? `${sharedFrom(thread)}Private thread`
                 : "Shared and assigned for review"}
             </div>
           </div>

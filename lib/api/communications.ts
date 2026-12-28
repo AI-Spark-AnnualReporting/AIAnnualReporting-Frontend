@@ -262,6 +262,8 @@ export interface ThreadSummary {
   company_id: string
   // Spark only, whose list spans companies. null for everyone else.
   company_name: string | null
+  // The reporting cycle of a shared page. null on every other thread.
+  cycle_name?: string | null
   // The page a share thread is about; null on every other thread.
   link_path: string | null
   subject: string | null
@@ -377,6 +379,8 @@ export interface ThreadDetail {
   company_id: string
   // Set on share threads only, with link_path.
   company_name: string | null
+  // The reporting cycle of a shared page. null on every other thread.
+  cycle_name?: string | null
   link_path: string | null
   subject: string | null
   is_private: boolean
