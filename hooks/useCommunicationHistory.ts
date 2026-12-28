@@ -58,13 +58,13 @@ export function useEmailSend(id?: string) {
 }
 
 // Create (POST) or update (PATCH) a send. Invalidates drafts + History list.
-export function useSaveSend() {
+export function useSaveSend(companyId?: string | null) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (p: { id?: string; payload: EmailSendSavePayload | Partial<EmailSendSavePayload> }) =>
       p.id
-        ? communicationsApi.updateEmailSend(p.id, p.payload)
-        : communicationsApi.createEmailSend(p.payload as EmailSendSavePayload),
+        ? communicationsApi.updateEmailSend(p.id, p.payload, companyId)
+        : communicationsApi.createEmailSend(p.payload as EmailSendSavePayload, companyId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [...HISTORY_KEY, "drafts"] })
       qc.invalidateQueries({ queryKey: [...HISTORY_KEY, "email-sends"] })

@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { ShareMenu } from "@/components/share/ShareMenu"
 import { copyTextToClipboard } from "@/lib/copyText"
 import {
   useApproveClientShare,
@@ -191,10 +192,10 @@ export function DepartmentShareButton({
             </Button>
           )}
         </div>
-      ) : (
+      ) : share ? (
         <Button
           type="button"
-          variant={!share ? "default" : "outline"}
+          variant="outline"
           onClick={() => setOpen(true)}
           disabled={!!blockedReason}
           title={blockedReason}
@@ -203,7 +204,13 @@ export function DepartmentShareButton({
           <TriggerIcon className="h-4 w-4" />
           {t.label}
         </Button>
-      )}
+      ) : null}
+      <ShareMenu
+        title={`${departmentName} questions`}
+        onShareWithClient={() => setOpen(true)}
+        clientBlockedReason={blockedReason}
+        alreadyWithClient={!!share}
+      />
 
       <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
         <DialogContent className="sm:max-w-lg">

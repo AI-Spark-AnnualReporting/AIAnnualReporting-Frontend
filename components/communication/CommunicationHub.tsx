@@ -219,7 +219,7 @@ const ICON_LEAF = (
   </svg>
 )
 
-function FileTile({ kind }: { kind: ReportKind }) {
+function FileTile({ kind, label = "PDF" }: { kind: ReportKind; label?: string }) {
   const cfg =
     kind === "esg"
       ? { bg: "linear-gradient(150deg,#22C55E,#16A34A)", icon: ICON_LEAF }
@@ -242,7 +242,7 @@ function FileTile({ kind }: { kind: ReportKind }) {
       >
         {cfg.icon}
       </div>
-      <div style={{ fontSize: 8.5, fontWeight: 800, color: "#9BA3C4", letterSpacing: ".6px", marginTop: 4 }}>PDF</div>
+      <div style={{ fontSize: 8.5, fontWeight: 800, color: "#9BA3C4", letterSpacing: ".6px", marginTop: 4 }}>{label}</div>
     </div>
   )
 }
@@ -376,12 +376,12 @@ function ThreadRow({
         borderBottom: last ? "none" : "1px solid #F0F1F8",
       }}
     >
-      <FileTile kind={report ? reportKind(report.report_type) : "report"} />
+      <FileTile label={thread.link_path ? "PAGE" : "PDF"} kind={report ? reportKind(report.report_type) : "report"} />
 
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: "#1A1D2E", letterSpacing: "-.1px" }}>
-            {report?.title ?? "Conversation"}
+            {report?.title ?? thread.subject ?? "Conversation"}
           </span>
           {/* Only "In review" earns a pill in the list - every other status is
               noise next to the thread's own activity line. */}
@@ -447,6 +447,7 @@ function ThreadRow({
           )}
         </div>
         <div style={{ fontSize: 12, color: "#8890AE", marginTop: 3 }}>
+          {thread.link_path && thread.company_name ? `${thread.company_name} · ` : ""}
           Owner: {ownerLabel} · <EventTime value={updated_at} />
         </div>
         <div style={{ fontSize: 12.5, color: "#5A6080", marginTop: 6, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -1424,16 +1425,22 @@ function emailNotSentMessage(status: EmailDeliveryStatus): string | null {
 
 function ExternalEmailModal({
   report,
+  defaultSubject = "",
+  companyId,
   draftId,
   onClose,
   onSaved,
 }: {
   report: ThreadReport | null
+  // Used when the thread has no report, e.g. a shared page.
+  defaultSubject?: string
+  // The thread's own company: Spark may have another client open.
+  companyId?: string | null
   draftId?: string
   onClose: () => void
   onSaved?: () => void
 }) {
-  const saveSend = useSaveSend()
+  const saveSend = useSaveSend(companyId)
 
   // The row id once created/reopened — subsequent saves PATCH this id.
   const [sendId, setSendId] = useState<string | null>(draftId ?? null)
@@ -1458,7 +1465,7 @@ function ExternalEmailModal({
     let cancelled = false
     const run = async () => {
       try {
-        const c = await communicationsApi.getMyCompany()
+        const c = await communicationsApi.getMyCompany(companyId)
         if (!cancelled) setCompany(c)
       } catch {
         // leave company null; fall back to a generic name
@@ -1468,7 +1475,7 @@ function ExternalEmailModal({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [companyId])
 
   const initialCompanyName = "Your company"
   const companyName = company?.name ?? initialCompanyName
@@ -1509,7 +1516,7 @@ function ExternalEmailModal({
   const removeRecipient = (id: string) => setRecipients((prev) => prev.filter((r) => r.id !== id))
 
   // Subject + body — default from report; prefilled from a draft.
-  const [subject, setSubject] = useState(report ? `${initialCompanyName} ${report.title} — Investor Highlights` : "")
+  const [subject, setSubject] = useState(report ? `${initialCompanyName} ${report.title} — Investor Highlights` : defaultSubject)
   const [bodyHtml, setBodyHtml] = useState(
     report
       ? `<p>Dear Investor,</p>` +
@@ -2620,12 +2627,15 @@ export function CommunicationHub() {
   const router = useRouter()
   const pathname = usePathname()
   const threadParam = searchParams.get("thread")
+  // The thread's company: Spark's bell can point at another client's thread.
+  const companyParam = searchParams.get("company")
 
   const [tab, setTab] = useState<"communication" | "history">("communication")
   const [showNew, setShowNew] = useState(false)
   const [externalThread, setExternalThread] = useState<ThreadSummary | null>(null)
   const [reopenDraftId, setReopenDraftId] = useState<string | null>(null)
   const [activeThreadId, setActiveThreadId] = useState<string | null>(threadParam)
+  const [activeCompanyId, setActiveCompanyId] = useState<string | null>(companyParam)
   // Reviewer screen, opened from the thread modal's "Open as reviewer".
   const [reviewThreadId, setReviewThreadId] = useState<string | null>(null)
 
@@ -2655,8 +2665,10 @@ export function CommunicationHub() {
   // Keep the open thread in sync with the ?thread= deep-link param — covers
   // clicking a notification while already on the hub.
   useEffect(() => {
-    if (threadParam) setActiveThreadId(threadParam)
-  }, [threadParam])
+    if (!threadParam) return
+    setActiveThreadId(threadParam)
+    setActiveCompanyId(companyParam)
+  }, [threadParam, companyParam])
 
   // Clicking a thread's Internal button opens the thread-view modal and
   // optimistically zeros the row's "N new" badge. The modal fires POST /read.
@@ -2665,6 +2677,7 @@ export function CommunicationHub() {
       prev.map((t) => (t.thread_id === thread.thread_id ? { ...t, unread_count: 0 } : t)),
     )
     setActiveThreadId(thread.thread_id)
+    setActiveCompanyId(thread.company_id)
   }, [])
 
   // A reply bumps updated_at (reorders the list) and read clears counts — so
@@ -2704,6 +2717,7 @@ export function CommunicationHub() {
       {activeThreadId && (
         <ReviewThreadModal
           threadId={activeThreadId}
+          companyId={activeCompanyId}
           onClose={closeThread}
           onOpenReview={(id) => {
             setActiveThreadId(null)
@@ -2730,6 +2744,8 @@ export function CommunicationHub() {
       {(externalThread || reopenDraftId) && (
         <ExternalEmailModal
           report={externalThread?.report ?? null}
+          defaultSubject={externalThread?.subject ?? ""}
+          companyId={externalThread?.company_id}
           draftId={reopenDraftId ?? undefined}
           onClose={() => {
             setExternalThread(null)

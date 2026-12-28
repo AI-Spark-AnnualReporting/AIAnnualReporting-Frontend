@@ -66,6 +66,9 @@ function escalationParts(n: Notification): { dept: string; reason: string } {
   return { dept, reason }
 }
 
+// Centriton's label on "X added you to …". `related_id` is the thread.
+const THREAD_ADDED = "comm_thread_added"
+
 // ── Notification model ─────────────────────────────────────────────────────
 type NotificationKind =
   | "escalation"
@@ -188,6 +191,7 @@ const POLL_CAP_MS = 120000
 // Role → base Communication Hub path. Null for roles without a hub.
 function commsBasePath(role?: string): string | null {
   if (role === "project_manager") return "/pm/communication"
+  if (role === "spark_internal") return "/pm/communication"
   if (role === "hod") return "/hod/communication"
   if (role === "department_user") return "/department/communication"
   return null
@@ -394,7 +398,8 @@ export function NotificationBell({
   // Build the unified list from both sources. Communication notifications
   // (action_url → /communications/threads/…) are dropped here: the Comm Hub
   // thread feed below already surfaces them as richer, deep-linking cards, so
-  // keeping the backend row too would double every tagged message.
+  // keeping the backend row too would double every tagged message. "Added you"
+  // rows are the exception, listed on their own just below.
   const backendItems: UnifiedNotif[] = notifications
     .filter((n) => !(n.action_url ?? "").startsWith("/communications/threads"))
     .map((n) => {
@@ -533,9 +538,43 @@ export function NotificationBell({
     }
   })
 
+  // Spark sees every client's Hub, so the bell keeps to what was shared with
+  // them; other company chatter stays in the Hub.
+  const isSpark = user?.role === "spark_internal"
+  const bellThreads = isSpark ? threads.filter((t) => !!t.link_path) : threads
+
+  // Open a thread in this person's own Hub, and count it as read.
+  const openThread = (threadId: string, companyId: string | null) => {
+    setReadThreads((prev) => new Set(prev).add(threadId))
+    communicationsApi.markThreadRead(threadId, companyId).catch(() => {})
+    setOpen(false)
+    router.push(`${base}?thread=${threadId}${isSpark && companyId ? `&company=${companyId}` : ""}`)
+  }
+
+  // "X added you to …": the thread feed can't say this, and shows nothing at
+  // all for someone coming back to a thread with no new messages.
+  const addedRows = base ? notifications.filter((n) => n.related_type === THREAD_ADDED && n.related_id) : []
+  const addedItems: UnifiedNotif[] = addedRows.map((n) => ({
+    id: n.id,
+    kind: "thread_message" as const,
+    title: n.title || n.message,
+    body: n.title ? n.message : undefined,
+    meta: "Conversation",
+    timestamp: n.created_at,
+    unread: !n.is_read,
+    onClick: () => {
+      if (!n.is_read) markRead.mutate(n.id)
+      const query = (n.action_url ?? "").split("?")[1]
+      openThread(n.related_id as string, new URLSearchParams(query).get("company"))
+    },
+  }))
+  // One card per thread: while "added you" is unread it stands for the thread.
+  const newlyAdded = new Set(addedRows.filter((n) => !n.is_read).map((n) => n.related_id))
+
   const threadItems: UnifiedNotif[] = base
-    ? threads
+    ? bellThreads
         .filter((t) => t.unread_count > 0 && t.last_message && !readThreads.has(t.thread_id))
+        .filter((t) => !newlyAdded.has(t.thread_id))
         .map((t) => {
           const lm = t.last_message!
           const sender = lm.is_you ? "You" : lm.sender_full_name
@@ -543,22 +582,17 @@ export function NotificationBell({
           return {
             id: `thread:${t.thread_id}`,
             kind: "thread_message" as const,
-            title: t.report?.title ?? "Conversation",
+            title: t.report?.title ?? t.subject ?? "Conversation",
             body: `${sender}: ${lm.preview}`,
             meta: plural,
             timestamp: t.updated_at,
             unread: true,
-            onClick: () => {
-              setReadThreads((prev) => new Set(prev).add(t.thread_id))
-              communicationsApi.markThreadRead(t.thread_id).catch(() => {})
-              setOpen(false)
-              router.push(`${base}?thread=${t.thread_id}`)
-            },
+            onClick: () => openThread(t.thread_id, t.company_id),
           }
         })
     : []
 
-  const items = sortUnified([...backendItems, ...threadItems])
+  const items = sortUnified([...backendItems, ...addedItems, ...threadItems])
   const unreadCount = items.filter((n) => n.unread).length
   const hasUnreadEsc = items.some((n) => n.kind === "escalation" && n.unread)
 
@@ -566,16 +600,14 @@ export function NotificationBell({
     // Backend notifications (escalation + regular).
     if (notifications.some((n) => !n.is_read)) markAllRead.mutate()
     // Thread messages — optimistic + backend.
-    const unreadThreadIds = threads
-      .filter((t) => t.unread_count > 0 && !readThreads.has(t.thread_id))
-      .map((t) => t.thread_id)
-    if (unreadThreadIds.length) {
+    const unreadThreads = bellThreads.filter((t) => t.unread_count > 0 && !readThreads.has(t.thread_id))
+    if (unreadThreads.length) {
       setReadThreads((prev) => {
         const next = new Set(prev)
-        unreadThreadIds.forEach((id) => next.add(id))
+        unreadThreads.forEach((t) => next.add(t.thread_id))
         return next
       })
-      unreadThreadIds.forEach((id) => communicationsApi.markThreadRead(id).catch(() => {}))
+      unreadThreads.forEach((t) => communicationsApi.markThreadRead(t.thread_id, t.company_id).catch(() => {}))
     }
   }
 

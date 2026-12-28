@@ -1,7 +1,8 @@
 "use client"
 
 import { EventTime } from "@/components/ui/event-time"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState, type CSSProperties } from "react"
+import { Paperclip, X } from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/AuthContext"
 import {
@@ -10,11 +11,16 @@ import {
   type ThreadDetail,
   type ThreadMemberSummary,
   type ThreadDetailResponse,
+  type ThreadAttachment,
   type ThreadMessage,
   type MessageMention,
+  type MessageQuestion,
 } from "@/lib/api/communications"
 import { dirOf } from "@/lib/lang"
+import { THREAD_FILE_TYPES, threadFileDownloadLink, threadFileProblem } from "@/lib/threadFiles"
 import { AttachedReportCard } from "./AttachedReportCard"
+import { AttachmentCard } from "./AttachmentCard"
+import { SharedPageCard } from "./SharedPageCard"
 import { generationHref, hasSomethingToReview, opensModulePage } from "@/lib/reportRoutes"
 
 // This app deep-links a thread as …/communication?thread={id} — the URL a
@@ -77,6 +83,21 @@ const ICON_CHECK_CIRCLE = (
   </svg>
 )
 
+// The box that asks before adding or removing someone.
+const CONFIRM_BOX: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  flexWrap: "wrap",
+  marginTop: 8,
+  padding: "9px 11px",
+  borderRadius: 8,
+  background: "#FFF7ED",
+  border: "1px solid #FED7AA",
+  fontSize: 12,
+  color: "#9A3412",
+}
+
 // "Sara", "Sara and Omar", "Sara, Omar and Lina" — for the add-member warning.
 function listNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? ""
@@ -117,8 +138,27 @@ export function highlightMentions(body: string, mentions: MessageMention[]) {
   )
 }
 
-function MessageRow({ message }: { message: ThreadMessage }) {
-  const { sender, body, created_at, kind } = message
+/** People already in the thread, in the shape the @mention picker takes. */
+function asMentionable(threadMembers: ThreadMemberSummary[]): CommunicationMember[] {
+  return threadMembers.map((m) => ({
+    id: m.id,
+    user_id: m.user_id,
+    full_name: m.full_name,
+    role: m.role,
+    display_role: roleLabel(m.role),
+    initials: initials(m.full_name),
+    department: null,
+  }))
+}
+
+function MessageRow({
+  message,
+  onDownload,
+}: {
+  message: ThreadMessage
+  onDownload: (attachment: ThreadAttachment) => Promise<void>
+}) {
+  const { sender, body, created_at, kind, attachment } = message
   const isSystem = kind === "system"
 
   return (
@@ -176,6 +216,14 @@ function MessageRow({ message }: { message: ThreadMessage }) {
           )}
           <span style={{ fontSize: 11.5, color: "#9BA3C4" }}><EventTime value={created_at} /></span>
         </div>
+        {message.question && (
+          <div dir="auto" style={{ fontSize: 12, color: "#5A6080", marginBottom: 5 }}>
+            On question: <strong>{message.question.text}</strong>
+          </div>
+        )}
+        {attachment ? (
+          <AttachmentCard attachment={attachment} onDownload={onDownload} />
+        ) : (
         <div
           dir={dirOf(body)}
           style={{
@@ -191,6 +239,7 @@ function MessageRow({ message }: { message: ThreadMessage }) {
         >
           {isSystem ? systemBody(body, sender.full_name) : highlightMentions(body, message.mentions ?? [])}
         </div>
+        )}
       </div>
     </div>
   )
@@ -198,11 +247,15 @@ function MessageRow({ message }: { message: ThreadMessage }) {
 
 export function ReviewThreadModal({
   threadId,
+  companyId,
   onClose,
   initialPayload,
   onOpenReview,
 }: {
   threadId: string
+  // The thread's own company. Spark can open one of a client they don't have
+  // open; leave it out for threads of the current company.
+  companyId?: string | null
   onClose: () => void
   // Share returns the full thread payload — pass it to paint without a refetch.
   // Its presence also means "just shared", which shows the success banner.
@@ -223,6 +276,9 @@ export function ReviewThreadModal({
 
   const [message, setMessage] = useState("")
   const [mentions, setMentions] = useState<CommunicationMember[]>([])
+  // The file waiting to be sent with this reply.
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   // Names this reply would add to a private thread — set on the first click so
@@ -232,10 +288,19 @@ export function ReviewThreadModal({
   const [memberBusy, setMemberBusy] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<ThreadMemberSummary | null>(null)
+  // Whoever joins can read everything said before, so adding asks first too.
+  const [confirmAdd, setConfirmAdd] = useState<CommunicationMember | null>(null)
+
+  // A share thread offers Spark staff and the company's PMs; the rest offer
+  // everyone in the company.
+  const loadMembers = (linkPath: string | null | undefined) => {
+    const forShare = !!linkPath && user?.role === "spark_internal"
+    return forShare ? communicationsApi.shareMembers(companyId) : communicationsApi.members()
+  }
 
   const reloadThread = () => {
     communicationsApi
-      .getThread(threadId)
+      .getThread(threadId, companyId)
       .then((detail) => {
         setThread(detail.thread)
         setMessages(detail.messages)
@@ -256,7 +321,7 @@ export function ReviewThreadModal({
 
     // Every active person in the company is addable, whoever can open the
     // report: the report itself is what checks that.
-    ;(skipThreadFetch ? Promise.resolve(null) : communicationsApi.getThread(threadId))
+    ;(skipThreadFetch ? Promise.resolve(null) : communicationsApi.getThread(threadId, companyId))
       .then(async (detail) => {
         if (cancelled) return
         if (detail) {
@@ -266,8 +331,7 @@ export function ReviewThreadModal({
         // Everyone active in the company: being in the conversation and being
         // able to read the report are separate things.
         // A members failure shouldn't block the thread from rendering.
-        const membersRes = await communicationsApi
-          .members()
+        const membersRes = await loadMembers(detail?.thread.link_path)
           .catch(() => ({ members: [] as CommunicationMember[] }))
         if (cancelled) return
         setMembers(membersRes.members)
@@ -287,7 +351,7 @@ export function ReviewThreadModal({
       })
 
     // Clear the "N new" badge — idempotent, don't block the view on it.
-    communicationsApi.markThreadRead(threadId).catch(() => {})
+    communicationsApi.markThreadRead(threadId, companyId).catch(() => {})
 
     return () => {
       cancelled = true
@@ -298,7 +362,7 @@ export function ReviewThreadModal({
   // @mention is an optional notify — everyone in the thread already sees the
   // message, so it's never required to send.
   const hasMessage = message.trim().length > 0
-  const canSend = hasMessage && !sending
+  const canSend = (hasMessage || !!pendingFile) && !sending
   // Membership is keyed on usr_… `user_id`; the picker's `id` is the UUID the
   // API takes. Comparing the wrong one flags every mention as a new member.
   const threadMembers = thread?.members ?? []
@@ -328,9 +392,17 @@ export function ReviewThreadModal({
     }
   }
 
+  const sparkMembers = threadMembers.filter(
+    (tm) => tm.role === "spark_internal" && !members.some((m) => m.user_id === tm.user_id),
+  )
   const mentionableMembers =
     threadMembers.length > 0 && !canAddPeople
-      ? members.filter((m) => threadMembers.some((tm) => tm.user_id === m.user_id))
+      // Spark people come from the thread itself: a company PM's own member
+      // list never holds the Spark person they are talking to.
+      ? [
+          ...members.filter((m) => threadMembers.some((tm) => tm.user_id === m.user_id)),
+          ...asMentionable(sparkMembers),
+        ]
       : members
   // Company members who aren't in this thread yet and aren't already queued.
   const addableMembers = members.filter(
@@ -340,9 +412,50 @@ export function ReviewThreadModal({
       !mentions.some((x) => x.id === m.id),
   )
 
+  const pickFile = (file: File | undefined) => {
+    if (!file) return
+    const problem = threadFileProblem(file)
+    setSendError(problem)
+    if (!problem) setPendingFile(file)
+  }
+
+  // Send the waiting file. True when the reply may go on to its text.
+  const sendFile = async (file: File): Promise<boolean> => {
+    try {
+      const res = await communicationsApi.uploadAttachment(threadId, file, companyId)
+      setMessages((prev) => [...prev, res.message])
+      setPendingFile(null)
+      return true
+    } catch (e) {
+      if (statusOf(e) === 404) {
+        toast.error("That conversation is no longer available")
+        onClose()
+      } else if (statusOf(e) !== 401) {
+        setSendError(detailMessage(e, "Could not send that file. Please try again."))
+      }
+      return false
+    }
+  }
+
+  // Links stop working after an hour, so each download asks for a new one.
+  const downloadFile = async (attachment: ThreadAttachment) => {
+    try {
+      const detail = await communicationsApi.getThread(threadId, companyId)
+      const latest = detail.messages.find((m) => m.attachment?.document_id === attachment.document_id)
+      const url = latest?.attachment?.download_url
+      if (!url) {
+        toast.error("That file is no longer available")
+        return
+      }
+      window.location.assign(threadFileDownloadLink(url, attachment.filename))
+    } catch {
+      toast.error("Could not download that file. Please try again.")
+    }
+  }
+
   const sendReply = async () => {
     const text = message.trim()
-    if (!text || sending) return
+    if (!canSend) return
     // Private thread: @mentioning a non-member puts them in, and new members
     // see the whole history. Confirm before that happens.
     if (adding.length > 0 && !confirmAdding) {
@@ -353,11 +466,18 @@ export function ReviewThreadModal({
     setConfirmAdding(null)
     setSending(true)
     setSendError(null)
+    // The file goes first and is cleared once sent, so trying again after the
+    // text fails doesn't send it twice.
+    const fileSent = pendingFile ? await sendFile(pendingFile) : true
+    if (!fileSent || !text) {
+      setSending(false)
+      return
+    }
     try {
       const res = await communicationsApi.sendMessage(threadId, {
         message: text,
         mentioned_user_ids: mentions.map((m) => m.id), // UUIDs, not user_id
-      })
+      }, companyId)
       setMessages((prev) => [...prev, res.message])
       setMessage("")
       setMentions([])
@@ -379,8 +499,7 @@ export function ReviewThreadModal({
           // Two different 403s land here now: an inactive member, and "you
           // didn't start this private thread". The backend's detail says which.
           toast.error(detailMessage(e, "One of the mentioned people is no longer available"))
-          communicationsApi
-            .members()
+          loadMembers(thread?.link_path)
             .then((r) => setMembers(r.members))
             .catch(() => {})
           setSending(false)
@@ -393,6 +512,13 @@ export function ReviewThreadModal({
           setSending(false)
       }
     }
+  }
+
+  // A comment on one question of the shared page: a message in this thread.
+  const addComment = async (question: MessageQuestion, text: string) => {
+    const body = { message: text, mentioned_user_ids: [], question }
+    const res = await communicationsApi.sendMessage(threadId, body, companyId)
+    setMessages((prev) => [...prev, res.message])
   }
 
   const report = thread?.report
@@ -453,9 +579,13 @@ export function ReviewThreadModal({
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 16.5, fontWeight: 800, color: "#1A1D2E", letterSpacing: "-.2px" }}>
-              Review thread
+              {thread?.link_path ? thread.subject : "Review thread"}
             </div>
-            <div style={{ fontSize: 12.5, color: "#8890AE", marginTop: 1 }}>Shared and assigned for review</div>
+            <div style={{ fontSize: 12.5, color: "#8890AE", marginTop: 1 }}>
+              {thread?.link_path
+                ? `${thread.company_name ? `${thread.company_name} · ` : ""}Private thread`
+                : "Shared and assigned for review"}
+            </div>
           </div>
           <button
             type="button"
@@ -538,6 +668,16 @@ export function ReviewThreadModal({
                 </div>
               )}
 
+              {thread?.link_path && (
+                <SharedPageCard
+                  threadId={threadId}
+                  title={thread.subject ?? "Shared page"}
+                  companyId={thread.company_id}
+                  companyName={thread.company_name}
+                  commenting={{ messages, onAdd: readOnly ? undefined : addComment }}
+                />
+              )}
+
               {threadMembers.length > 0 && (
                 <div
                   style={{
@@ -600,6 +740,7 @@ export function ReviewThreadModal({
                               }
                               onClick={() => {
                                 setMemberError(null)
+                                setConfirmAdd(null)
                                 setConfirmRemove(m)
                               }}
                               style={{
@@ -635,7 +776,10 @@ export function ReviewThreadModal({
                     <MemberPicker
                       compact
                       options={addableMembers}
-                      onPick={(m) => runMemberCall(() => communicationsApi.addThreadMembers(threadId, [m.id]))}
+                      onPick={(m) => {
+                        setConfirmRemove(null)
+                        setConfirmAdd(m)
+                      }}
                       label={
                         memberBusy ? "Working…" : addableMembers.length === 0 ? "Everyone is in" : "+ Add people"
                       }
@@ -645,21 +789,7 @@ export function ReviewThreadModal({
               )}
 
               {confirmRemove && (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    flexWrap: "wrap",
-                    marginTop: 8,
-                    padding: "9px 11px",
-                    borderRadius: 8,
-                    background: "#FFF7ED",
-                    border: "1px solid #FED7AA",
-                    fontSize: 12,
-                    color: "#9A3412",
-                  }}
-                >
+                <div style={CONFIRM_BOX}>
                   <span style={{ flex: 1, minWidth: 180 }}>
                     <strong>{confirmRemove.full_name}</strong> will lose access to this conversation. It takes effect
                     immediately.
@@ -674,10 +804,34 @@ export function ReviewThreadModal({
                     onClick={() => {
                       const id = confirmRemove.id
                       setConfirmRemove(null)
-                      runMemberCall(() => communicationsApi.removeThreadMember(threadId, id))
+                      runMemberCall(() => communicationsApi.removeThreadMember(threadId, id, companyId))
                     }}
                   >
                     {memberBusy ? "Removing…" : "Remove"}
+                  </button>
+                </div>
+              )}
+
+              {confirmAdd && (
+                <div style={CONFIRM_BOX}>
+                  <span style={{ flex: 1, minWidth: 180 }}>
+                    <strong>{confirmAdd.full_name}</strong> will be able to read the whole conversation, including
+                    everything said before they were added.
+                  </span>
+                  <button type="button" style={BTN_SECONDARY} disabled={memberBusy} onClick={() => setConfirmAdd(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    style={BTN_PRIMARY}
+                    disabled={memberBusy}
+                    onClick={() => {
+                      const id = confirmAdd.id
+                      setConfirmAdd(null)
+                      runMemberCall(() => communicationsApi.addThreadMembers(threadId, [id], companyId))
+                    }}
+                  >
+                    Add
                   </button>
                 </div>
               )}
@@ -693,7 +847,7 @@ export function ReviewThreadModal({
                   No messages yet.
                 </div>
               ) : (
-                messages.map((m) => <MessageRow key={m.id} message={m} />)
+                messages.map((m) => <MessageRow key={m.id} message={m} onDownload={downloadFile} />)
               )}
 
               {readOnly ? (
@@ -732,6 +886,36 @@ export function ReviewThreadModal({
                   placeholder="Write a reply…  (type @ to mention)"
                   minHeight={70}
                 />
+                {pendingFile && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      marginTop: 8,
+                      padding: "7px 11px",
+                      borderRadius: 8,
+                      background: "#F6F7FC",
+                      border: "1px solid #E2E4F0",
+                      fontSize: 12,
+                      color: "#1A1D2E",
+                    }}
+                  >
+                    <Paperclip size={13} style={{ flexShrink: 0 }} />
+                    <span dir="auto" style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {pendingFile.name}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${pendingFile.name}`}
+                      disabled={sending}
+                      onClick={() => setPendingFile(null)}
+                      style={{ display: "flex", border: "none", background: "none", cursor: "pointer", color: "#5A6080" }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
                 {(confirmAdding || adding.length > 0) && (
                   <div
                     style={{
@@ -759,9 +943,24 @@ export function ReviewThreadModal({
                   </div>
                 )}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10 }}>
-                  <span style={{ fontSize: 11.5, fontWeight: 600, color: sendError ? "#DC2626" : "#9BA3C4" }}>
+                  <span style={{ flex: 1, fontSize: 11.5, fontWeight: 600, color: sendError ? "#DC2626" : "#9BA3C4" }}>
                     {sendError ?? ""}
                   </span>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    hidden
+                    aria-label="Choose a file to attach"
+                    accept={THREAD_FILE_TYPES.join(",")}
+                    onChange={(e) => {
+                      pickFile(e.target.files?.[0])
+                      e.target.value = "" // so the same file can be picked again
+                    }}
+                  />
+                  <button type="button" style={BTN_SECONDARY} disabled={sending} onClick={() => fileInput.current?.click()}>
+                    <Paperclip size={13} />
+                    Attach
+                  </button>
                   <button
                     type="button"
                     style={{ ...BTN_PRIMARY, gap: 7, opacity: canSend ? 1 : 0.55, cursor: canSend ? "pointer" : "not-allowed" }}
@@ -804,7 +1003,8 @@ export function ReviewThreadModal({
               {ICON_EXTERNAL}
             </a>
           )}
-          {!moduleHref && openReview && thread && !loading && !error && offerable && (
+          {/* A shared page has no report behind it; its own card opens the page. */}
+          {!moduleHref && openReview && thread && !thread.link_path && !loading && !error && offerable && (
             <button type="button" style={{ ...BTN_PRIMARY, gap: 8 }} onClick={openReview}>
               {/* Without an assignment this thread is a conversation about the
                   report, not a review of it — the same screen, but the reader

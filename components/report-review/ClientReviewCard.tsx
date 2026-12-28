@@ -10,6 +10,7 @@ import { copyTextToClipboard } from "@/lib/copyText"
 import type { BatchVersionSummary, ReportReviewState, ReportShare, VersionSummary } from "@/lib/api/reportReview"
 import { useBatchHistory, useResendReportLink } from "@/hooks/useReportReview"
 import { jumpToReportSection } from "@/components/report/FinalReportView"
+import { ShareMenu } from "@/components/share/ShareMenu"
 import { ShareWithClientDialog } from "./ShareWithClientDialog"
 import { VersionHistory } from "./VersionHistory"
 
@@ -215,15 +216,21 @@ export function ClientReviewCard({
         {reason && <div style={{ marginTop: 10, fontSize: 11.5, color: MUTED }}>{reason}</div>}
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-          {isSpark && canShare && (
+          {/* A batch's Share menu sits in the Builder header, beside its chip. */}
+          {isSpark && !batch && (
+            <ShareMenu
+              title={arabic ? "Arabic report" : "Final report"}
+              onShareWithClient={() => setShareOpen(true)}
+              clientBlockedReason={canShare ? null : (reason ?? shareText?.label ?? "Can't be sent to the client now")}
+              alreadyWithClient={!canShare}
+              className="w-full"
+            />
+          )}
+          {isSpark && canShare && !!batch && (
             <button type="button" style={{ ...BTN_PRIMARY, width: "100%" }} onClick={() => setShareOpen(true)}>
-              {batch
-                ? latest
-                  ? `Share Batch ${batch} version ${nextVersionNo} with client`
-                  : `Share Batch ${batch} with client`
-                : latest
-                  ? `Share version ${nextVersionNo} with client`
-                  : "Share with client"}
+              {latest
+                ? `Share Batch ${batch} version ${nextVersionNo} with client`
+                : `Share Batch ${batch} with client`}
             </button>
           )}
           {isSpark && share?.url && (

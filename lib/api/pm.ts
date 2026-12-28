@@ -630,6 +630,8 @@ export interface SurveyQuestionsResponse {
   cycle_id: string
   total: number
   questions: SurveyQuestion[]
+  /** The saved answers, Spark's draft included. Empty for every other role. */
+  answers?: GenerateBriefAnswer[]
 }
 
 // POST /pm/cycles/{id}/generate-brief — Strategic Brief wizard Step 2.
@@ -1055,6 +1057,13 @@ export const pmApi = {
       `/pm/cycles/${cycleId}/survey-questions`,
     )
     return data
+  },
+
+  // Spark only: the answers so far, while it answers without the client.
+  // Replaces the saved draft. 409 once the client has the questionnaire or the
+  // brief exists.
+  saveDraftAnswers: async (cycleId: string, answers: GenerateBriefAnswer[]): Promise<void> => {
+    await apiClient.put(`/pm/cycles/${cycleId}/draft-answers`, { answers })
   },
 
   // Try again: write the strategic questions of a cycle that has none (the AI

@@ -4,6 +4,7 @@ import { centriyonLoginUrl } from "@/lib/centriyon"
 import { getActingCompany } from "@/lib/actingCompany"
 import { agentRunPath } from "@/lib/reportReadiness"
 import { checkAiCreditsHeader } from "@/lib/aiCreditsToast"
+import { CLIENT_UPLOAD_TIMEOUT_MS } from "@/lib/clientUpload"
 import { isStillStoredToken, tokenFromAuthHeader } from "@/lib/storedToken"
 import { clearSession, retryOnceAfterRefresh } from "@/lib/api/session"
 
@@ -42,12 +43,19 @@ commClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
       config.headers.Authorization = `Bearer ${token}`
     }
     const company = getActingCompany()
-    if (company && config.headers) {
+    // A call that already names its company keeps it (see asCompany).
+    if (company && config.headers && !config.headers["X-Company-Id"]) {
       config.headers["X-Company-Id"] = company
     }
   }
   return config
 })
+
+/** Request options that act on a thread's own company. A Spark colleague can be
+ *  in a thread of a client they don't have open. Ignored for everyone else. */
+function asCompany(companyId?: string | null) {
+  return companyId ? { headers: { "X-Company-Id": companyId } } : undefined
+}
 
 // Normalize errors to { error, message, status, details } (matching the main
 // client) so components can read `.status`. 401 → renew the session and resend
@@ -130,14 +138,22 @@ export interface CommunicationMember {
   display_role: string
   initials: string
   department: string | null
+  // Only on shareMembers(): which list this person belongs to.
+  group?: "spark" | "company"
 }
 
 export interface CommunicationMembersResponse {
   members: CommunicationMember[]
+  // Only on shareMembers(): the company the "company" group belongs to.
+  company_name?: string | null
 }
 
 export interface StartThreadBody {
-  report_id: string
+  // A report thread names its report; a share thread has a subject and a link.
+  report_id?: string
+  subject?: string
+  // "Share with Internal Members": the page being shared. Spark only.
+  link_path?: string
   message: string
   // Members' `id` UUIDs (NOT their usr_ `user_id`). Empty array if none.
   // On a private thread these people ARE the members — 422 if empty.
@@ -243,6 +259,12 @@ export interface ThreadLastMessage {
 // `owner` and `last_message` can both be null.
 export interface ThreadSummary {
   thread_id: string
+  company_id: string
+  // Spark only, whose list spans companies. null for everyone else.
+  company_name: string | null
+  // The page a share thread is about; null on every other thread.
+  link_path: string | null
+  subject: string | null
   // Private threads you're not a member of never appear in the list at all.
   is_private: boolean
   // Non-null once you've been removed — the row stays, read-only.
@@ -282,8 +304,16 @@ export interface MessageSender {
 
 // `kind` drives the bubble: "system" lines are rendered with a muted avatar and
 // name the actor (`sender`) — who added or removed someone; "user" renders as a
-// normal person.
-export type ThreadMessageKind = "system" | "user"
+// normal person; "attachment" carries a file in `attachment`.
+export type ThreadMessageKind = "system" | "user" | "attachment"
+
+// A file sent in a thread. The link works for an hour; null means the file is gone.
+export interface ThreadAttachment {
+  document_id: string
+  filename: string
+  file_size_bytes: number | null
+  download_url: string | null
+}
 
 // One @mention on a message. The name is already inside `body` as
 // "@Full Name" — this says which names in that text are mentions.
@@ -299,7 +329,17 @@ export interface ThreadMessage {
   body: string
   mentioned_user_ids: string[]
   mentions: MessageMention[]
+  // The question of a shared page this message comments on; null on the rest.
+  question?: MessageQuestion | null
+  // The file this message sent; null on every other kind.
+  attachment?: ThreadAttachment | null
   created_at: string
+}
+
+/** A question of a shared page, worded as it was when the comment was written. */
+export interface MessageQuestion {
+  id: string
+  text: string
 }
 
 // Who the report is currently out for review with. `label` is the snapshotted
@@ -334,6 +374,11 @@ export interface ThreadMembersResponse {
 
 export interface ThreadDetail {
   thread_id: string
+  company_id: string
+  // Set on share threads only, with link_path.
+  company_name: string | null
+  link_path: string | null
+  subject: string | null
   is_private: boolean
   // When you were removed from this thread. null = current member. Non-null
   // means read-only: the backend still serves the thread, cut off at that
@@ -370,6 +415,8 @@ export interface SendMessageBody {
   message: string
   // Members' `id` UUIDs (NOT usr_ `user_id`). Empty array if none.
   mentioned_user_ids: string[]
+  // Makes the message a comment on one question. Shared pages only.
+  question?: MessageQuestion
 }
 
 export interface SendMessageResponse {
@@ -746,8 +793,8 @@ export interface AgentRunStatus {
 export const communicationsApi = {
   // Company profile for the signed-in user (company derived from the JWT).
   // Used to fill the External-email preview (name, city, currency, sender).
-  getMyCompany: async (): Promise<CentrionCompany> => {
-    const { data } = await commClient.get(`/companies/me`)
+  getMyCompany: async (companyId?: string | null): Promise<CentrionCompany> => {
+    const { data } = await commClient.get(`/companies/me`, asCompany(companyId))
     return data
   },
 
@@ -769,17 +816,20 @@ export const communicationsApi = {
 
   // Move the caller's read watermark to now → clears "N new". Fire on open.
   // 404 → thread gone / not in company.
-  markThreadRead: async (threadId: string): Promise<MarkThreadReadResponse> => {
+  markThreadRead: async (threadId: string, companyId?: string | null): Promise<MarkThreadReadResponse> => {
     const { data } = await commClient.post(
       `/communications/threads/${encodeURIComponent(threadId)}/read`,
+      undefined,
+      asCompany(companyId),
     )
     return data
   },
 
   // Thread header + full message list (oldest→newest). 404 → thread gone.
-  getThread: async (threadId: string): Promise<ThreadDetailResponse> => {
+  getThread: async (threadId: string, companyId?: string | null): Promise<ThreadDetailResponse> => {
     const { data } = await commClient.get(
       `/communications/threads/${encodeURIComponent(threadId)}/messages`,
+      asCompany(companyId),
     )
     return data
   },
@@ -788,10 +838,33 @@ export const communicationsApi = {
   sendMessage: async (
     threadId: string,
     body: SendMessageBody,
+    companyId?: string | null,
   ): Promise<SendMessageResponse> => {
     const { data } = await commClient.post(
       `/communications/threads/${encodeURIComponent(threadId)}/messages`,
       body,
+      asCompany(companyId),
+    )
+    return data
+  },
+
+  // Send one file. Lands in the thread as its own message. 422 → the type,
+  // size or an empty file; the reason comes back in `message`.
+  uploadAttachment: async (
+    threadId: string,
+    file: File,
+    companyId?: string | null,
+  ): Promise<SendMessageResponse> => {
+    const form = new FormData()
+    form.append("file", file)
+    const { data } = await commClient.post(
+      `/communications/threads/${encodeURIComponent(threadId)}/attachments`,
+      form,
+      {
+        // Drop the JSON default so axios sets the multipart boundary itself.
+        headers: { ...asCompany(companyId)?.headers, "Content-Type": undefined },
+        timeout: CLIENT_UPLOAD_TIMEOUT_MS,
+      },
     )
     return data
   },
@@ -815,6 +888,13 @@ export const communicationsApi = {
     const { data } = await commClient.get(
       `/communications/members${reportId ? `?report_id=${encodeURIComponent(reportId)}` : ""}`,
     )
+    return data
+  },
+
+  // Who Spark can share a page with: Spark staff plus the company's PMs and
+  // admins. 403 for everyone who is not Spark.
+  shareMembers: async (companyId?: string | null): Promise<CommunicationMembersResponse> => {
+    const { data } = await commClient.get(`/communications/members?for_share=true`, asCompany(companyId))
     return data
   },
 
@@ -1008,10 +1088,12 @@ export const communicationsApi = {
   addThreadMembers: async (
     threadId: string,
     userIds: string[],
+    companyId?: string | null,
   ): Promise<ThreadMembersResponse> => {
     const { data } = await commClient.post(
       `/communications/threads/${encodeURIComponent(threadId)}/members`,
       { user_ids: userIds },
+      asCompany(companyId),
     )
     return data
   },
@@ -1022,9 +1104,11 @@ export const communicationsApi = {
   removeThreadMember: async (
     threadId: string,
     userId: string,
+    companyId?: string | null,
   ): Promise<ThreadMembersResponse> => {
     const { data } = await commClient.delete(
       `/communications/threads/${encodeURIComponent(threadId)}/members/${encodeURIComponent(userId)}`,
+      asCompany(companyId),
     )
     return data
   },
@@ -1070,17 +1154,18 @@ export const communicationsApi = {
 
   // ── Compose: draft / send ────────────────────────────────────────────────
   // Create a send row (first Save draft OR first Send).
-  createEmailSend: async (body: EmailSendSavePayload): Promise<CreateEmailSendResponse> => {
-    const { data } = await commClient.post(`/communications/history/email-sends`, body)
+  createEmailSend: async (body: EmailSendSavePayload, companyId?: string | null): Promise<CreateEmailSendResponse> => {
+    const { data } = await commClient.post(`/communications/history/email-sends`, body, asCompany(companyId))
     return data
   },
 
   // Update an existing draft. All fields optional; `recipients` replaces the
   // whole list. 409 if the row is already tracked/scheduled.
-  updateEmailSend: async (id: string, body: Partial<EmailSendSavePayload>): Promise<UpdateEmailSendResponse> => {
+  updateEmailSend: async (id: string, body: Partial<EmailSendSavePayload>, companyId?: string | null): Promise<UpdateEmailSendResponse> => {
     const { data } = await commClient.patch(
       `/communications/history/email-sends/${encodeURIComponent(id)}`,
       body,
+      asCompany(companyId),
     )
     return data
   },

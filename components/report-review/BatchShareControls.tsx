@@ -1,8 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { Send, X, ChevronDown, MessageSquareText } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { X, ChevronDown, MessageSquareText } from "lucide-react"
+import { ShareMenu } from "@/components/share/ShareMenu"
 import { useReportReview } from "@/hooks/useReportReview"
 import type { ReportShare } from "@/lib/api/reportReview"
 import { ClientReviewCard } from "./ClientReviewCard"
@@ -12,7 +12,7 @@ import { ShareWithClientDialog } from "./ShareWithClientDialog"
  * Batch delivery: each batch's client review in the Builder header, one chip
  * per batch (mockup "Batches" board).
  *
- * A batch not sent yet: a "Share Batch N" button (Spark only).
+ * A batch not sent yet: the Share menu (Spark only).
  * A sent batch: a status chip that opens a side panel holding its client
  * review card (link, Copy, Resend, the client's note and comments). One panel
  * is open at a time. The panel is placed against the nearest positioned
@@ -79,15 +79,12 @@ function BatchChip({
     const blocker = state.validation_blocker
     return (
       <>
-        <Button
-          onClick={() => setShareOpen(true)}
-          disabled={!!blocker}
-          title={blocker ?? undefined}
-          className="shrink-0 bg-indigo-600 text-white hover:bg-indigo-700"
-        >
-          <Send className="mr-1.5 h-4 w-4" />
-          Share Batch {batchNo}
-        </Button>
+        <ShareMenu
+          title={`Batch ${batchNo}`}
+          onShareWithClient={() => setShareOpen(true)}
+          clientBlockedReason={blocker}
+          linkQuery={`?batch=${batchNo}`}
+        />
         <ShareWithClientDialog
           cycleId={cycleId}
           open={shareOpen}
@@ -114,6 +111,16 @@ function BatchChip({
         {latest ? ` · v${latest.version_no}` : ""}
         <ChevronDown className="h-3.5 w-3.5" />
       </button>
+      {isSpark && (
+        <ShareMenu
+          title={`Batch ${batchNo}`}
+          onShareWithClient={() => {
+            if (!panelOpen) onTogglePanel()
+          }}
+          alreadyWithClient
+          linkQuery={`?batch=${batchNo}`}
+        />
+      )}
       {panelOpen && <BatchPanel cycleId={cycleId} batchNo={batchNo} isSpark={isSpark} onClose={onTogglePanel} />}
     </>
   )

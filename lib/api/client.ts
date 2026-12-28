@@ -99,7 +99,9 @@ apiClient.interceptors.request.use(
       // backend ignores it for every role except spark_internal regardless —
       // that check is what stops it being a tenant-isolation hole.
       const company = getActingCompany()
-      if (company && config.headers) {
+      // A call that already names its company keeps it (a shared page can belong
+      // to a client Spark doesn't have open).
+      if (company && config.headers && !config.headers["X-Company-Id"]) {
         config.headers["X-Company-Id"] = company
       }
     }

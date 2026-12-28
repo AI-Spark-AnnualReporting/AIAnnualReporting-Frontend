@@ -27,6 +27,7 @@ import {
 import type { ShareRequest, ShareStage } from "@/lib/api/share"
 import { wentAheadWithoutClient } from "@/lib/shareSkip"
 import { driftSinceResponse, type CurrentBundle } from "@/lib/shareDrift"
+import { ShareMenu } from "@/components/share/ShareMenu"
 import { ClientDriftNotice } from "@/components/pm/ClientDriftNotice"
 import {
   AlertTriangle, BellRing, Check, CheckCircle2, Clock, Copy, Info, Loader2, Mail,
@@ -66,6 +67,13 @@ const STAGE_COPY: Record<ShareStage, { noun: string; blurb: string; locks: strin
       "the areas and concept messages can't be refined with AI. You can still edit them by hand once they reply.",
     blurb: "The client reviews and edits these together, then sends them back.",
   },
+}
+
+/** What a Share with Internal Members thread about each step is called. */
+const THREAD_TITLE: Record<ShareStage, string> = {
+  questionnaire: "Kickoff Questionnaire",
+  brief: "Strategic Brief",
+  areas: "Areas of Focus and Concept Messages",
 }
 
 /** A reminder is allowed once a day; the button explains itself rather than
@@ -205,17 +213,29 @@ export function ShareWithClientButton({
 
   return (
     <>
-      <Button
-        type="button"
-        variant={isSpark && (!share || share.status === "responded") ? "default" : "outline"}
-        onClick={() => setOpen(true)}
-        disabled={!!blockedReason}
-        title={blockedReason}
-        className={cn("shrink-0", t.className)}
-      >
-        <TriggerIcon className="h-4 w-4" />
-        {t.label}
-      </Button>
+      {/* Spark, before sending: the Share menu is the button. Once the client
+          has it, this button carries the status and Share sits beside it. */}
+      {(!isSpark || share) && (
+        <Button
+          type="button"
+          variant={isSpark && share?.status === "responded" ? "default" : "outline"}
+          onClick={() => setOpen(true)}
+          disabled={!!blockedReason}
+          title={blockedReason}
+          className={cn("shrink-0", t.className)}
+        >
+          <TriggerIcon className="h-4 w-4" />
+          {t.label}
+        </Button>
+      )}
+      {isSpark && (
+        <ShareMenu
+          title={THREAD_TITLE[stage]}
+          onShareWithClient={() => setOpen(true)}
+          clientBlockedReason={blockedReason}
+          alreadyWithClient={!!share}
+        />
+      )}
 
       <Dialog
         open={open}

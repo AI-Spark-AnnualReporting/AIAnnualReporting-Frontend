@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { usePMCycleDashboard, useSurveyQuestions } from "@/hooks/useSessions"
+import { useDraftAnswers } from "@/hooks/useDraftAnswers"
 import { pmApi, CycleBriefFields, SurveyQuestion } from "@/lib/api/pm"
 import { storeKickoffAnswers } from "@/lib/kickoffBriefStorage"
 import { PageLoader } from "@/components/ui/spinner"
@@ -69,9 +70,11 @@ import { documentsApi } from "@/lib/api/documents"
    - `options: null` → plain free-text box, no chips.
    - Order is stable per cycle, so questions are safely indexed by position.
 
-   Answers only live in local state (no answer-save endpoint) until "Generate
-   brief" is clicked, at which point they're handed to Step 2
-   (kickoff/review) via sessionStorage — see lib/kickoffBriefStorage.
+   Answers live in local state until "Generate brief" is clicked, at which
+   point they're handed to Step 2 (kickoff/review) via sessionStorage — see
+   lib/kickoffBriefStorage. When Spark answers without the client they are also
+   saved as a draft as it goes (hooks/useDraftAnswers), so colleagues can read
+   them in a shared page first.
 ──────────────────────────────────────────────────────────────────────────── */
 
 /** Move each answer and rejection to wherever its question sits now.
@@ -102,6 +105,13 @@ function flaggedRejections(questions: SurveyQuestion[]): Record<number, boolean>
     if (q.rejected_by) out[i] = true
   })
   return out
+}
+
+/** What the footer says about the last save of Spark's draft answers. */
+const DRAFT_STATUS_TEXT = {
+  saving: "Saving…",
+  saved: "Draft saved",
+  failed: "Draft not saved. Change an answer to try again.",
 }
 
 export default function KickoffQuestionnairePage({
@@ -434,6 +444,20 @@ export default function KickoffQuestionnairePage({
     })
   }
 
+  // Spark's own saved answers: put back once, when the page opens. Only when
+  // Spark answers this questionnaire; the client's come from the share above.
+  // Skip approval goes back on too, or the answers would show locked.
+  const [draftRestored, setDraftRestored] = useState(false)
+  const sharesLoaded = shares !== undefined
+  if (!draftRestored && sparkFlow && sharesLoaded && questions.length) {
+    setDraftRestored(true)
+    const saved = surveyData?.answers ?? []
+    if (saved.length && (!share || answeredBySpark)) {
+      setQValue((prev) => ({ ...prev, answers: valueFromAnswers(questions, saved).answers }))
+      setSkipChecked(true)
+    }
+  }
+
   // Rejections are saved on the questions now, so a refresh brings them back.
   // Re-applied whenever the saved flags change (after each save's refetch).
   // Only ever ADDS: an Undo clears the local mark first and the flag after,
@@ -469,6 +493,10 @@ export default function KickoffQuestionnairePage({
       toast.error((err as { message?: string })?.message || "Couldn't save that.")
     }
   }
+
+  const draftAnswers = useMemo(() => buildPayload(questions, qValue), [questions, qValue])
+  const sparkIsAnswering = !briefExists && (skippingClient || answeredBySpark)
+  const draftStatus = useDraftAnswers(id, draftAnswers, draftRestored && sparkIsAnswering)
 
   const progressPct = required > 0 ? Math.round((answeredCount / required) * 100) : 0
 
@@ -865,6 +893,16 @@ export default function KickoffQuestionnairePage({
                 label="Skip approval"
                 className="max-w-sm"
               />
+            )}
+            {sparkIsAnswering && draftStatus !== "idle" && (
+              <span
+                role="status"
+                className={
+                  draftStatus === "failed" ? "text-sm font-medium text-red-700" : "text-sm text-muted-foreground"
+                }
+              >
+                {DRAFT_STATUS_TEXT[draftStatus]}
+              </span>
             )}
             {total > 0 && !preparingForClient && (
               <span className="text-sm font-medium text-muted-foreground tabular-nums">
