@@ -347,12 +347,30 @@ export interface DepartmentClaim {
   // nothing disagrees — which only reads as "no issue" once the drafts have
   // actually been analyzed (see findings_checked_at on the response).
   dispute?: string | null
+  /** "edited" = Spark corrected it, "added" = Spark wrote it. */
+  origin?: "ai" | "edited" | "added"
+  /** An edited fact as the AI first wrote it. */
+  original_text?: string | null
+}
+
+/** A fact as Spark wants it to read: sent whole, to add or to correct one. */
+export type DepartmentClaimInput = Pick<
+  DepartmentClaim,
+  "text" | "metric" | "value" | "unit" | "period" | "scope" | "question_id"
+>
+
+/** One of the department's answers, to compare its facts with. */
+export interface DepartmentAnswerSource {
+  question_id: string
+  question: string
+  answer: string
 }
 
 export interface DepartmentClaimsGroup {
   session_id: string
   department: string
   claims: DepartmentClaim[]
+  sources?: DepartmentAnswerSource[]
   // null means this department's claims were never read - extraction failed, or
   // the cycle predates the feature. The page offers Read facts.
   extracted_at: string | null
@@ -1570,6 +1588,30 @@ export const pmApi = {
   // department, so it is slow - callers show a pending state.
   extractDepartmentClaims: async (cycleId: string): Promise<DepartmentClaimsResponse> => {
     const { data } = await apiClient.post(`/pm/cycles/${cycleId}/department-claims/extract`)
+    return data
+  },
+
+  // Spark only. Each returns every department's facts, like departmentClaims.
+  addDepartmentClaim: async (
+    sessionId: string,
+    input: DepartmentClaimInput,
+  ): Promise<DepartmentClaimsResponse> => {
+    const { data } = await apiClient.post(`/pm/sessions/${sessionId}/claims`, input)
+    return data
+  },
+  updateDepartmentClaim: async (
+    sessionId: string,
+    claimId: string,
+    input: DepartmentClaimInput,
+  ): Promise<DepartmentClaimsResponse> => {
+    const { data } = await apiClient.put(`/pm/sessions/${sessionId}/claims/${claimId}`, input)
+    return data
+  },
+  removeDepartmentClaim: async (
+    sessionId: string,
+    claimId: string,
+  ): Promise<DepartmentClaimsResponse> => {
+    const { data } = await apiClient.delete(`/pm/sessions/${sessionId}/claims/${claimId}`)
     return data
   },
 

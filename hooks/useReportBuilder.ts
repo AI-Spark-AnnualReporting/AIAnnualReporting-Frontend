@@ -6,6 +6,7 @@ import { annualDesignApi, downloadAnnualReport } from "@/lib/api/annual-design"
 import { pmApi } from "@/lib/api/pm"
 import type {
   ArabicEditBody,
+  DepartmentClaimInput,
   DepartmentClaimsResponse,
   DraftFindingsResponse,
   ExternalReportInput,
@@ -226,6 +227,29 @@ export function useExtractDepartmentClaims(cycleId: string) {
     },
     onError: (err: MutationError) =>
       toast.error(readError(err, "Couldn't read the departments' answers")),
+  })
+}
+
+type FactChange =
+  | { action: "save"; claimId?: string; input: DepartmentClaimInput }
+  | { action: "remove"; claimId: string }
+
+/** Add (no claimId), correct or remove one fact of a department. Spark only. */
+export function useChangeFact(cycleId: string, sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (change: FactChange) => {
+      if (change.action === "remove") return pmApi.removeDepartmentClaim(sessionId, change.claimId)
+      if (change.claimId) return pmApi.updateDepartmentClaim(sessionId, change.claimId, change.input)
+      return pmApi.addDepartmentClaim(sessionId, change.input)
+    },
+    onSuccess: (result: DepartmentClaimsResponse, change) => {
+      qc.setQueryData(QUERY_KEYS.DEPARTMENT_CLAIMS(cycleId), result)
+      // The department's Facts step shows the same list.
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.HOD_SESSION(sessionId) })
+      toast.success(change.action === "remove" ? "Fact removed" : "Fact saved")
+    },
+    onError: (err: MutationError) => toast.error(readError(err, "Couldn't save the change")),
   })
 }
 

@@ -16,6 +16,9 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import type { DepartmentClaimsGroup } from "@/lib/api/pm"
 import { ClaimLine } from "@/components/report/ClaimLine"
+import { EditableFacts } from "@/components/report/EditableFacts"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { useAuth } from "@/contexts/AuthContext"
 import { cn } from "@/lib/utils"
 
 /* What each approved department stated, read out of its ANSWERS — never its
@@ -23,9 +26,9 @@ import { cn } from "@/lib/utils"
    every figure in the cycle in one place, and it is the source the pre-build
    draft checks compare against.
 
-   Read-only by design: a claim is derived from an answer, so editing one would
-   change nothing in the report. The report changes by editing a draft sentence,
-   which is what the findings panel on the cycle page does. */
+   Spark can correct, remove or add a fact: the AI can misread an answer, and the
+   facts also feed the section writers and the report validation. Everyone else
+   reads only. */
 export default function CycleClaimsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data, isLoading } = useDepartmentClaims(id)
@@ -143,6 +146,9 @@ function DepartmentClaims({
   const qc = useQueryClient()
   const reread = useRetryClaimExtraction()
   const factsCredits = useAiStep("annual.validate")
+  const { user } = useAuth()
+  const canEdit = user?.role === "spark_internal" && wasRead
+  const [confirmingRead, setConfirmingRead] = useState(false)
   const readAgain = () =>
     reread.mutate(dept.session_id, {
       onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEYS.DEPARTMENT_CLAIMS(cycleId) }),
@@ -178,12 +184,25 @@ function DepartmentClaims({
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             {missing} figure{missing === 1 ? "" : "s"} in the answers {missing === 1 ? "isn't" : "aren't"} in any fact.
           </p>
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={readAgain} disabled={reread.isPending || factsCredits.blocked} title={factsCredits.reason ?? undefined}>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => (canEdit ? setConfirmingRead(true) : readAgain())} disabled={reread.isPending || factsCredits.blocked} title={factsCredits.reason ?? undefined}>
             {reread.isPending && <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />}
             {reread.isPending ? "Reading…" : "Read facts again"}
           </Button>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmingRead}
+        onOpenChange={setConfirmingRead}
+        title="Read the facts again?"
+        description="The AI makes a new list from the answers. Facts you edited, added or removed in this department will be lost."
+        confirmLabel="Read again"
+        variant="default"
+        onConfirm={() => {
+          setConfirmingRead(false)
+          readAgain()
+        }}
+      />
 
       {open && (
         <div className="border-t border-slate-100 px-5 py-4">
@@ -193,11 +212,16 @@ function DepartmentClaims({
                 ? "This department's answers don't state any facts — they were left blank, or describe what should be reported rather than what happened."
                 : "This department's answers haven't been read yet."}
             </p>
-          ) : (
+          ) : canEdit ? null : (
             <div className="space-y-4">
               {dept.claims.map((claim) => (
                 <ClaimLine key={claim.id} claim={claim} />
               ))}
+            </div>
+          )}
+          {canEdit && (
+            <div className={cn(count === 0 && "mt-4")}>
+              <EditableFacts cycleId={cycleId} dept={dept} />
             </div>
           )}
         </div>
