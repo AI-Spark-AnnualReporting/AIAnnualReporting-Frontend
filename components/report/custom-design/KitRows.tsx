@@ -8,19 +8,20 @@
  * Plan: Centriton/.claude/plans/design/design-kit-islands.md
  */
 
-import { ArrowRight, FileClock, Images, ListChecks, PenLine, Trash2, Type } from "lucide-react"
+import { ArrowRight, FileClock, FileText, Images, ListChecks, PenLine, Trash2, Type } from "lucide-react"
 
-import { useBriefDraft, useLiveFont, type KitFiles } from "@/hooks/useKitMaterials"
-import type { BrandBoard, BrandItem, KitFile, KitMaterials } from "@/lib/api/customDesign"
+import { useBriefDraft, useLinkLastYear, useLiveFont, type KitFiles } from "@/hooks/useKitMaterials"
+import type { BrandBoard, BrandItem, KitFile, KitMaterials, UploadedReport } from "@/lib/api/customDesign"
 import { pictureUrl } from "@/lib/designKit"
 import {
-  bestSample, briefLine, fontChoiceLine, fontsLine, fontsTone, fontStyleWords, matchFonts, referencesLine, reportLine, type FileKind,
+  bestSample, briefLine, fontChoiceLine, fontsLine, fontsTone, fontStyleWords, lastYearLine, matchFonts, periodWords, referencesLine,
+  reportLine, sizeWords, type FileKind,
 } from "@/lib/kitMaterials"
 import { cn } from "@/lib/utils"
 
 import type { BoardSection, OpenBoard } from "./BrandBoard"
 import styles from "./custom-design.module.css"
-import { AddKitFiles, FileActivity, Here, KitCard, KitLabel, SmallButton, StoredFile } from "./KitIsland"
+import { AddKitFiles, FileActivity, Here, KitCard, KitLabel, LiveBar, SmallButton, StoredFile } from "./KitIsland"
 
 export interface KitRowProps {
   open: boolean
@@ -157,19 +158,85 @@ function FontSample({ file, className }: { file: KitFile; className?: string }) 
 
 // ── Last year's report ─────────────────────────────────────────────────────
 
-export function LastYearRow({ open, onToggle, materials, files }: KitRowProps) {
+export function LastYearRow({ open, onToggle, materials, files, cycleId }: KitRowProps & { cycleId: string }) {
   const [report] = filesOf(materials, "last_year_report")
-  const busy = isBusy(files, "last_year_report")
+  const uploaded = materials?.uploaded_reports ?? []
+  const choice = useLinkLastYear(cycleId)
+  const busy = isBusy(files, "last_year_report") || choice.linking !== null
   return (
     <KitCard icon={FileClock} title="Last year's report" open={open} onToggle={onToggle}
-      tone={busy ? "working" : report ? "ready" : "missing"}
-      line={busy ? "Adding it…" : report ? report.file_name : "So this year can build on it, or break from it"}
+      tone={busy ? "working" : report && !report.missing ? "ready" : "missing"}
+      line={busy ? "Adding it…" : lastYearLine(report, uploaded.length)}
       peek={report?.preview && <Thumb src={report.preview} />}
       onDropFiles={(dropped) => files.add("last_year_report", dropped)}>
-      {report && <ul><StoredFile file={report} onRemove={() => files.remove(report)} /></ul>}
+      {report && (
+        <div>
+          <ul><StoredFile file={report} onRemove={() => files.remove(report)} /></ul>
+          <LinkedFrom report={report} />
+        </div>
+      )}
       <FileActivity kind="last_year_report" files={files} />
-      <AddKitFiles kind="last_year_report" files={files} label={report ? "Replace it" : "Add last year's report"} hint="One PDF, up to 50 MB" />
+      {uploaded.length > 0 && (
+        <div>
+          <KitLabel>Your uploaded reports</KitLabel>
+          <ul className="space-y-1.5">
+            {uploaded.map((item) => (
+              <UploadedReportLine key={item.id} report={item} linking={choice.linking} onUse={() => void choice.link(item.id)} />
+            ))}
+          </ul>
+          {choice.problem && <p role="alert" className="mt-1.5 px-1 text-[11.5px] leading-snug text-[#ffc9c9]">{choice.problem}</p>}
+        </div>
+      )}
+      <AddKitFiles kind="last_year_report" files={files} label={report ? "Upload a different PDF" : "Add last year's report"} hint="One PDF, up to 50 MB" />
     </KitCard>
+  )
+}
+
+/** Where a linked report comes from, and what is still happening to it. */
+function LinkedFrom({ report }: { report: KitFile }) {
+  if (report.source !== "uploaded_reports") return null
+  if (report.missing) {
+    return (
+      <p className="mt-1.5 px-1 text-[11.5px] leading-snug text-white/70">
+        This report was removed from your uploaded reports. Pick another one below, or upload a PDF.
+      </p>
+    )
+  }
+  return (
+    <div className="mt-1.5 px-1">
+      <p className="text-[11.5px] leading-snug text-white/60">From your uploaded reports · {periodWords(report.period)}</p>
+      {report.preparing && (
+        <div className="mt-1.5" aria-live="polite">
+          <p className="mb-1 text-[11.5px] text-white/70">Getting its pages ready…</p>
+          <LiveBar determinate={false} fraction={0} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One uploaded annual report that can be used as last year's report. */
+function UploadedReportLine({ report, linking, onUse }: { report: UploadedReport; linking: string | null; onUse: () => void }) {
+  const facts = [periodWords(report.period), sizeWords(report.size)].filter(Boolean).join(" · ")
+  return (
+    <li className="flex items-center gap-2.5 rounded-[14px] bg-white/[0.06] p-2">
+      <span aria-hidden className="grid h-9 w-8 shrink-0 place-items-center rounded-[6px] bg-white/90">
+        <FileText className="h-4 w-4 text-slate-400" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <a href={report.url ?? undefined} target="_blank" rel="noopener noreferrer" dir="auto" title={report.file_name}
+          className="block truncate rounded text-[12.5px] font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+          {report.file_name}
+        </a>
+        <span className="block text-[11.5px] tabular-nums text-white/55">{facts}</span>
+      </span>
+      {report.in_use ? <Here>In use</Here> : (
+        <button type="button" onClick={onUse} disabled={linking !== null} aria-label={`Use ${report.file_name} as last year's report`}
+          className={cn(styles.press, "shrink-0 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-[#1c1856] hover:bg-[#f1f0ff] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#1c1856]")}>
+          {linking === report.id ? "Using it…" : "Use this"}
+        </button>
+      )}
+    </li>
   )
 }
 

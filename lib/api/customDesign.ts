@@ -124,11 +124,34 @@ export interface KitFile {
   /** A small picture of a PDF's first page. */
   preview?: string | null
   font?: FontFacts | null
+  /** Last year's report linked from the uploaded reports (not uploaded here). */
+  source?: "uploaded_reports"
+  /** The linked report's year, e.g. "FY-2024". */
+  period?: string | null
+  /** The linked report was deleted from the uploaded reports. */
+  missing?: boolean
+  /** Its page count and first page are still being read; ask again shortly. */
+  preparing?: boolean
+}
+
+/** An annual report the company uploaded at onboarding or on Upload Previous Reports. */
+export interface UploadedReport {
+  id: string
+  file_name: string
+  size: number | null
+  /** "FY-2024", "FY-unknown" or null */
+  period: string | null
+  year: number | null
+  created_at: string | null
+  in_use: boolean
+  url?: string | null
 }
 
 /** Everything the kit's other rows show. */
 export interface KitMaterials {
   files: KitFile[]
+  /** The uploaded annual report PDFs from before this report's year, newest first. Missing on older servers. */
+  uploaded_reports?: UploadedReport[]
   brief: { text: string; updated_at: string | null }
   /** Which font does which job on this report. */
   font_choice?: Partial<Record<FontRole, QuestionAnswer | null>>
@@ -221,6 +244,12 @@ export const customDesignApi = {
       },
     })
     return data as KitFile & { already_added: boolean }
+  },
+
+  /** Use one of the uploaded annual reports as last year's report; returns the kit's new file. */
+  linkLastYearReport: async (cycleId: string, documentId: string) => {
+    const { data } = await apiClient.post(`${kitPath(cycleId)}/last-year-report/link`, { document_id: documentId })
+    return data as KitFile
   },
 
   removeFile: async (cycleId: string, id: string) => {

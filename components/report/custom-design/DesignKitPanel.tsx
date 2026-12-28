@@ -138,7 +138,7 @@ export function DesignKitPanel({ cycleId, open, onOpen, onHide, onOpenBoard, fil
                   onToggle={() => setOpenRow(openRow === "brand_guideline" ? null : "brand_guideline")}
                   events={events} board={brand.state === "ready" ? board : undefined} sending={sending} onSending={setSending} onOpenBoard={onOpenBoard} />
                 <FontsRow {...rowProps("fonts")} onChoose={onChooseFonts} />
-                <LastYearRow {...rowProps("last_year_report")} />
+                <LastYearRow {...rowProps("last_year_report")} cycleId={cycleId} />
                 <ReferencesRow {...rowProps("references")} />
                 <BriefRow {...rowProps("brief")} cycleId={cycleId} />
                 <ReportRow {...rowProps("report_content")} />
@@ -206,7 +206,9 @@ function rowTones(
   return {
     brand_guideline: sending ? "working" : kitDotTone(brand?.state),
     fonts: busy("font") ? "working" : fontsTone(typefaces, count("font")),
-    last_year_report: busy("last_year_report") ? "working" : has(count("last_year_report") > 0),
+    // A linked report that was deleted from the uploaded reports isn't there any more.
+    last_year_report: busy("last_year_report") ? "working"
+      : has(Boolean(materials?.files.some((file) => file.kind === "last_year_report" && !file.missing))),
     references: busy("reference") ? "working" : has(count("reference") > 0 || (brand?.state === "ready" && hasBoard)),
     brief: busy("brief") ? "working" : has(count("brief") > 0 || Boolean(materials?.brief.text.trim())),
     report_content: has(Boolean(materials)),

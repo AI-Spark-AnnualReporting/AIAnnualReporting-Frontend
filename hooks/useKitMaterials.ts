@@ -17,14 +17,48 @@ import { kitFileProblem, type FileKind } from "@/lib/kitMaterials"
 
 export const materialsKey = (cycleId: string) => ["custom-design", "materials", cycleId] as const
 
+/** How often to ask again while a linked report's pages are being read on the server. */
+const PREPARING_MS = 3000
+
 /** Everything the rows show. Signed links last an hour, so it is read again well before that. */
 export function useKitMaterials(cycleId: string) {
   return useQuery({
     queryKey: materialsKey(cycleId),
     queryFn: () => customDesignApi.getMaterials(cycleId),
     staleTime: 30 * 60 * 1000,
-    refetchInterval: (query) => (query.state.status === "error" ? 5000 : 45 * 60 * 1000),
+    refetchInterval: (query) => {
+      if (query.state.status === "error") return 5000
+      if (query.state.data?.files.some((file) => file.preparing)) return PREPARING_MS
+      return 45 * 60 * 1000
+    },
   })
+}
+
+/** Using one of the uploaded reports as last year's report: which one is on its way, and why one failed. */
+export function useLinkLastYear(cycleId: string) {
+  const qc = useQueryClient()
+  const [linking, setLinking] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const link = useCallback(async (documentId: string) => {
+    if (linking) return
+    setLinking(documentId)
+    setProblem(null)
+    try {
+      const file = await customDesignApi.linkLastYearReport(cycleId, documentId)
+      qc.setQueryData<KitMaterials>(materialsKey(cycleId), (kit) => kit && {
+        ...kit,
+        files: [...kit.files.filter((item) => item.kind !== "last_year_report"), file],
+        uploaded_reports: kit.uploaded_reports?.map((report) => ({ ...report, in_use: report.id === documentId })),
+      })
+      // Its first page is read on the server now; asking again shows it when it's there.
+      if (file.preparing) void qc.invalidateQueries({ queryKey: materialsKey(cycleId) })
+    } catch (error) {
+      setProblem(readError(error as MutationError, "That didn't work. Try again."))
+    } finally {
+      setLinking(null)
+    }
+  }, [cycleId, linking, qc])
+  return { linking, problem, link }
 }
 
 export interface Upload {
@@ -73,6 +107,11 @@ export function useKitFiles(cycleId: string): KitFiles {
     qc.setQueryData<KitMaterials>(materialsKey(cycleId), (kit) => (kit ? { ...kit, files: edit(kit.files) } : kit))
   }, [qc, cycleId])
 
+  // Which uploaded report is "In use" is the server's to say once last year's report changes.
+  const refreshIfLastYear = useCallback((kind: FileKind) => {
+    if (kind === "last_year_report") void qc.invalidateQueries({ queryKey: materialsKey(cycleId) })
+  }, [qc, cycleId])
+
   const send = useCallback(async (upload: Upload) => {
     change(upload.id, { state: "sending", progress: 0, problem: undefined })
     try {
@@ -83,6 +122,7 @@ export function useKitFiles(cycleId: string): KitFiles {
         saved,
       ])
       setUploads((all) => all.filter((item) => item.id !== upload.id))
+      refreshIfLastYear(saved.kind)
     } catch (error) {
       const status = (error as { response?: { status?: number } }).response?.status
       change(upload.id, {
@@ -93,7 +133,7 @@ export function useKitFiles(cycleId: string): KitFiles {
     } finally {
       started.current.delete(upload.id)
     }
-  }, [change, cycleId, editFiles])
+  }, [change, cycleId, editFiles, refreshIfLastYear])
 
   // Start waiting uploads as places free up.
   useEffect(() => {
@@ -129,23 +169,25 @@ export function useKitFiles(cycleId: string): KitFiles {
     setRemoved((all) => [...all.filter((item) => item.file.id !== file.id), { file }])
     try {
       await customDesignApi.removeFile(cycleId, file.id)
+      refreshIfLastYear(file.kind)
     } catch {
       // It is still there on the server, so it comes back on screen too.
       setRemoved((all) => all.filter((item) => item.file.id !== file.id))
       editFiles((files) => [...files.filter((item) => item.id !== file.id), file])
     }
-  }, [cycleId, editFiles])
+  }, [cycleId, editFiles, refreshIfLastYear])
 
   const undoRemove = useCallback(async (file: KitFile) => {
     try {
       await customDesignApi.restoreFile(cycleId, file.id)
       setRemoved((all) => all.filter((item) => item.file.id !== file.id))
       editFiles((files) => [...files.filter((item) => item.id !== file.id), file])
+      refreshIfLastYear(file.kind)
     } catch (error) {
       const problem = readError(error as MutationError, "Couldn't bring it back. Try again.")
       setRemoved((all) => all.map((item) => (item.file.id === file.id ? { ...item, problem } : item)))
     }
-  }, [cycleId, editFiles])
+  }, [cycleId, editFiles, refreshIfLastYear])
 
   return {
     uploads, removed, add, remove, undoRemove,

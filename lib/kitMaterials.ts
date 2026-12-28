@@ -45,6 +45,20 @@ export function sizeWords(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+/** "FY-2024" -> "FY 2024"; an unknown year -> "Year not known". */
+export function periodWords(period: string | null | undefined): string {
+  const year = /^FY-(\d{4})$/.exec((period ?? "").trim())
+  return year ? `FY ${year[1]}` : "Year not known"
+}
+
+/** The closed Last year's report row's line. */
+export function lastYearLine(report: { file_name: string; missing?: boolean } | undefined, uploaded: number): string {
+  if (report?.missing) return "Removed from your uploaded reports"
+  if (report) return report.file_name
+  if (uploaded > 0) return uploaded === 1 ? "1 of your uploaded reports can be used" : `${uploaded} of your uploaded reports can be used`
+  return "So this year can build on it, or break from it"
+}
+
 /** "1 file" / "3 files". */
 export function countWords(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`

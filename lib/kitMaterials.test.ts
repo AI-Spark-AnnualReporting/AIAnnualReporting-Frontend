@@ -6,7 +6,7 @@ import { test } from "node:test"
 
 import {
   acceptList, bestSample, briefLine, fontChoiceLine, fontFamilies, fontNameKey, fontsLine, fontsTone, fontStyleWords,
-  kitFileProblem, lacksLetters, matchFonts,
+  kitFileProblem, lacksLetters, lastYearLine, matchFonts, periodWords,
   referencesLine, reportLine, sizeWords,
 } from "./kitMaterials.ts"
 
@@ -81,4 +81,20 @@ test("the row says which fonts are chosen", () => {
   assert.equal(fontChoiceLine({ headings: { ...at, text: "Manifa", kind: "font", family: "Manifa" }, body: { ...at, text: "You decide", kind: "decide" } }),
     "Headings: Manifa · Body: your design team decides")
   assert.equal(fontChoiceLine({ body: { ...at, text: "the light one", kind: "text" } }), "Body: the light one")
+})
+
+test("last year's report: the year in plain words", () => {
+  assert.equal(periodWords("FY-2024"), "FY 2024")
+  assert.equal(periodWords(" FY-2023 "), "FY 2023")
+  assert.equal(periodWords("FY-unknown"), "Year not known")
+  assert.equal(periodWords(null), "Year not known")
+  assert.equal(periodWords(undefined), "Year not known")
+})
+
+test("last year's report: the row names the file, says when it's gone, and offers the uploaded ones", () => {
+  assert.equal(lastYearLine({ file_name: "ar24.pdf" }, 3), "ar24.pdf")
+  assert.equal(lastYearLine({ file_name: "ar24.pdf", missing: true }, 0), "Removed from your uploaded reports")
+  assert.equal(lastYearLine(undefined, 1), "1 of your uploaded reports can be used")
+  assert.equal(lastYearLine(undefined, 4), "4 of your uploaded reports can be used")
+  assert.equal(lastYearLine(undefined, 0), "So this year can build on it, or break from it")
 })
