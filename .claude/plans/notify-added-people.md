@@ -1,7 +1,7 @@
 # Tell people when they are added to a thread (BUG-04)
 
 **Date:** 2026-12-28
-**Status:** Built 2026-12-28, not committed. Waiting for one look at Centriyon's bell signed in as Usama (the user signs in). 425 Centriton tests pass. Bell checked in Chrome as a PM. The email was checked with corrected mail settings in a one-off run (caught by Mailpit), because the backend's `.env` has email off. Since then the user corrected `.env`, and a real add from the app reached Mailpit.
+**Status:** Done, committed, not pushed. Centriyon's bell checked signed in as Usama 2026-12-29: shown once, opens the thread, stays read. 425 Centriton tests pass. Bell checked in Chrome as a PM. The email was checked with corrected mail settings in a one-off run (caught by Mailpit), because the backend's `.env` has email off. Since then the user corrected `.env`, and a real add from the app reached Mailpit.
 **Repos:** Centriton (main change), AIAnnualReporting-Frontend and Centrion_Frontend (bells)
 **Database:** no change, no migration
 

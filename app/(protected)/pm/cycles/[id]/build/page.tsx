@@ -217,6 +217,12 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   for (const summary of batchSummaries) {
     if (summary.share_status && !allBatchNos.includes(summary.batch_no)) allBatchNos.push(summary.batch_no)
   }
+  // Never sent, but its sections moved on: their text is kept, so it has a tab too.
+  for (const section of sections) {
+    for (const key of Object.keys(section.batch_texts ?? {})) {
+      if (batchMode && !allBatchNos.includes(Number(key))) allBatchNos.push(Number(key))
+    }
+  }
   allBatchNos.sort((a, b) => a - b)
   const latestBatch = allBatchNos[allBatchNos.length - 1] ?? 0
   // "View sections" on the cycle page opens a batch's own tab (?batch=1).
@@ -252,7 +258,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
     queryFn: () => reportReviewApi.batchSentSections(cycleId, viewingBatch, viewingSummary?.version_no ?? 0),
     enabled: showSentCopy && isSpark,
   })
-  // Section code → the later batch it was updated in (shown as its sent text).
+  // Section code → the later batch it was updated in (shown with the text it had here).
   const movedOn = new Map<string, number>()
   let shownSections = batchMode ? sections.filter((s) => s.batch_no === viewingBatch) : sections
   // The tab's sections aren't known yet: show a loader, not "0 of 0" (2026-12-10).
@@ -275,6 +281,20 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
       }
     }
     shownSections = fromCopy
+  }
+  // Moved sections the client never read in this batch: the text kept when
+  // they moved. The colleague a batch is shared with sees the same sections.
+  const clientMoved = new Set(movedOn.keys())
+  if (batchMode) {
+    const kept: CycleReportSection[] = []
+    for (const section of sections) {
+      const text = section.batch_texts?.[String(viewingBatch)]
+      if (!text || clientMoved.has(section.section_code)) continue
+      if (!section.batch_no || section.batch_no <= viewingBatch) continue
+      movedOn.set(section.section_code, section.batch_no)
+      kept.push({ ...section, content: text, batch_no: viewingBatch })
+    }
+    shownSections = [...shownSections, ...kept]
   }
   const qc = useQueryClient()
   const [moving, setMoving] = useState(false)
@@ -351,6 +371,10 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
     sections.find((s) => s.section_code === effectiveCode) ??
     null
   const selectedMovedTo = selected ? movedOn.get(selected.section_code) : undefined
+  const movedTextNote =
+    selected && clientMoved.has(selected.section_code)
+      ? `This is the text the client saw in Batch ${viewingBatch}.`
+      : `This is the text it had in Batch ${viewingBatch}.`
   const selectedBatch = batchesQuery.data?.batches.find((b) => b.batch_no === selected?.batch_no)
   const clientCommented = !!batchesQuery.data?.client_changes.some(
     (c) => c.section_code === selected?.section_code,
@@ -378,7 +402,7 @@ function BuilderShell({ cycleId }: { cycleId: string }) {
   const batchNoteText = !batchMode
     ? null
     : selectedMovedTo
-      ? `Updated in Batch ${selectedMovedTo}. This is the text the client saw in Batch ${viewingBatch}. The current text is in the Batch ${selectedMovedTo} tab.`
+      ? `Updated in Batch ${selectedMovedTo}. ${movedTextNote} The current text is in the Batch ${selectedMovedTo} tab.`
       : batchLockNote(selected?.batch_no, selectedBatch?.share_status, clientCommented)
   const batchNote = canMove ? (
     <span className="flex flex-wrap items-center gap-3">

@@ -169,6 +169,8 @@ export interface CycleReportSection {
   // Batch delivery: 1 = Batch 1 (written from the brief and concept messages),
   // 2+ = written from departments. Null/missing = not in a batch.
   batch_no?: number | null
+  /** Batch delivery: the text it had in each earlier batch, by batch number. Null = never moved. */
+  batch_texts?: Record<string, string> | null
   // Codes of the departments the section is written from.
   feeders?: string[]
   // Batch delivery, "Drafted for you" sections: the text the draft started
