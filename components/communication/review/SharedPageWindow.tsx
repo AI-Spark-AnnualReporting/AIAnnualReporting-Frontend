@@ -94,7 +94,7 @@ export function SharedPageWindow({
             <p className="py-12 text-center text-sm text-muted-foreground">There is nothing on this page yet.</p>
           )}
           {page.data?.sections.map((section, index) => (
-            <PageSection key={index} section={section} dir={dir} commenting={commenting} />
+            <PageSection key={index} section={section} pageTitle={title} dir={dir} commenting={commenting} />
           ))}
         </div>
       </div>
@@ -106,10 +106,13 @@ export function SharedPageWindow({
 /** One block: its heading, its text and its questions, whichever it has. */
 function PageSection({
   section,
+  pageTitle,
   dir,
   commenting,
 }: {
   section: SharedPageSection
+  /** Names a section without a heading, like the brief. */
+  pageTitle: string
   dir: "rtl" | "auto"
   commenting: QuestionCommenting
 }) {
@@ -126,6 +129,14 @@ function PageSection({
         </h3>
       )}
       {section.text && <ProsePreview content={section.text} dir={dir} />}
+      {section.id && (
+        <div className="text-sm">
+          <QuestionComments
+            question={{ id: section.id, text: section.title || pageTitle }}
+            commenting={commenting}
+          />
+        </div>
+      )}
       {section.items.length > 0 && (
         <ol className="divide-y rounded-xl border">
           {section.items.map((item, index) => (

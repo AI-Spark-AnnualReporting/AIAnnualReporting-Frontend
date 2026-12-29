@@ -13,6 +13,8 @@ export interface SharedPageItem {
 
 /** One block of a shared page: markdown text, or a list of questions. */
 export interface SharedPageSection {
+  /** Set when people can comment on this section. */
+  id: string | null
   title: string | null
   tag: string | null
   text: string | null

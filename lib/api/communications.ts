@@ -338,7 +338,8 @@ export interface ThreadMessage {
   created_at: string
 }
 
-/** A question of a shared page, worded as it was when the comment was written. */
+/** What a comment on a shared page is about, worded as it was then: a question,
+ *  or a section (its id starts with "section:"). */
 export interface MessageQuestion {
   id: string
   text: string

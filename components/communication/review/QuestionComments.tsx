@@ -14,7 +14,7 @@ export interface QuestionCommenting {
   onAdd?: (question: MessageQuestion, text: string) => Promise<void>
 }
 
-/** The comments on one question of a shared page, and "Add comment". */
+/** The comments on one question or section of a shared page, and "Add comment". */
 export function QuestionComments({
   question,
   commenting,

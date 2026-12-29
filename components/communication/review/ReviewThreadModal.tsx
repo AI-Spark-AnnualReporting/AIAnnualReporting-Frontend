@@ -221,7 +221,7 @@ function MessageRow({
         </div>
         {message.question && (
           <div dir="auto" style={{ fontSize: 12, color: "#5A6080", marginBottom: 5 }}>
-            On question: <strong>{message.question.text}</strong>
+            {message.question.id.startsWith("section:") ? "On" : "On question"}: <strong>{message.question.text}</strong>
           </div>
         )}
         {attachment ? (
