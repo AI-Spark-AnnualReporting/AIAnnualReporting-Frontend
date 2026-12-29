@@ -7,6 +7,7 @@ import { Check, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ProsePreview } from "@/components/ui/prose-preview"
 import { QuestionComments, type QuestionCommenting } from "./QuestionComments"
+import { statusOf } from "./shared"
 import { getSharedPage, type SharedPageItem, type SharedPageSection } from "@/lib/api/sharedPages"
 
 /** A shared page over its thread: the latest content, to read and comment on. */
@@ -46,6 +47,8 @@ export function SharedPageWindow({
     return () => window.removeEventListener("keydown", onKey, true)
   }, [onClose])
 
+  // Removed from the thread, or the page is gone: trying again can't help.
+  const noAccess = statusOf(page.error) === 403 || statusOf(page.error) === 404
   const dir = page.data?.language === "arabic" ? "rtl" : "auto"
 
   // Above the thread window it opens from (10001).
@@ -76,7 +79,10 @@ export function SharedPageWindow({
               <Loader2 className="h-4 w-4 animate-spin" /> Loading…
             </p>
           )}
-          {page.isError && (
+          {noAccess && (
+            <p className="py-12 text-center text-sm text-muted-foreground">You no longer have access to this page.</p>
+          )}
+          {page.isError && !noAccess && (
             <div className="space-y-3 py-12 text-center text-sm">
               <p className="text-red-700">This page couldn&apos;t be opened.</p>
               <Button type="button" variant="outline" size="sm" onClick={() => void page.refetch()}>

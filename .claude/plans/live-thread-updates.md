@@ -98,3 +98,7 @@ login in Annual Reporting. Tell the user before, and sign Spark back in after.
 
 ## Going live
 Either frontend can go first. Nothing is committed or pushed unless the user asks.
+
+## Fixed later (2026-12-28)
+Adding or removing someone from the top of a thread made the window jump to the
+bottom. The person's own "added / removed" line now leaves the window where it is.

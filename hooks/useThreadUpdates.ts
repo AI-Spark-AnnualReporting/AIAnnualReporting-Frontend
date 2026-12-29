@@ -64,11 +64,11 @@ export function useThreadScroll(ready: boolean, messages: unknown[], startAtNewe
     setHasNew(false)
   }
 
-  /** Call just before adding someone else's messages, while the old position
-   *  can still be read. */
-  const beforeNewMessages = () => {
+  /** Call just before showing a newer copy of the thread, while the old
+   *  position can still be read. `fromOthers`: it has someone else's messages. */
+  const beforeUpdate = (fromOthers: boolean) => {
     follow.current = atNewest()
-    if (!follow.current) setHasNew(true)
+    if (fromOthers && !follow.current) setHasNew(true)
   }
 
   /** Call before adding the person's own message: they always see it. */
@@ -87,5 +87,5 @@ export function useThreadScroll(ready: boolean, messages: unknown[], startAtNewe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, messages])
 
-  return { boxRef, hasNew, goToNewest, beforeNewMessages, followOwnMessage, onScroll }
+  return { boxRef, hasNew, goToNewest, beforeUpdate, followOwnMessage, onScroll }
 }
