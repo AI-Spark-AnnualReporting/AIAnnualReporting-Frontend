@@ -71,7 +71,10 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
               Additional Insights{session?.department_name ? ` — ${session.department_name}` : ""}
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Content from your uploaded documents that wasn&apos;t used in your answers, but could still strengthen this report.
+              {/* A sent department keeps its older cards, which can be about
+                  other departments, so it does not say "about this department". */}
+              {isSessionSubmitted(session?.status) ? "Content" : "Content about this department"} from your
+              uploaded documents that wasn&apos;t used in your answers, but could still strengthen this report.
             </p>
           </div>
         </div>
@@ -111,8 +114,8 @@ export default function AdditionalInsightsPage({ params }: { params: Promise<{ i
       ) : !hasContent || items.length === 0 ? (
         <EmptyState
           icon={Sparkles}
-          title="Nothing extra found"
-          description="Everything useful in your uploaded documents is already reflected in your answers."
+          title="Nothing extra found for this department"
+          description="Your uploaded documents have nothing more about this department that isn't already in your answers."
         />
       ) : (
         <div className="space-y-4">

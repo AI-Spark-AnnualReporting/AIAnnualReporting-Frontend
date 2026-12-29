@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { useAdditionalInsights, useSetInsightInclusion } from "@/hooks/useSessions"
 import type { Session } from "@/types"
+import { isSessionSubmitted } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 /**
@@ -60,7 +61,9 @@ export function InsightsButton({ session, canEdit }: { session: Session; canEdit
               Additional Insights — {session.department_name}
             </DialogTitle>
             <DialogDescription className="text-slate-500">
-              Content from the uploaded documents that wasn&apos;t used in the answers, but could
+              {/* A sent department keeps its older cards, which can be about
+                  other departments, so it does not say "about this department". */}
+              {isSessionSubmitted(session.status) ? "Content" : "Content about this department"} from the uploaded documents that wasn&apos;t used in the answers, but could
               still strengthen this report. Included cards go into the draft.
             </DialogDescription>
           </DialogHeader>
@@ -116,7 +119,7 @@ function InsightsBody({
   if (!hasContent || items.length === 0) {
     return (
       <p className="text-xs text-slate-500">
-        Nothing extra found. Everything useful in the uploaded documents is already in the answers.
+        Nothing extra found for this department. The uploaded documents have nothing more about it that isn&apos;t already in the answers.
       </p>
     )
   }
