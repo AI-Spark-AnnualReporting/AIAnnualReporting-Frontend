@@ -1,6 +1,8 @@
 // Rules for Spark's Departments pages (/pm/cycles/[id]/departments).
 // Pure functions, so the list, the steps and the bottom bar agree.
 
+import type { ReviewStatus } from "@/lib/api/hod"
+import type { ShareStatus } from "@/lib/api/share"
 import type { CycleSession, SessionStatus } from "@/types"
 
 export type DepartmentFilter =
@@ -47,6 +49,30 @@ function questionsHint(session: CycleSession): string {
   if (session.client_status === "responded") return "Client replied, check the answers"
   if (session.client_status === "approved") return "Ready to start answering"
   return session.pending_question_count > 0 ? "Questions to review" : "Questions ready to send"
+}
+
+/** Where a department's questions are on their way to the client. */
+export type QuestionStage = "checking" | "no_client" | "to_send" | "sent" | "done"
+
+/** The stage of the questions while they are being checked. `checking` is while
+ *  the client step is still loading. */
+export function questionStage(known: boolean, clientNeeded: boolean, share: ShareStatus | null): QuestionStage {
+  if (!known) return "checking"
+  if (share === "pending") return "sent"
+  if (share) return "done"
+  return clientNeeded ? "to_send" : "no_client"
+}
+
+/** The label on one question, or null for none. "Approved" alone looked like the
+ *  client's approval, so once a client is involved it says what happened. */
+export function questionLabel(review: ReviewStatus, stage: QuestionStage): string | null {
+  if (review === "rejected") return "Rejected"
+  if (review === "pending") return "Not approved yet"
+  if (stage === "to_send") return "Approved to send"
+  if (stage === "sent") return "Sent to client"
+  if (stage === "no_client") return "Approved"
+  // Loading, or the client's reply already shows under the question.
+  return null
 }
 
 /** What the department needs next, or null when it is finished. */

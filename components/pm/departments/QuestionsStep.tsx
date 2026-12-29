@@ -21,6 +21,7 @@ import { DepartmentHistoryButton } from "@/components/pm/KickoffHistoryPanel"
 import { FromDocumentTag, QuestionBody, QuestionTag } from "@/components/ui/question-text"
 import { WorkspaceBar, WorkspaceButton, WorkspaceTop } from "@/components/pm/departments/WorkspaceBar"
 import type { DepartmentShare, HODQuestion, HODSession } from "@/lib/api/hod"
+import { questionLabel, questionStage, type QuestionStage } from "@/lib/departmentWorkspace"
 import { dirOf } from "@/lib/lang"
 import { QUESTION_PLACEHOLDER, TOPIC_PLACEHOLDER, joinQuestion, splitQuestion } from "@/lib/questionText"
 import { cn } from "@/lib/utils"
@@ -109,6 +110,7 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
   const clientReplied = share?.status === "responded"
   const clientDone = share?.status === "approved"
   const needsClient = !unknown && (!!client.data?.required || !!share) && !clientReplied && !clientDone
+  const stage = questionStage(!unknown, !!client.data?.required, share?.status ?? null)
   const canStart = !unknown && !needsClient && pending === 0 && approved > 0
   // Normally the server opens the answers when the client replies. These are
   // for the times it can't: nothing left to answer, or the move failed.
@@ -168,7 +170,7 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
       <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {questions.map((question) => (
           <li key={question.question_id}>
-            <QuestionRow sessionId={id} question={question} locked={locked} share={share} />
+            <QuestionRow sessionId={id} question={question} stage={stage} locked={locked} share={share} />
           </li>
         ))}
       </ul>
@@ -220,18 +222,21 @@ function ReviewQuestions({ header, session, questions, departmentName, onAnsweri
   )
 }
 
-const STATUS_BADGE = {
-  pending: { label: "Not approved yet", style: "bg-amber-50 text-amber-700" },
-  approved: { label: "Approved", style: "bg-emerald-50 text-emerald-700" },
-  rejected: { label: "Rejected", style: "bg-rose-50 text-rose-600" },
+const BADGE_STYLE = {
+  pending: "bg-amber-50 text-amber-700",
+  approved: "bg-emerald-50 text-emerald-700",
+  rejected: "bg-rose-50 text-rose-600",
 }
+// Blue, so it doesn't look like the client's approval.
+const SENT_STYLE = "bg-blue-50 text-blue-700"
 
 /** One question: topic, number, text, badge and (while it can change) its buttons. */
 function QuestionRow({
-  sessionId, question, locked, share = null,
+  sessionId, question, stage, locked, share = null,
 }: {
   sessionId: string
   question: HODQuestion
+  stage: QuestionStage
   locked: boolean
   share?: DepartmentShare | null
 }) {
@@ -241,7 +246,8 @@ function QuestionRow({
 
   const questionId = question.question_id
   const status = question.review_status || "pending"
-  const badge = STATUS_BADGE[status]
+  const label = questionLabel(status, stage)
+  const badgeStyle = status === "approved" && stage === "sent" ? SENT_STYLE : BADGE_STYLE[status]
   const { topic, question: text } = splitQuestion(question.question)
 
   const setStatus = (review_status: "approved" | "rejected") =>
@@ -264,9 +270,11 @@ function QuestionRow({
               {question.source === "upload" && <FromDocumentTag />}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-semibold", badge.style)}>
-                {badge.label}
-              </span>
+              {label && (
+                <span className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-semibold", badgeStyle)}>
+                  {label}
+                </span>
+              )}
               {!locked && !editing && (
                 <>
                   {status !== "approved" && (
@@ -395,7 +403,7 @@ function FixedQuestions({ header, session, questions, departmentName }: Question
       <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {questions.map((question) => (
           <li key={question.question_id}>
-            <QuestionRow sessionId={id} question={{ ...question, review_status: question.review_status || "approved" }} locked />
+            <QuestionRow sessionId={id} question={{ ...question, review_status: question.review_status || "approved" }} stage="done" locked />
           </li>
         ))}
       </ul>
