@@ -856,39 +856,43 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
         <PageHeader
           className="min-w-0 flex-1 flex-col"
           title={cycleName}
+          status={
+            questionsGenerated && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Kickoff submitted
+              </span>
+            )
+          }
           description="Track department progress, review submissions, and generate the final report"
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="icon" onClick={() => refetchPM()} disabled={isFetching} title="Refresh">
                 <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
               </Button>
-              {/* Three states: no brief → start; brief but no questions →
-                  resume at the approve step; questions generated → done. */}
-              <Button
-                variant="outline"
-                onClick={() =>
-                  router.push(
-                    kickoffIncomplete
-                      ? resumeKickoffHref
-                      : `/pm/cycles/${id}/kickoff`,
-                  )
-                }
-                disabled={questionsGenerated}
-                title={questionsGenerated ? "Questions have already been generated for this cycle" : undefined}
-                className={cn(kickoffIncomplete && "border-amber-300 text-amber-700 hover:bg-amber-50")}
-              >
-                {questionsGenerated
-                  ? <CheckCircle2 className="mr-2 h-4 w-4 text-green-600" />
-                  : kickoffIncomplete
+              {/* No brief → start; brief but no questions → resume at the
+                  approve step. Once questions are generated, the label next
+                  to the title says so instead. */}
+              {!questionsGenerated && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    router.push(
+                      kickoffIncomplete
+                        ? resumeKickoffHref
+                        : `/pm/cycles/${id}/kickoff`,
+                    )
+                  }
+                  className={cn(kickoffIncomplete && "border-amber-300 text-amber-700 hover:bg-amber-50")}
+                >
+                  {kickoffIncomplete
                     ? <AlertTriangle className="mr-2 h-4 w-4" />
                     : <BookOpen className="mr-2 h-4 w-4" />}
-                {questionsGenerated
-                  ? "Kickoff Submitted"
-                  : kickoffIncomplete
-                    ? "Resume Kickoff"
-                    : "Submit Kickoff Brief"}
-              </Button>
-              {questionsGenerated && (
+                  {kickoffIncomplete ? "Resume Kickoff" : "Submit Kickoff Brief"}
+                </Button>
+              )}
+              {/* Client PMs only: Spark reads the questions in View Departments. */}
+              {!isSparkUser && questionsGenerated && (
                 <Link href={`/pm/cycles/${id}/questions`}>
                   <Button variant="outline">
                     <ListChecks className="mr-2 h-4 w-4" />
