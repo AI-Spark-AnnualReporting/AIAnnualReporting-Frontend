@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { plainDate } from "@/lib/time"
 import { AlertTriangle, CalendarClock, CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -33,6 +34,7 @@ export function ApproveDeadlineDialog({
   cycleLabel,
   changedSinceResponse = false,
   withoutClient = false,
+  meetings,
   questionStyle,
   onQuestionStyleChange,
 }: {
@@ -53,6 +55,8 @@ export function ApproveDeadlineDialog({
   changedSinceResponse?: boolean
   /** spark_internal only: kicking off before the client signs off the areas. */
   withoutClient?: boolean
+  /** spark_internal only: the meeting transcripts upload. */
+  meetings?: ReactNode
   /** Short / Long / Mixed. Pass onQuestionStyleChange only for spark_internal
    *  on a Spark cycle; without it the choice is hidden. */
   questionStyle?: QuestionStyle
@@ -63,11 +67,13 @@ export function ApproveDeadlineDialog({
   // Spark staff on a Spark cycle also pick the question style: the window
   // widens, the style comes first, and deadline + slider sit side by side.
   const showStyle = !!onQuestionStyleChange
+  // The transcripts need the same room.
+  const wide = showStyle || !!meetings
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={cn("flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0", showStyle ? "sm:max-w-3xl" : "sm:max-w-md")}
+        className={cn("flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
         hideClose={submitting}
       >
         {/* Themed header band */}
@@ -124,7 +130,15 @@ export function ApproveDeadlineDialog({
           </div>
         )}
 
-        <div className={cn(showStyle && "grid border-t sm:grid-cols-2")}>
+        {meetings && (
+          // fieldset: while kickoff runs, every button inside is off.
+          <fieldset disabled={submitting} className={cn("min-w-0 space-y-3 px-6 py-5", showStyle && "border-t")}>
+            <p className="text-sm font-semibold text-foreground">Meeting transcripts (optional)</p>
+            {meetings}
+          </fieldset>
+        )}
+
+        <div className={cn(wide && "grid border-t sm:grid-cols-2")}>
         <div className="space-y-2 px-6 py-5">
           <label htmlFor="questions-deadline" className="text-sm font-medium text-foreground">
             Questions deadline
@@ -158,7 +172,7 @@ export function ApproveDeadlineDialog({
         </div>
 
         {/* Questions-per-department slider (5-20, backend default 12) */}
-        <div className={cn("space-y-2 px-6 py-5", !showStyle && "border-t")}>
+        <div className={cn("space-y-2 px-6 py-5", !wide && "border-t")}>
           <div className="flex items-center justify-between">
             <label htmlFor="num-questions" className="text-sm font-medium text-foreground">
               Questions per department:{" "}

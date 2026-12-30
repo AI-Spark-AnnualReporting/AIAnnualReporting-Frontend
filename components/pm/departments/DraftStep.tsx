@@ -18,7 +18,7 @@ import {
   useSaveDraft,
 } from "@/hooks/useSessions"
 import { TONE_OPTIONS } from "@/lib/constants"
-import { canEditSession, draftContent, isDraftStale } from "@/lib/session"
+import { allQuestionsAnswered, canEditSession, draftContent, isDraftStale } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import type { Session } from "@/types"
 
@@ -473,7 +473,7 @@ function AdjustTonePanel({
 /** "Submission Checklist", with the same three ticks as the department's draft page. */
 function SubmissionChecklist({ session }: { session: Session }) {
   const items = [
-    { label: "All questions answered", done: (session.answers?.length || 0) > 0 },
+    { label: "All questions answered", done: allQuestionsAnswered(session) },
     { label: "Draft generated", done: !!draftContent(session) },
     {
       // Ticked once someone changed the draft by hand, not merely because text exists.

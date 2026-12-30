@@ -20,7 +20,7 @@ const STAGES = [
 ]
 
 const TIPS = [
-  "Your draft is written from your answers and the headings you set.",
+  "Your draft follows the headings you set.",
   "Once it's ready you can edit any part — changes save as you type.",
   "Prefer a different tone? Adjust it in one click after the draft loads.",
   "Regenerating rebuilds the draft from your latest answers and headings.",

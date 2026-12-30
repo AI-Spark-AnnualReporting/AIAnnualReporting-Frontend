@@ -12,6 +12,7 @@ import {
   useSaveDraft,
 } from "@/hooks/useSessions"
 import {
+  allQuestionsAnswered,
   canEditSession,
   isSessionSubmitted,
   draftContent,
@@ -510,7 +511,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
             <p className="text-base font-bold text-slate-900">Submission Checklist</p>
             <div className="space-y-2.5 text-sm">
               {[
-                { label: "All questions answered", done: (session.answers?.length || 0) > 0 },
+                { label: "All questions answered", done: allQuestionsAnswered(session) },
                 { label: "Draft generated", done: !!serverDraft },
                 {
                   // "The user actually changed something", not "text exists" —

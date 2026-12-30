@@ -389,7 +389,7 @@ function BatchOneSteps({
               <>Click <b>&quot;Not in Batch 1&quot;</b> on a section to put it in this batch.</>,
               <>
                 AI-written sections: pick a writing style. The AI writes them from the company description, the
-                strategic brief and the concept messages; no department is needed.
+                strategic brief, the concept messages and any uploaded meetings; no department is needed.
               </>,
               <>
                 Leadership messages and About the Company: after adding them to Batch 1, choose a source. The
@@ -659,8 +659,8 @@ function BatchOneSummary({
 
       <p className="mt-4 text-xs font-medium uppercase tracking-wider text-slate-500">Written from</p>
       <p className="mt-1.5 text-sm text-slate-700">
-        The company description, the strategic brief, all {messageCount} concept messages and the
-        ticked suggested themes, in
+        The company description, the strategic brief, all {messageCount} concept messages, any
+        uploaded meetings and the ticked suggested themes, in
         the company&apos;s tone. No department answers are used.
       </p>
 
@@ -760,7 +760,7 @@ function SectionWayBadge({
 // The app's Centriyon loader, same as Start Building on the Plan page.
 const BATCH_ONE_MILESTONES = ["Saving your Batch 1 choices", "Writing each section"]
 const BATCH_ONE_TIPS = [
-  "Batch 1 is written from the company description, the strategic brief and every concept message.",
+  "Batch 1 is written from the company description, the strategic brief, every concept message and any uploaded meetings.",
   "No department answers are needed for Batch 1; departments keep answering their questions meanwhile.",
   "The Chairman's Statement, CEO's Review and About the Company follow last year's layout when there is one.",
   "Every Batch 1 section can be edited and refined in the Report Builder.",

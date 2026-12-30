@@ -15,7 +15,7 @@ export const BATCH_ONE_SOURCES: { value: BatchOneSource; label: string; hint: st
   {
     value: "draft",
     label: "Draft it for me",
-    hint: "The AI updates last year's text with this year's brief and concept messages.",
+    hint: "The AI updates last year's text with this year's brief, concept messages and any uploaded meetings.",
   },
   {
     value: "later",

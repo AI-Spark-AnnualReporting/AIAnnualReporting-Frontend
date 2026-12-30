@@ -4,6 +4,7 @@ import { EventTime } from "@/components/ui/event-time"
 import { plainDate } from "@/lib/time"
 import { use, useRef, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { MeetingTranscripts } from "@/components/pm/meetings/MeetingTranscripts"
 import { ReportBatchesCard } from "@/components/report/ReportBatchesCard"
 import {
   usePMCycleDashboard, useSendReminder, useGenerateReport,
@@ -29,7 +30,7 @@ import { PageLoader } from "@/components/ui/spinner"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -53,7 +54,7 @@ import {
   ArrowLeft, Bell, FileText, Eye, Loader2, Download,
   AlertTriangle, BookOpen, CheckCircle2, Clock, RefreshCw, Sparkles,
   FileUp, Zap, AlertOctagon, BellRing, Trophy, ShieldAlert,
-  ListChecks, ClipboardCheck, Hammer, ArrowRight, Calendar, X, Target, ListTree, ScanSearch, Building2,
+  ListChecks, ClipboardCheck, Hammer, ArrowRight, Calendar, X, Target, ListTree, ScanSearch, Building2, Mic,
 } from "lucide-react"
 import Link from "next/link"
 import { deptLeadLabel } from "@/lib/utils"
@@ -130,6 +131,7 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
   // can't overwrite the current file's status (replace race guard).
   const docCheckSeq = useRef(0)
 
+  const [meetingsOpen, setMeetingsOpen] = useState(false)
   const [reminderTarget, setReminderTarget] = useState<SessionSummary | null>(null)
   const [reminderMsg, setReminderMsg] = useState("")
   const [reminderPriority, setReminderPriority] = useState("normal")
@@ -904,6 +906,14 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
                   </Button>
                 </Link>
               )}
+              {/* More transcripts can come in after the questions were sent:
+                  they still help the drafts and the leaders' messages. */}
+              {isSparkUser && questionsGenerated && (
+                <Button variant="outline" onClick={() => setMeetingsOpen(true)}>
+                  <Mic className="mr-2 h-4 w-4" />
+                  Meeting transcripts
+                </Button>
+              )}
               {/* Gated on the brief existing, not on questions: the brief is
                   written a step earlier, and it is the only thing the page
                   needs. Everything else it shows degrades to an empty state. */}
@@ -1675,6 +1685,20 @@ export default function PMCyclePage({ params }: { params: Promise<{ id: string }
       ══════════════════════════════════════════════════════════════════════════ */}
 
       {/* ── Generate Report Dialog ── */}
+      {/* Spark only: more transcripts after kickoff. */}
+      <Dialog open={meetingsOpen} onOpenChange={setMeetingsOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Meeting transcripts</DialogTitle>
+            <DialogDescription>
+              AI reads each file and uses it in the departments&apos; drafts and the leaders&apos; messages.
+              Questions already written don&apos;t change. Your client can&apos;t see the files.
+            </DialogDescription>
+          </DialogHeader>
+          <MeetingTranscripts cycleId={id} />
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

@@ -449,7 +449,7 @@ function SectionTile({
               <p className="text-xs italic text-slate-500">
                 {!aiWritesInBatchOne(section)
                   ? FILLED_BY_PM_TEXT
-                  : "Written from the company description, the strategic brief and the concept messages, in the company's tone."}
+                  : "Written from the company description, the strategic brief, the concept messages and any uploaded meetings, in the company's tone."}
               </p>
             ))
           ) : (

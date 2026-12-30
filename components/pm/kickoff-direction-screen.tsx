@@ -68,6 +68,10 @@ import { useAuth } from "@/contexts/AuthContext"
 import { failedDepartmentsMessage } from "@/lib/kickoffResult"
 import type { QuestionStyle } from "@/components/pm/question-style-choice"
 import { driftSinceResponse } from "@/lib/shareDrift"
+import { MeetingTranscripts } from "@/components/pm/meetings/MeetingTranscripts"
+import { useIsUploadingTranscripts } from "@/hooks/useMeetingTranscripts"
+import { meetingTranscriptsApi, type MeetingTranscript } from "@/lib/api/meetingTranscripts"
+import { waitUntilRead } from "@/lib/meetingTranscripts"
 import { ApproveDeadlineDialog } from "@/components/pm/approve-deadline-dialog"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -1012,16 +1016,71 @@ export function KickoffDirectionScreen({
   const deadlineValid = !!deadlineInput && deadlineInput >= todayIso
   const approveValid = deadlineValid && numQuestions >= 5 && numQuestions <= 20
 
+  // ── Meeting transcripts (Spark only, in the kickoff window) ──
+  const uploadingMeetings = useIsUploadingTranscripts(id)
+  // Set only when kickoff had to wait for transcripts; drives the loader.
+  const [meetingsWait, setMeetingsWait] = useState<"reading" | "read" | undefined>()
+  // Transcripts that couldn't be read: Spark tries again or goes on without them.
+  const [failedMeetings, setFailedMeetings] = useState<MeetingTranscript[]>([])
+  // Kickoff notifies every department, so a wait that outlives this page must
+  // not end in one.
+  const onPage = useRef(true)
+  useEffect(() => {
+    onPage.current = true
+    return () => { onPage.current = false }
+  }, [])
+
+  /** Wait until every transcript is read, so the questions can use its summary.
+   *  Returns true when kickoff can go on. */
+  const meetingsReady = async (withoutFailed: boolean): Promise<boolean> => {
+    const load = async () => {
+      const { transcripts } = await meetingTranscriptsApi.list(id)
+      if (transcripts.some((t) => t.status === "processing")) setMeetingsWait("reading")
+      return transcripts
+    }
+    const transcripts = await waitUntilRead(load, () => !onPage.current)
+    if (!transcripts) return false
+    const failed = transcripts.filter((t) => t.status === "failed")
+    if (failed.length > 0 && !withoutFailed) {
+      setFailedMeetings(failed)
+      return false
+    }
+    setMeetingsWait((current) => (current ? "read" : undefined))
+    return true
+  }
+
+  /** Read the failed transcripts again, then carry on with the same kickoff. */
+  const retryFailedMeetings = async () => {
+    const failed = failedMeetings
+    setFailedMeetings([])
+    setApproving(true)
+    for (const transcript of failed) {
+      try {
+        await meetingTranscriptsApi.retry(id, transcript.id)
+      } catch (err) {
+        toast.error(`${transcript.filename}: ${(err as { message?: string })?.message || "couldn't be read again."}`)
+      }
+    }
+    await confirmApprove()
+  }
+
   const openApprove = () => {
     setDeadlineInput(cycle?.questions_deadline?.slice(0, 10) ?? "")
     setQuestionStyle("short")
     setApproveOpen(true)
   }
 
-  const confirmApprove = async () => {
-    if (!approveValid || !result?.brief || approving) return
+  const confirmApprove = async (withoutFailedMeetings = false) => {
+    if (!approveValid || !result?.brief) return
     setApproving(true)
+    setFailedMeetings([])
+    setMeetingsWait(undefined)
     try {
+      // Before anything is approved or sent: the questions use the summaries.
+      if (sparkFlow && !(await meetingsReady(withoutFailedMeetings))) {
+        setApproving(false)
+        return
+      }
       // Sign the client's version off first — kickoff 409s without it, and
       // doing it here keeps it to one button. The AREAS gate is the last one;
       // the brief was approved earlier, which is what built these.
@@ -2213,17 +2272,46 @@ export function KickoffDirectionScreen({
         onChange={setDeadlineInput}
         min={todayIso}
         valid={deadlineValid}
-        canApprove={approveValid}
+        canApprove={approveValid && !uploadingMeetings}
         numQuestions={numQuestions}
         onNumQuestionsChange={setNumQuestions}
         questionStyle={questionStyle}
         onQuestionStyleChange={canChooseStyle ? setQuestionStyle : undefined}
         submitting={approving}
-        onConfirm={confirmApprove}
+        onConfirm={() => void confirmApprove()}
         cycleLabel={fiscalLabel}
         changedSinceResponse={changedSinceResponse}
         withoutClient={skippingClient}
+        meetings={sparkFlow ? <MeetingTranscripts cycleId={id} /> : undefined}
       />
+
+      {/* Nothing has been approved or sent yet when this shows. */}
+      <Dialog open={failedMeetings.length > 0} onOpenChange={(open) => { if (!open) setFailedMeetings([]) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {failedMeetings.length === 1 ? "A transcript couldn't be read" : `${failedMeetings.length} transcripts couldn't be read`}
+            </DialogTitle>
+            <DialogDescription>The kickoff hasn&apos;t started, and no one has been notified.</DialogDescription>
+          </DialogHeader>
+          <ul className="space-y-2">
+            {failedMeetings.map((transcript) => (
+              <li key={transcript.id} className="text-sm">
+                <span className="font-medium">{transcript.filename}</span>
+                <span className="block text-xs text-muted-foreground">{transcript.error_message}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => void confirmApprove(true)}>
+              {failedMeetings.length === 1 ? "Continue without this file" : "Continue without these files"}
+            </Button>
+            <Button onClick={() => void retryFailedMeetings()} className="bg-indigo-600 text-white hover:bg-indigo-700">
+              Try again
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* One dialog for all three destructive paths — refine, manual edit, and
           full regeneration — with the copy carried by whoever asked. */}
@@ -2262,7 +2350,7 @@ export function KickoffDirectionScreen({
           minutes. A spinner in the dialog's button ("Setting deadline…") was
           the only sign anything was happening, and it named the quickest step
           of the three rather than the one actually taking the time. */}
-      {approving && <KickoffLoader />}
+      {approving && <KickoffLoader meetings={meetingsWait} />}
 
     </div>
   )

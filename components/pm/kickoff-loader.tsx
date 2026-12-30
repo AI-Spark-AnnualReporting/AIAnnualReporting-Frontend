@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { AiLoadingOverlay } from "@/components/report/AiLoadingScreen"
 
 /**
@@ -31,12 +32,41 @@ const TIPS = [
  *  rather than reaching the last one in seconds and sitting there. */
 const ESTIMATED_MS = 150_000
 
-export function KickoffLoader() {
+const MEETINGS_STAGE = "Summarizing your meetings"
+
+/**
+ * @param meetings Spark only. "reading": transcripts are still being read, so
+ *   the questions have not started. "read": they were, and now the questions
+ *   run. Left out when there was nothing to wait for.
+ */
+export function KickoffLoader({ meetings }: { meetings?: "reading" | "read" }) {
+  const [questionStage, setQuestionStage] = useState(0)
+  const reading = meetings === "reading"
+
+  // The meetings take as long as they take, so the question steps can only be
+  // paced from the moment the questions start.
+  useEffect(() => {
+    if (meetings !== "read") return
+    const timer = setInterval(
+      () => setQuestionStage((stage) => Math.min(stage + 1, STAGES.length - 1)),
+      ESTIMATED_MS / STAGES.length,
+    )
+    return () => clearInterval(timer)
+  }, [meetings])
+
+  let activeStage: number | undefined
+  if (meetings) activeStage = reading ? 0 : questionStage + 1
+
   return (
     <AiLoadingOverlay
-      title="Generating your questions"
-      subtitle="A tailored question set for every department, drawn from your strategic brief."
-      milestones={STAGES}
+      title={reading ? MEETINGS_STAGE : "Generating your questions"}
+      subtitle={
+        reading
+          ? "The questions start as soon as every transcript has been read."
+          : "A tailored question set for every department, drawn from your strategic brief."
+      }
+      milestones={meetings ? [MEETINGS_STAGE, ...STAGES] : STAGES}
+      activeMilestone={activeStage}
       tips={TIPS}
       estimatedMs={ESTIMATED_MS}
       showProgress={false}

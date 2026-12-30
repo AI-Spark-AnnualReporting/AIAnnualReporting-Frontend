@@ -96,7 +96,7 @@ function nextRow(cycleId: string, overview: BatchesOverview): Row | null {
       number: 1,
       title: "Batch 1",
       status: { label: "Not started", tone: TONES.idle },
-      detail: "Written from the brief and concept messages; no department needed",
+      detail: "Written from the brief, concept messages and any uploaded meetings; no department needed",
       action: { label: "Choose Batch 1 sections", href: batchScreen(cycleId, 1), primary: true },
     }
   }

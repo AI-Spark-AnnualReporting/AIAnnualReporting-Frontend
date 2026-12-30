@@ -143,7 +143,7 @@ export function CustomSectionDialog({
           <DialogTitle>Create your own section</DialogTitle>
           <DialogDescription>
             {batchOneScreen
-              ? "Put it in Batch 1 to write it now from the company description, the strategic brief and the concept messages, in the company's tone. Departments are linked later, when the plan is built."
+              ? "Put it in Batch 1 to write it now from the company description, the strategic brief, the concept messages and any uploaded meetings, in the company's tone. Departments are linked later, when the plan is built."
               : "The narrative agent writes it from the departments you choose."}
           </DialogDescription>
         </DialogHeader>
@@ -196,7 +196,7 @@ export function CustomSectionDialog({
                 onClick={() => setMode("generate")}
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 label="AI-refine"
-                hint={batchOneScreen ? "From the brief and concept messages" : "From department data"}
+                hint={batchOneScreen ? "From the brief, concept messages and meetings" : "From department data"}
               />
               <SourceOption
                 active={mode === "extract"}

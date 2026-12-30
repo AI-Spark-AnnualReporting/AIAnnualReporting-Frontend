@@ -26,6 +26,16 @@ export function isSessionSubmitted(status: SessionStatus | undefined): boolean {
   return status === "submitted" || status === "approved"
 }
 
+/** True when every current question has an answer ("N/A" counts as one). */
+export function allQuestionsAnswered(session: Pick<Session, "questions" | "answers">): boolean {
+  const questions = session.questions ?? []
+  const answers = session.answers ?? []
+  if (questions.length === 0) return false
+  return questions.every((question) =>
+    answers.some((a) => a.question_id === question.question_id && !!a.answer?.trim()),
+  )
+}
+
 // Structural, not `Session`, so PM/HOD session shapes can pass through without
 // coupling to the full interface.
 type DraftFields = Pick<

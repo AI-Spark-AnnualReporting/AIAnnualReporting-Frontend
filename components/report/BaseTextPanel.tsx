@@ -132,7 +132,7 @@ export function baseTextError(err: unknown): string {
   return (err as ApiError)?.message || "That didn't work. Try again."
 }
 
-const UPDATED_WITH = "with this year's strategic brief and concept messages."
+const UPDATED_WITH = "with this year's strategic brief, concept messages and any uploaded meetings."
 
 /** What the AI does with a found starting text, as one sentence. */
 export function foundTextSentence(status: BaseTextStatus): string {
